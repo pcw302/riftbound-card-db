@@ -20,7 +20,7 @@ from pillow_heif import register_heif_opener
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
 from riftbound_card_db.collection.db import ScanCardRecord, save_scan
 from riftbound_card_db.errors import PipelineError
-from riftbound_card_db.vision.detect import Detection, detect_cards
+from riftbound_card_db.vision.detect import CardDetector, Detection
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.identify import Identification, identify
 from riftbound_card_db.vision.index import Index
@@ -64,9 +64,11 @@ class ScannedCard:
         return self.identification.needs_confirmation
 
 
-def scan_photo(photo: Image.Image, index: Index, embedder: ImageEmbedder, catalog_db: Path) -> list[ScannedCard]:
+def scan_photo(
+    photo: Image.Image, index: Index, embedder: ImageEmbedder, catalog_db: Path, detector: CardDetector
+) -> list[ScannedCard]:
     """Find and identify every card. Raises PipelineError if there are none."""
-    detections = detect_cards(photo)
+    detections = detector.detect(photo)
     if not detections:
         raise PipelineError("No cards were found in the photo.", PHOTO_TIPS)
     results = identify([d.crop for d in detections], index, embedder)

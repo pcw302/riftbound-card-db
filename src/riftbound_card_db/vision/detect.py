@@ -26,6 +26,7 @@ identify() then works out which card each crop is, including which way up.
 """
 
 from dataclasses import dataclass
+from typing import Protocol
 
 import cv2
 import numpy as np
@@ -44,6 +45,15 @@ MAX_CORNER_SKEW = 25  # each corner must be 90 +/- 25 degrees; rules out stretch
 class Detection:
     crop: Image.Image  # the card, flattened and stood upright (portrait)
     corners: np.ndarray  # (4, 2) corner positions in the original photo, clockwise from top-left
+
+
+class CardDetector(Protocol):
+    """Anything that finds cards in a photo. Two exist: ClassicDetector (below) and
+    AIDetector (ai_detect.py). Scanning and the benchmark accept either."""
+
+    name: str
+
+    def detect(self, photo: Image.Image) -> list[Detection]: ...
 
 
 def order_corners(points: np.ndarray) -> np.ndarray:
@@ -169,6 +179,18 @@ def detect_cards(photo: Image.Image) -> list[Detection]:
     candidates = card_candidates(edge_map(gray), photo_area) + card_candidates(table_difference_map(small), photo_area)
     found = [corners / scale for corners in keep_outermost(candidates)]  # back to full-resolution coordinates
 
-    # Reading order, so results line up with how the user laid the cards out.
-    found.sort(key=lambda c: (round(float(c[:, 1].mean()) / (rgb.shape[0] / 4)), float(c[:, 0].mean())))
-    return [Detection(crop=flatten(rgb, c), corners=c) for c in found]
+    return [Detection(crop=flatten(rgb, c), corners=c) for c in reading_order(found, rgb.shape[0])]
+
+
+def reading_order(found: list[np.ndarray], photo_height: int) -> list[np.ndarray]:
+    """Sort cards top-to-bottom (in 4 bands), then left-to-right, like the user laid them out."""
+    return sorted(found, key=lambda c: (round(float(c[:, 1].mean()) / (photo_height / 4)), float(c[:, 0].mean())))
+
+
+class ClassicDetector:
+    """The OpenCV outline detector above. Kept for comparison and as a fallback without the AI model."""
+
+    name = "classic"
+
+    def detect(self, photo: Image.Image) -> list[Detection]:
+        return detect_cards(photo)

@@ -1,6 +1,7 @@
 """Command-line entry point: `uv run riftbound-card-db <command>`."""
 
 import argparse
+import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -20,6 +21,8 @@ from riftbound_card_db.collection.scan import (
     scan_photo,
 )
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.vision.ai_detect import AIDetector
+from riftbound_card_db.vision.detect import CardDetector, ClassicDetector
 from riftbound_card_db.vision.embed import Embedder
 from riftbound_card_db.vision.evaluate import (
     format_report,
@@ -29,6 +32,7 @@ from riftbound_card_db.vision.evaluate import (
     save_results,
 )
 from riftbound_card_db.vision.index import build_index, load_index
+from riftbound_card_db.vision.train_detector import train, write_dataset
 
 
 def latest_raw_dir(data_dir: Path) -> Path:
@@ -102,10 +106,17 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
     print(f"Simulating {args.samples} single-card photos (seed {args.seed}) and identifying them...")
     single = run_benchmark(catalog_db, args.data_dir / "images", index, embedder, args.samples, args.seed)
     print(format_report(single))
-    print(f"\nSimulating {args.photos} photos of several cards (seed {args.seed}), detecting and identifying...")
-    scenes = run_scene_benchmark(args.data_dir / "images", index, embedder, args.photos, args.seed)
+    detectors: list[CardDetector] = [ClassicDetector(), AIDetector()]
+    scenes = []
+    for detector in detectors:
+        print(f"\nSimulating {args.photos} photos of several cards (seed {args.seed}), {detector.name} detector...")
+        scenes.append(run_scene_benchmark(args.data_dir / "images", index, embedder, detector, args.photos, args.seed))
     print(format_scene_report(scenes))
     print(f"\nSaved to {save_results(single, scenes, args.data_dir / 'benchmarks')}")
+
+
+def make_detector(name: str) -> CardDetector:
+    return AIDetector() if name == "ai" else ClassicDetector()
 
 
 def cmd_scan(args: argparse.Namespace) -> None:
@@ -119,7 +130,7 @@ def cmd_scan(args: argparse.Namespace) -> None:
     photo, photo_bytes = load_photo(photo_path)
 
     print("Loading the recognition model and scanning...")
-    cards = scan_photo(photo, index, Embedder(), catalog_db)
+    cards = scan_photo(photo, index, Embedder(), catalog_db, make_detector(args.detector))
     print(f"Found {len(cards)} card(s).")
     if args.auto:
         decisions = review_automatically(cards)
@@ -179,6 +190,16 @@ def cmd_share(args: argparse.Namespace) -> None:
         print(f"{args.viewer!r} can now {args.level} the collection of {args.user!r}.")
 
 
+def cmd_train_detector(args: argparse.Namespace) -> None:
+    dataset_dir = args.data_dir / "detector_dataset"
+    shutil.rmtree(dataset_dir, ignore_errors=True)  # always start fresh: same seed, same photos
+    print(f"Rendering {args.photos} training + {args.val_photos} validation photos (seed {args.seed})...")
+    data_yaml = write_dataset(args.data_dir / "images", dataset_dir, args.photos, args.val_photos, args.seed)
+    print(f"Training for {args.epochs} epochs on CPU (this takes a while)...")
+    path = train(data_yaml, args.data_dir / "detector_runs", args.epochs, args.seed)
+    print(f"Saved the trained detector to {path}")
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="riftbound-card-db", description="Riftbound card scanner and collection.")
     parser.add_argument("--data-dir", type=Path, default=Path("data"), help="where data is stored (default: data/)")
@@ -210,12 +231,18 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is scanning (default: {db.DEFAULT_USER})")
     p.add_argument("--owner", help="add to this user's collection instead (needs 'edit' permission)")
     p.add_argument("--auto", action="store_true", help="don't ask: add confident matches, skip unsure ones")
+    p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
     p = sub.add_parser("collection", help="list the cards in a collection")
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
     p.add_argument("--owner", help="show this user's collection instead (needs permission)")
     p = sub.add_parser("user", help="list users, or add one")
     p.add_argument("action", choices=["list", "add"])
     p.add_argument("name", nargs="?", help="name of the user to add")
+    p = sub.add_parser("train-detector", help="train the AI card detector on simulated photos (about 2 hours)")
+    p.add_argument("--photos", type=int, default=1200, help="training photos to render (default: 1200)")
+    p.add_argument("--val-photos", type=int, default=200, help="validation photos (default: 200)")
+    p.add_argument("--epochs", type=int, default=30, help="passes over the training photos (default: 30)")
+    p.add_argument("--seed", type=int, default=0, help="random seed for photos and training")
     p = sub.add_parser("share", help="let another user see or edit your collection")
     p.add_argument("viewer", help="the user to share with")
     p.add_argument("--level", choices=["view", "edit", "none"], default="view", help="'none' removes access")
@@ -234,6 +261,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "collection": cmd_collection,
     "user": cmd_user,
     "share": cmd_share,
+    "train-detector": cmd_train_detector,
 }
 
 

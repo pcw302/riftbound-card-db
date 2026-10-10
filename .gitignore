@@ -18,3 +18,8 @@ data/index/
 data/benchmarks/
 data/scans/
 data/*.jpg
+models/yolo11n-obb.pt
+data/detector_dataset/
+data/detector_runs/
+data/detector_smoke/
+data/*.log

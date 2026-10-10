@@ -22,6 +22,7 @@ from riftbound_card_db.collection.scan import (
     scan_photo,
 )
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.vision.detect import ClassicDetector
 from riftbound_card_db.vision.index import Entry, Index
 from riftbound_card_db.vision.synthetic import simulate_scene
 from test_detect import fake_card
@@ -48,7 +49,7 @@ def index() -> Index:
 @pytest.fixture
 def scanned(catalog_db: Path, index: Index) -> list[ScannedCard]:
     photo, _ = simulate_scene([fake_card(c) for c in COLOURS], np.random.default_rng(3), light_table=True)
-    return scan_photo(photo, index, HalvesEmbedder(), catalog_db)
+    return scan_photo(photo, index, HalvesEmbedder(), catalog_db, ClassicDetector())
 
 
 def test_scan_finds_and_names_every_card(scanned: list[ScannedCard]) -> None:
@@ -59,7 +60,7 @@ def test_scan_finds_and_names_every_card(scanned: list[ScannedCard]) -> None:
 def test_photo_without_cards_gives_tips(catalog_db: Path, index: Index) -> None:
     empty, _ = simulate_scene([], np.random.default_rng(0), light_table=True)
     with pytest.raises(PipelineError, match="No cards were found") as exc:
-        scan_photo(empty, index, HalvesEmbedder(), catalog_db)
+        scan_photo(empty, index, HalvesEmbedder(), catalog_db, ClassicDetector())
     assert "not touching" in exc.value.fix
 
 

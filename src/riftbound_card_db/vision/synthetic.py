@@ -171,3 +171,147 @@ def simulate_scene(
     Image.fromarray(scene).save(buffer, "JPEG", quality=int(rng.integers(60, 91)))
     buffer.seek(0)
     return Image.open(buffer).convert("RGB"), truth
+
+
+# --- Realistic photos: playmats, clutter, touching cards -----------------------
+# The first real photo tested (2026-10) had two touching cards, a wooden table
+# and a mouse at the edges, none of which simulate_scene() above produces. These
+# scenes are used to train the AI card detector and to benchmark it fairly.
+
+PLAYMAT_COLOURS = [(30, 110, 80), (25, 60, 120), (20, 20, 25), (70, 70, 75), (90, 30, 35), (200, 195, 185)]
+CLUTTER_COLOURS = [(15, 15, 20), (40, 40, 45), (180, 180, 185), (120, 90, 60), (200, 160, 130)]
+
+
+def wood(rng: np.random.Generator, size: tuple[int, int]) -> np.ndarray:
+    """Brown surface with stretched noise for a wood-grain look."""
+    w, h = size
+    base = np.array([rng.uniform(70, 140), rng.uniform(45, 90), rng.uniform(25, 55)])
+    grain = cv2.resize(rng.normal(0, 18, size=(h // 8 + 1, 6)).astype(np.float32), (w, h))
+    surface: np.ndarray = np.clip(base[None, None, :] + grain[..., None], 0, 255)
+    return surface.astype(np.uint8)
+
+
+def surface(rng: np.random.Generator, size: tuple[int, int]) -> np.ndarray:
+    """A playmat (sometimes not filling the frame, with wood beyond it), a wooden table, or a light table."""
+    w, h = size
+    kind = rng.choice(["mat", "mat", "wood", "light"])
+    if kind == "wood":
+        return wood(rng, size)
+    colour = np.array(PLAYMAT_COLOURS[int(rng.integers(len(PLAYMAT_COLOURS)))] if kind == "mat" else rng.uniform(175, 235, 3))
+    texture = cv2.GaussianBlur(rng.normal(0, 6, size=(h, w)).astype(np.float32), (0, 0), 2)
+    mat: np.ndarray = np.clip(colour[None, None, :] * rng.uniform(0.85, 1.15) + texture[..., None], 0, 255)
+    out = mat.astype(np.uint8)
+    if kind == "mat" and rng.random() < 0.5:  # the mat ends before the photo does
+        table = wood(rng, size)
+        edge = int(rng.integers(4))
+        cut = int(rng.uniform(0.03, 0.12) * (w if edge < 2 else h))
+        if edge == 0:
+            out[:, :cut] = table[:, :cut]
+        elif edge == 1:
+            out[:, w - cut:] = table[:, w - cut:]
+        elif edge == 2:
+            out[:cut] = table[:cut]
+        else:
+            out[h - cut:] = table[h - cut:]
+    return out
+
+
+def add_clutter(scene: np.ndarray, rng: np.random.Generator) -> None:
+    """0-3 objects poking into the photo from its edges (a mouse, a hand, a box...)."""
+    h, w = scene.shape[:2]
+    for _ in range(int(rng.integers(0, 4))):
+        colour = tuple(int(c) for c in CLUTTER_COLOURS[int(rng.integers(len(CLUTTER_COLOURS)))])
+        edge = int(rng.integers(4))
+        along = rng.uniform(0.1, 0.9)
+        centre = [(0, along * h), (w, along * h), (along * w, 0), (along * w, h)][edge]
+        axes = (int(rng.uniform(0.05, 0.15) * w), int(rng.uniform(0.04, 0.12) * h))
+        if rng.random() < 0.5:
+            cv2.ellipse(scene, (int(centre[0]), int(centre[1])), axes, rng.uniform(0, 180), 0, 360, colour, -1)
+        else:
+            box = cv2.boxPoints(((float(centre[0]), float(centre[1])), (2.0 * axes[0], 2.0 * axes[1]), rng.uniform(0, 90)))
+            cv2.fillConvexPoly(scene, box.astype(np.int32), colour)
+
+
+def rounded_mask(h: int, w: int) -> np.ndarray:
+    """A card-shaped mask with rounded corners (real cards' corners are rounded, the images' are not)."""
+    radius = int(0.045 * w)
+    mask = np.zeros((h, w), np.uint8)
+    cv2.rectangle(mask, (radius, 0), (w - radius, h), 255, -1)
+    cv2.rectangle(mask, (0, radius), (w, h - radius), 255, -1)
+    for cx, cy in [(radius, radius), (w - radius, radius), (radius, h - radius), (w - radius, h - radius)]:
+        cv2.circle(mask, (cx, cy), radius, 255, -1)
+    return mask
+
+
+def place_rounded_card(scene: np.ndarray, card: np.ndarray, corners: np.ndarray) -> None:
+    h, w = card.shape[:2]
+    src = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
+    matrix = cv2.getPerspectiveTransform(src, corners.astype(np.float32))
+    size = (scene.shape[1], scene.shape[0])
+    warped = cv2.warpPerspective(card, matrix, size)
+    mask = cv2.warpPerspective(rounded_mask(h, w), matrix, size)
+    scene[mask > 127] = warped[mask > 127]
+
+
+def overlap_share(a: np.ndarray, b: np.ndarray) -> float:
+    """How much of the smaller of two convex outlines is covered by the other (0-1)."""
+    intersection, _ = cv2.intersectConvexConvex(a.astype(np.float32), b.astype(np.float32))
+    return float(intersection) / min(float(cv2.contourArea(a)), float(cv2.contourArea(b)))
+
+
+def random_card_corners(rng: np.random.Generator, size: tuple[int, int], card_hw: tuple[int, int],
+                        near: np.ndarray | None) -> np.ndarray:
+    """Corners for one card: random size and angle; next to `near` (touching) if given."""
+    w, h = size
+    ch, cw = card_hw
+    height = rng.uniform(0.18, 0.38) * min(w, h) * 1.4
+    scale = height / ch
+    angle = np.radians(rng.normal(0, 12) + (90 if rng.random() < 0.1 else 0))
+    if near is None:
+        centre = rng.uniform([0.15 * w, 0.15 * h], [0.85 * w, 0.85 * h])
+    else:  # put it beside the other card, so the two touch or nearly touch
+        side = near[1] - near[0] if rng.random() < 0.7 else near[3] - near[0]
+        gap = rng.uniform(-0.03, 0.03)  # negative = slight overlap
+        centre = near.mean(axis=0) + side * (1 + gap) * rng.choice([-1, 1])
+    half = np.array([[-cw, -ch], [cw, -ch], [cw, ch], [-cw, ch]], dtype=np.float64) / 2 * scale
+    rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    corners: np.ndarray = half @ rotation.T + centre
+    return corners.astype(np.float32)
+
+
+def simulate_realistic_scene(
+    cards: list[Image.Image], rng: np.random.Generator
+) -> tuple[Image.Image, list[np.ndarray], list[int]]:
+    """A phone-like photo of the given cards, each placed card's true corners, and which
+    of `cards` were placed (a card is left out if no free spot is found for it).
+
+    Cards may touch or overlap slightly (at most 15% of a card is covered), the
+    surface varies, and clutter pokes in from the edges.
+    """
+    size = (1600, 1200) if rng.random() < 0.5 else (1200, 1600)  # landscape or portrait photo
+    w, h = size
+    scene = surface(rng, size)
+    add_clutter(scene, rng)
+    placed: list[np.ndarray] = []
+    kept: list[int] = []
+    for card_number, card in enumerate(cards):
+        img = np.asarray(card.convert("RGB"))
+        if rng.random() < 0.25:
+            img = np.ascontiguousarray(np.rot90(img, k=2))
+        for _ in range(30):  # try a few spots; skip the card if none fits
+            near = placed[int(rng.integers(len(placed)))] if placed and rng.random() < 0.4 else None
+            corners = random_card_corners(rng, size, img.shape[:2], near)
+            inside = (corners[:, 0] > 5).all() and (corners[:, 0] < w - 5).all() and (corners[:, 1] > 5).all() and (corners[:, 1] < h - 5).all()
+            if inside and all(overlap_share(corners, other) <= 0.15 for other in placed):
+                place_rounded_card(scene, img, corners)
+                placed.append(corners)
+                kept.append(card_number)
+                break
+    scene = lighting(scene, rng)
+    if rng.random() < 0.5:
+        scene = glare(scene, rng)
+    scene = blur_and_noise(scene, rng)
+    buffer = io.BytesIO()
+    Image.fromarray(scene).save(buffer, "JPEG", quality=int(rng.integers(60, 91)))
+    buffer.seek(0)
+    return Image.open(buffer).convert("RGB"), placed, kept

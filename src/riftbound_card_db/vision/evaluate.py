@@ -28,11 +28,11 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from riftbound_card_db.vision.detect import detect_cards
+from riftbound_card_db.vision.detect import CardDetector
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.identify import CONFIRM_BELOW, identify
 from riftbound_card_db.vision.index import Index
-from riftbound_card_db.vision.synthetic import simulate_photo, simulate_scene
+from riftbound_card_db.vision.synthetic import simulate_photo, simulate_realistic_scene
 
 # Success criteria from the project plan, for identifying single cards.
 TARGET_TOP1 = 0.90
@@ -158,21 +158,25 @@ def format_report(result: BenchmarkResult) -> str:
 
 
 # --- Whole-photo benchmark: detection + identification -----------------------
+# Uses the realistic simulated photos (playmats, clutter, touching cards). These
+# come from the same simulator the AI detector was trained on, with a different
+# seed, so they flatter the AI detector somewhat; real photos are the final test.
 
 TARGET_DETECTION_RECALL = 0.95
 TARGET_SECONDS_PER_PHOTO = 5.0
+BENCHMARK_SEED_OFFSET = 10_000  # keeps benchmark photos different from training photos (seeds 0..)
 
 
 @dataclass
 class SceneResult:
+    detector: str
     seed: int
     photos: int
     cards: int
     detection_recall: float  # share of cards that were found
+    recall_touching: float  # same, only for cards touching or overlapping another card
     false_detections: int  # things detected that aren't a card
     end_to_end_top1: float  # share of cards found AND identified as the exact printing
-    recall_light_table: float
-    recall_dark_table: float
     seconds_per_photo: float
 
     def passed(self) -> bool:
@@ -195,35 +199,46 @@ def matching_truth(corners: np.ndarray, truths: list[np.ndarray]) -> int | None:
     Overlap rather than "centre inside the card", so that cutting out only part
     of a card (e.g. just its artwork) doesn't count as finding it.
     """
+    if not truths:
+        return None
     overlaps = [iou(corners, truth) for truth in truths]
     best = int(np.argmax(overlaps))
     return best if overlaps[best] >= MIN_IOU else None
 
 
-def run_scene_benchmark(image_dir: Path, index: Index, embedder: ImageEmbedder, photos: int, seed: int) -> SceneResult:
-    rng = np.random.default_rng(seed)
-    found_light: list[bool] = []
-    found_dark: list[bool] = []
+def touching(i: int, truths: list[np.ndarray]) -> bool:
+    """Does card i touch or overlap another card? (Grown by 3% so near-touching counts.)"""
+    centre = truths[i].mean(axis=0)
+    grown = (truths[i] - centre) * 1.03 + centre
+    return any(iou(grown, other) > 0 for j, other in enumerate(truths) if j != i)
+
+
+def run_scene_benchmark(
+    image_dir: Path, index: Index, embedder: ImageEmbedder, detector: CardDetector, photos: int, seed: int
+) -> SceneResult:
+    rng = np.random.default_rng(BENCHMARK_SEED_OFFSET + seed)
+    found_all: list[bool] = []
+    found_touching: list[bool] = []
     correct: list[bool] = []
     false_detections = 0
     seconds = 0.0
-    for p in range(photos):
-        light = p % 2 == 0  # half the photos on a light table, half on a dark one
-        chosen = rng.choice(len(index.entries), size=int(rng.integers(3, 7)), replace=False)
-        truths_entries = [index.entries[int(i)] for i in chosen]
+    for _ in range(photos):
+        chosen = rng.choice(len(index.entries), size=int(rng.integers(2, 9)), replace=False)
+        requested = [index.entries[int(i)] for i in chosen]
         cards = []
-        for entry in truths_entries:
+        for entry in requested:
             with Image.open(image_dir / entry.image) as card:
                 cards.append(card.convert("RGB"))
-        scene, true_corners = simulate_scene(cards, rng, light_table=light)
+        scene, true_corners, kept = simulate_realistic_scene(cards, rng)
+        truths_entries = [requested[k] for k in kept]
 
         start = time.perf_counter()
-        detections = detect_cards(scene)
+        detections = detector.detect(scene)
         results = identify([d.crop for d in detections], index, embedder)
         seconds += time.perf_counter() - start
 
-        found = [False] * len(cards)
-        right = [False] * len(cards)
+        found = [False] * len(true_corners)
+        right = [False] * len(true_corners)
         for detection, result in zip(detections, results):
             i = matching_truth(detection.corners, true_corners)
             if i is None or found[i]:
@@ -231,44 +246,48 @@ def run_scene_benchmark(image_dir: Path, index: Index, embedder: ImageEmbedder, 
                 continue
             found[i] = True
             right[i] = result.best.entry.image == truths_entries[i].image
-        (found_light if light else found_dark).extend(found)
+        found_all.extend(found)
+        found_touching.extend(f for i, f in enumerate(found) if touching(i, true_corners))
         correct.extend(right)
 
     return SceneResult(
+        detector=detector.name,
         seed=seed,
         photos=photos,
         cards=len(correct),
-        detection_recall=share(found_light + found_dark),
+        detection_recall=share(found_all),
+        recall_touching=share(found_touching),
         false_detections=false_detections,
         end_to_end_top1=share(correct),
-        recall_light_table=share(found_light),
-        recall_dark_table=share(found_dark),
         seconds_per_photo=seconds / photos,
     )
 
 
-def format_scene_report(result: SceneResult) -> str:
+def format_scene_report(results: list[SceneResult]) -> str:
+    """Side-by-side table, one column per detector."""
     def mark(ok: bool) -> str:
         return "PASS" if ok else "FAIL"
 
-    return "\n".join([
-        f"Whole-photo benchmark: {result.photos} simulated photos with {result.cards} cards, seed {result.seed}",
-        f"  cards found            {result.detection_recall:6.1%}   target >= {TARGET_DETECTION_RECALL:.0%}  "
-        f"{mark(result.detection_recall >= TARGET_DETECTION_RECALL)}",
-        f"    on a light table     {result.recall_light_table:6.1%}",
-        f"    on a dark table      {result.recall_dark_table:6.1%}",
-        f"  false detections       {result.false_detections}",
-        f"  found and identified   {result.end_to_end_top1:6.1%}  (exact printing, top-1)",
-        f"  time per photo         {result.seconds_per_photo:6.2f} s  target <= {TARGET_SECONDS_PER_PHOTO:.0f} s  "
-        f"{mark(result.seconds_per_photo <= TARGET_SECONDS_PER_PHOTO)}",
-        f"Overall: {mark(result.passed())}",
-    ])
+    first = results[0]
+    width = 14
+    rows = [
+        f"Whole-photo benchmark: {first.photos} realistic simulated photos with {first.cards} cards, seed {first.seed}",
+        f"  {'detector':<26}" + "".join(f"{r.detector:>{width}}" for r in results),
+        f"  {'cards found (>= 95%)':<26}" + "".join(f"{r.detection_recall:>{width}.1%}" for r in results),
+        f"  {'  touching another card':<26}" + "".join(f"{r.recall_touching:>{width}.1%}" for r in results),
+        f"  {'false detections':<26}" + "".join(f"{r.false_detections:>{width}}" for r in results),
+        f"  {'found and identified':<26}" + "".join(f"{r.end_to_end_top1:>{width}.1%}" for r in results),
+        f"  {'time per photo (<= 5 s)':<26}" + "".join(f"{r.seconds_per_photo:>{width - 2}.2f} s" for r in results),
+        f"  {'result':<26}" + "".join(f"{mark(r.passed()):>{width}}" for r in results),
+    ]
+    return "\n".join(rows)
 
 
-def save_results(single: BenchmarkResult, scenes: SceneResult, out_dir: Path) -> Path:
+def save_results(single: BenchmarkResult, scenes: list[SceneResult], out_dir: Path) -> Path:
     """Keep every run's numbers, so changes to the model or settings can be compared."""
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     path = out_dir / f"{stamp}-seed{single.seed}.json"
-    path.write_text(json.dumps({"single_cards": asdict(single), "photos": asdict(scenes)}, indent=1), encoding="utf-8")
+    data = {"single_cards": asdict(single), "photos": [asdict(r) for r in scenes]}
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
     return path

@@ -14,6 +14,7 @@ dependencies = [
     "pydantic>=2.14.0",
     "torch>=2.14.1",
     "torchvision>=0.29.1",
+    "ultralytics>=8.4.175",
 ]
 
 [project.scripts]
@@ -51,3 +52,9 @@ mypy_path = "tests"  # lets tests import their helpers from conftest.py
 # These libraries ship without type information.
 module = ["open_clip", "open_clip.*", "torchvision.*"]
 ignore_missing_imports = true
+
+[tool.uv]
+# ultralytics asks for opencv-python, which installs into the same `cv2` folder
+# as opencv-python-headless (already used here) and needs GUI libraries WSL
+# doesn't have. This override drops it, so only the headless build is installed.
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
