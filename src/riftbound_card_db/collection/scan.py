@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 from pillow_heif import register_heif_opener
 
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
@@ -102,6 +102,28 @@ def candidates_for(result: Identification, details: dict[str, CardInfo]) -> list
                 candidates.append(Candidate(details[card_id], match.score))
                 seen.add(card_id)
     return candidates
+
+
+def draw_outlines(photo: Image.Image, cards: list[ScannedCard], max_size: int = 1600) -> Image.Image:
+    """A copy of the photo with each found card outlined and numbered (1, 2, 3...), for checking by eye.
+
+    Green outline = confident match, orange = the app is unsure. Shrunk to max_size so it opens quickly.
+    """
+    picture = photo.copy()
+    draw = ImageDraw.Draw(picture)
+    line_width = max(4, max(picture.size) // 300)  # thicker lines on bigger photos
+    for number, card in enumerate(cards, 1):
+        colour = (255, 160, 40) if card.needs_confirmation else (60, 220, 120)
+        corners = [(float(x), float(y)) for x, y in card.detection.corners]
+        draw.polygon(corners, outline=colour, width=line_width)
+        label_position = corners[0]  # the card's top-left corner
+        draw.rectangle(
+            (label_position[0], label_position[1], label_position[0] + 20 * line_width, label_position[1] + 14 * line_width),
+            fill=colour,
+        )
+        draw.text((label_position[0] + 3 * line_width, label_position[1]), str(number), fill=(0, 0, 0), font_size=12 * line_width)
+    picture.thumbnail((max_size, max_size))
+    return picture
 
 
 # A review decides, for each scanned card, which card id to add (None = skip it).

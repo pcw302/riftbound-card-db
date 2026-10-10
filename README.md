@@ -44,6 +44,7 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `build [--raw DIR]` | Validates, then rebuilds `data/catalog.db` from scratch. |
 | `index` | Downloads missing card images into `data/images/` and updates the search index in `data/index/`. |
 | `scan PHOTO [--auto] [--detector ai\|classic] [--user U] [--owner O]` | Finds and identifies the cards in a JPG, PNG or HEIC photo, asks you to confirm each one, and adds them to a collection. With `--auto`, confident matches are added and unsure ones skipped. |
+| `identify PHOTO [--detector ai\|classic] [--output FILE]` | Tests the recognition on a photo: lists the top 3 guesses for every card found and saves the photo with numbered outlines (`data/identify_result.jpg`). Adds nothing to a collection. |
 | `collection [--user U] [--owner O]` | Lists a collection. |
 | `user list` / `user add NAME` | Lists users, or adds one. |
 | `share VIEWER [--level view\|edit\|none] [--user OWNER]` | Lets another user see or edit your collection; `none` removes access. |

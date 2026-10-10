@@ -13,6 +13,7 @@ from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.catalog.lookup import CardInfo, search_by_name
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import (
+    draw_outlines,
     Decisions,
     ScannedCard,
     load_photo,
@@ -147,3 +148,11 @@ def test_search_by_name(catalog_db: Path) -> None:
     found: list[CardInfo] = search_by_name(catalog_db, "e", limit=2)
     assert len(found) == 2
     assert sqlite3.connect(catalog_db).execute("SELECT count(*) FROM cards").fetchone() == (3,)
+
+
+def test_draw_outlines_marks_every_card(scanned: list[ScannedCard]) -> None:
+    photo = Image.new("RGB", (3200, 2400), (30, 110, 80))
+    picture = draw_outlines(photo, scanned)
+    assert max(picture.size) == 1600  # shrunk so it opens quickly
+    assert picture is not photo  # the original photo is left untouched
+    assert (np.asarray(photo) == (30, 110, 80)).all()  # no outline was drawn on the original

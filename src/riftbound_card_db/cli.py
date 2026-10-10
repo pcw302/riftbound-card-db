@@ -14,6 +14,7 @@ from riftbound_card_db.catalog.images import download_images
 from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import (
+    draw_outlines,
     load_photo,
     review_automatically,
     review_interactively,
@@ -178,6 +179,29 @@ def cmd_scan(args: argparse.Namespace) -> None:
         print(f"  + {details[card_id].label()}")
 
 
+def cmd_identify(args: argparse.Namespace) -> None:
+    """Try the recognition on a photo without adding anything to a collection."""
+    catalog_db = args.data_dir / "catalog.db"
+    index = load_index(catalog_db, args.data_dir / "index")
+    photo, _ = load_photo(Path(args.photo))
+
+    print("Loading the recognition models and looking at the photo...")
+    cards = scan_photo(photo, index, Embedder(), catalog_db, make_detector(args.detector))
+    print(f"Found {len(cards)} card(s):")
+    for number, card in enumerate(cards, 1):
+        status = "NOT SURE, please check" if card.needs_confirmation else "confident"
+        print(f"\nCard {number} ({status}):")
+        for guess_number, candidate in enumerate(card.candidates[:3], 1):
+            print(f"   {guess_number}. {candidate.card.label()}   score {candidate.score:.2f}")
+        if card.several_printings:
+            print("   (this picture is used by several printings; only you can tell which one)")
+
+    output = Path(args.output) if args.output else args.data_dir / "identify_result.jpg"
+    draw_outlines(photo, cards).save(output, quality=90)
+    print(f"\nThe photo with numbered outlines is saved as {output}")
+    print(f"Open it from WSL with:  explorer.exe \"$(wslpath -w {output})\"")
+
+
 def catalog_order(info: CardInfo) -> tuple[str, int, str]:
     """Sort like a binder: by set, then collector number, then name."""
     return info.set_id, info.collector_number, info.name
@@ -284,6 +308,11 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--auto", action="store_true", help="don't ask: add confident matches, skip unsure ones")
     p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
 
+    p = sub.add_parser("identify", help="test the recognition on a photo (adds nothing to a collection)")
+    p.add_argument("photo", help="photo file (JPG, PNG or HEIC)")
+    p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+    p.add_argument("--output", help="where to save the outlined photo (default: data/identify_result.jpg)")
+
     p = sub.add_parser("collection", help="list the cards in a collection")
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
     p.add_argument("--owner", help="show this user's collection instead (needs permission)")
@@ -316,6 +345,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "update": cmd_update,
     "evaluate": cmd_evaluate,
     "scan": cmd_scan,
+    "identify": cmd_identify,
     "collection": cmd_collection,
     "user": cmd_user,
     "share": cmd_share,
