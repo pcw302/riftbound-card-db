@@ -8,7 +8,6 @@ The steps are separate functions so the command line (now) and the web app
 import hashlib
 import io
 import json
-import shutil
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -71,19 +70,32 @@ def scan_photo(
     detections = detector.detect(photo)
     if not detections:
         raise PipelineError("No cards were found in the photo.", PHOTO_TIPS)
-    results = identify([d.crop for d in detections], index, embedder)
-    details = card_details(catalog_db, [c for r in results for m in r.matches for c in m.entry.card_ids])
+    results = identify([detection.crop for detection in detections], index, embedder)
+
+    # Every card id in any top match, so the catalog is read only once.
+    candidate_ids: list[str] = []
+    for result in results:
+        for match in result.matches:
+            candidate_ids.extend(match.entry.card_ids)
+    details = card_details(catalog_db, candidate_ids)
 
     scanned = []
     for detection, result in zip(detections, results):
-        candidates: list[Candidate] = []
-        for match in result.matches:
-            # One image can belong to several printings (e.g. normal and "(Metal)"): list each.
-            for card_id in match.entry.card_ids:
-                if card_id in details and all(c.card.id != card_id for c in candidates):
-                    candidates.append(Candidate(details[card_id], match.score))
-        scanned.append(ScannedCard(detection, result, candidates))
+        scanned.append(ScannedCard(detection, result, candidates_for(result, details)))
     return scanned
+
+
+def candidates_for(result: Identification, details: dict[str, CardInfo]) -> list[Candidate]:
+    """Every printing in the top matches, best first, each listed once."""
+    candidates: list[Candidate] = []
+    seen: set[str] = set()
+    for match in result.matches:
+        # One image can belong to several printings (e.g. normal and "(Metal)"): list each.
+        for card_id in match.entry.card_ids:
+            if card_id in details and card_id not in seen:
+                candidates.append(Candidate(details[card_id], match.score))
+                seen.add(card_id)
+    return candidates
 
 
 # A review decides, for each scanned card, which card id to add (None = skip it).
@@ -92,7 +104,13 @@ Decisions = list[str | None]
 
 def review_automatically(cards: list[ScannedCard]) -> Decisions:
     """Accept confident matches, skip the ones that need confirmation. For scripts and tests."""
-    return [None if c.needs_confirmation or not c.candidates else c.candidates[0].card.id for c in cards]
+    decisions: Decisions = []
+    for card in cards:
+        if card.needs_confirmation or not card.candidates:
+            decisions.append(None)  # unsure: skip it
+        else:
+            decisions.append(card.candidates[0].card.id)
+    return decisions
 
 
 def review_interactively(
@@ -103,17 +121,27 @@ def review_interactively(
 ) -> Decisions:
     """Ask the user about each card. ask/show/search are passed in so tests can fake them."""
     decisions: Decisions = []
-    for n, card in enumerate(cards, 1):
+    for card_number, card in enumerate(cards, start=1):
         options = card.candidates
-        show(f"\nCard {n} of {len(cards)}" + ("  (not sure, please check)" if card.needs_confirmation else ""))
+        title = f"\nCard {card_number} of {len(cards)}"
+        if card.needs_confirmation:
+            title += "  (not sure, please check)"
+        show(title)
         while True:
-            for i, option in enumerate(options, 1):
-                score = f"  {option.score:.2f}" if option in card.candidates else ""
-                show(f"  {i}. {option.card.label()}{score}")
+            for option_number, option in enumerate(options, start=1):
+                # Search results have no score of their own, so only the model's guesses show one.
+                is_model_guess = option in card.candidates
+                if is_model_guess:
+                    score = f"  {option.score:.2f}"
+                else:
+                    score = ""
+                show(f"  {option_number}. {option.card.label()}{score}")
             answer = ask("Enter = 1, a number = that card, s = skip, or type a name to search: ").strip()
             if answer == "" and options:
                 decisions.append(options[0].card.id)
                 break
+            # A number outside the list isn't caught here: it falls through and is
+            # searched as a name, which finds nothing and asks again.
             if answer.isdigit() and 1 <= int(answer) <= len(options):
                 decisions.append(options[int(answer) - 1].card.id)
                 break
@@ -143,18 +171,24 @@ def save_reviewed_scan(
     if len(decisions) != len(cards):
         raise ValueError("one decision per scanned card is required")
     scans_dir.mkdir(parents=True, exist_ok=True)
-    photo_file = scans_dir / (hashlib.sha256(photo_bytes).hexdigest() + photo_suffix.lower())
+    digest = hashlib.sha256(photo_bytes).hexdigest()
+    photo_file = scans_dir / (digest + photo_suffix.lower())
     if not photo_file.exists():  # named by content, so the same photo is only stored once
         tmp = photo_file.with_suffix(".tmp")
         tmp.write_bytes(photo_bytes)
-        shutil.move(tmp, photo_file)
-    records = [
-        ScanCardRecord(
-            corners=json.dumps(card.detection.corners.round(1).tolist()),
-            predicted_id=card.candidates[0].card.id if card.candidates else "",
-            predicted_score=card.identification.best.score,
-            chosen_id=decision,
+        tmp.replace(photo_file)  # only a complete file ever gets the final name
+    records = []
+    for card, decision in zip(cards, decisions):
+        if card.candidates:
+            predicted_id = card.candidates[0].card.id
+        else:
+            predicted_id = ""  # none of the matches is in the catalog any more
+        records.append(
+            ScanCardRecord(
+                corners=json.dumps(card.detection.corners.round(1).tolist()),  # [[x, y] x4], 0.1 px is plenty
+                predicted_id=predicted_id,
+                predicted_score=card.identification.best.score,
+                chosen_id=decision,
+            )
         )
-        for card, decision in zip(cards, decisions)
-    ]
     return save_scan(con, viewer_id, owner_id, photo_file.name, records)

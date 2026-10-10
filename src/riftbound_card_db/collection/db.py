@@ -92,12 +92,16 @@ def connect(db_path: Path) -> sqlite3.Connection:
     for step in range(version, SCHEMA_VERSION):
         # BEGIN/COMMIT inside the script makes each upgrade all-or-nothing: the
         # schema change and the new version number are saved together or not at all.
+        # PRAGMA can't take ? parameters; step + 1 is our own integer, so an f-string is safe here.
         try:
             con.executescript(f"BEGIN; {MIGRATIONS[step]}; PRAGMA user_version = {step + 1}; COMMIT;")
         except sqlite3.Error as e:
             con.rollback()
             con.close()
-            raise PipelineError(f"Upgrading {db_path} to schema {step + 1} failed: {e}", "Report this as a bug; your data was not changed.") from e
+            raise PipelineError(
+                f"Upgrading {db_path} to schema {step + 1} failed: {e}",
+                "Report this as a bug; your data was not changed.",
+            ) from e
     if con.execute("SELECT count(*) FROM users").fetchone()[0] == 0:
         with con:
             con.execute("INSERT INTO users (name, created_at) VALUES (?, ?)", (DEFAULT_USER, now()))
@@ -128,6 +132,7 @@ def add_user(con: sqlite3.Connection, name: str) -> int:
 
 
 def user_names(con: sqlite3.Connection) -> list[str]:
+    # Each row is a one-column tuple, so (name,) unpacks it.
     return [name for (name,) in con.execute("SELECT name FROM users ORDER BY id")]
 
 
@@ -158,6 +163,8 @@ def share(con: sqlite3.Connection, owner_id: int, viewer_id: int, level: str = "
         raise PipelineError(f"Unknown permission {level!r}.", f"Use one of: {', '.join(PERMISSIONS)}.")
     if owner_id == viewer_id:
         raise PipelineError("You can't share a collection with its owner.", "Choose another user.")
+    # "Upsert": insert a new row, or, if this (owner, viewer) pair already has one, change
+    # that row's permission instead. `excluded` is the row we tried to insert.
     with con:
         con.execute(
             "INSERT INTO collection_shares VALUES (?, ?, ?, ?) "
@@ -175,6 +182,7 @@ def unshare(con: sqlite3.Connection, owner_id: int, viewer_id: int) -> None:
 
 
 def require(allowed: bool, action: str) -> None:
+    """Raise a permission error unless `allowed`."""
     if not allowed:
         raise PipelineError(f"You don't have permission to {action}.", "Ask the owner to share their collection with you.")
 
@@ -190,6 +198,8 @@ def add_cards_sql(con: sqlite3.Connection, owner_id: int, card_ids: list[str]) -
     """Add one copy per id (repeats add more copies). Runs inside the caller's transaction."""
     stamp = now()
     for card_id in card_ids:
+        # "Upsert": add a row with quantity 1, or, if the user already has this card,
+        # add 1 to its quantity and update updated_at (`excluded` is the row we tried to insert).
         con.execute(
             "INSERT INTO collection_entries VALUES (?, ?, 1, ?, ?) "
             "ON CONFLICT (user_id, card_id) DO UPDATE SET quantity = quantity + 1, updated_at = excluded.updated_at",
@@ -243,12 +253,10 @@ def save_scan(con: sqlite3.Connection, viewer_id: int, owner_id: int, photo_file
         )
         scan_id = cursor.lastrowid
         assert scan_id is not None
-        con.executemany(
-            "INSERT INTO scan_cards VALUES (?, ?, ?, ?, ?, ?)",
-            [
-                (scan_id, position, c.corners, c.predicted_id, c.predicted_score, c.chosen_id)
-                for position, c in enumerate(cards, 1)
-            ],
-        )
-        add_cards_sql(con, owner_id, [c.chosen_id for c in cards if c.chosen_id is not None])
+        rows = []
+        for position, card in enumerate(cards, start=1):  # position 1 = first card found in the photo
+            rows.append((scan_id, position, card.corners, card.predicted_id, card.predicted_score, card.chosen_id))
+        con.executemany("INSERT INTO scan_cards VALUES (?, ?, ?, ?, ?, ?)", rows)
+        chosen_ids = [card.chosen_id for card in cards if card.chosen_id is not None]  # skipped cards add nothing
+        add_cards_sql(con, owner_id, chosen_ids)
     return scan_id
