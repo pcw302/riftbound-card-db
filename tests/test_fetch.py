@@ -1,6 +1,7 @@
 """Fetch tests use httpx.MockTransport, so they never touch the network."""
 
 import json
+import math
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -23,8 +24,8 @@ def fake_api(cards: list[dict[str, Any]], page_size: int = 2) -> Handler:
     def handler(request: httpx.Request) -> httpx.Response:
         items = cards if request.url.path == "/cards" else [BASE_SET]
         page = int(request.url.params["page"])
-        pages = max(1, -(-len(items) // page_size))
-        chunk = items[(page - 1) * page_size: page * page_size]
+        pages = max(1, math.ceil(len(items) / page_size))  # at least one page, even when empty
+        chunk = items[(page - 1) * page_size: page * page_size]  # the items on this page
         return httpx.Response(200, json={"items": chunk, "total": len(items), "page": page, "size": page_size, "pages": pages})
 
     return handler
@@ -48,7 +49,8 @@ def test_http_error_suggests_snapshot(tmp_path: Path) -> None:
     client = client_for(lambda request: httpx.Response(500))
     with pytest.raises(PipelineError) as exc:
         fetch_catalog(tmp_path, client)
-    assert "HTTP 500" in str(exc.value) and "--source snapshot" in str(exc.value)
+    assert "HTTP 500" in str(exc.value)
+    assert "--source snapshot" in str(exc.value)
     assert list(tmp_path.iterdir()) == []  # nothing half-saved
 
 

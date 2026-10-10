@@ -31,6 +31,7 @@ class FakeEmbedder:
         vectors = np.zeros((len(images), 512), dtype=np.float32)
         for i, image in enumerate(images):
             vectors[i, :3] = np.asarray(image).reshape(-1, 3).mean(axis=0) + 1
+        # Make every row unit length, like CLIP's output.
         return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
 
 
@@ -69,7 +70,8 @@ def test_corrupt_image_is_reported(catalog_db: Path, tmp_path: Path) -> None:
 
     with pytest.raises(PipelineError) as exc:
         download_images(catalog_db, tmp_path / "images", httpx.Client(transport=httpx.MockTransport(broken)))
-    assert "2 of 2 card images" in str(exc.value) and "not a valid image" in str(exc.value)
+    assert "2 of 2 card images" in str(exc.value)
+    assert "not a valid image" in str(exc.value)
     assert list((tmp_path / "images").iterdir()) == []  # nothing half-written
 
 
@@ -90,8 +92,10 @@ def test_nearest_finds_matching_image(catalog_db: Path, images: Path, tmp_path: 
     build_index(catalog_db, images, tmp_path / "index", FakeEmbedder)
     index = load_index(catalog_db, tmp_path / "index")
     query = FakeEmbedder().embed([Image.new("RGB", (10, 10), (190, 10, 10))])  # reddish, like c1
-    best_entry, score = index.nearest(query, k=2)[0][0]
-    assert best_entry.image == "c1.jpg" and score > 0.99
+    results = index.nearest(query, k=2)
+    best_entry, score = results[0][0]  # first (only) query, best match
+    assert best_entry.image == "c1.jpg"
+    assert score > 0.99
 
 
 def test_rebuild_reuses_existing_vectors(catalog_db: Path, images: Path, tmp_path: Path) -> None:
@@ -146,4 +150,5 @@ def test_missing_embeddings_file_is_refused(catalog_db: Path, images: Path, tmp_
 def test_pad_to_square_keeps_whole_card() -> None:
     padded = pad_to_square(Image.new("RGB", (372, 520), (255, 255, 255)))
     assert padded.size == (520, 520)
-    assert padded.getpixel((0, 0)) == (0, 0, 0) and padded.getpixel((260, 0)) == (255, 255, 255)
+    assert padded.getpixel((0, 0)) == (0, 0, 0)  # black padding at the side
+    assert padded.getpixel((260, 0)) == (255, 255, 255)  # the card's top edge, not cut off

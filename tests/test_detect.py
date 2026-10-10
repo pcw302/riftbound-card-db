@@ -2,26 +2,11 @@
 
 import numpy as np
 import pytest
-from PIL import Image, ImageDraw
 
+from conftest import fake_card, rectangle
 from riftbound_card_db.vision.detect import OUTPUT_SIZE, detect_cards, flatten, looks_like_card, order_corners
 from riftbound_card_db.vision.evaluate import iou, matching_truth
 from riftbound_card_db.vision.synthetic import simulate_scene
-
-
-def fake_card(colour: tuple[int, int, int]) -> Image.Image:
-    """A card-shaped image with a black border and a coloured middle, like a real Riftbound card."""
-    card = Image.new("RGB", (372, 520), (10, 10, 10))
-    ImageDraw.Draw(card).rectangle((18, 18, 354, 502), fill=colour)
-    return card
-
-
-def rectangle(cx: float, cy: float, w: float, h: float, degrees: float) -> np.ndarray:
-    theta = np.radians(degrees)
-    half = np.array([[-w, -h], [w, -h], [w, h], [-w, h]]) / 2
-    rotation = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
-    corners: np.ndarray = half @ rotation.T + [cx, cy]
-    return corners.astype(np.float32)
 
 
 def test_order_corners_is_clockwise_from_top_left() -> None:
@@ -53,7 +38,8 @@ def test_finds_every_card_in_a_scene(light_table: bool) -> None:
     scene, truth = simulate_scene(cards, np.random.default_rng(3), light_table=light_table)
     detections = detect_cards(scene)
     matched = [matching_truth(d.corners, truth) for d in detections]
-    assert sorted(m for m in matched if m is not None) == [0, 1, 2, 3] and None not in matched
+    assert None not in matched  # no false detections
+    assert sorted(m for m in matched if m is not None) == [0, 1, 2, 3]  # every card found exactly once
     assert all(d.crop.size == OUTPUT_SIZE for d in detections)
 
 

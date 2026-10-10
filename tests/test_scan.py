@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from conftest import make_card, write_raw
+from conftest import HalvesEmbedder, fake_card, make_card, write_raw
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.catalog.lookup import CardInfo, search_by_name
@@ -25,8 +25,6 @@ from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.detect import ClassicDetector
 from riftbound_card_db.vision.index import Entry, Index
 from riftbound_card_db.vision.synthetic import simulate_scene
-from test_detect import fake_card
-from test_identify import HalvesEmbedder
 
 COLOURS = [(200, 40, 40), (40, 160, 60), (50, 70, 200)]
 
@@ -82,16 +80,18 @@ def test_load_photo_applies_phone_rotation(tmp_path: Path) -> None:
     assert photo.size == (20, 40)
 
 
-def fake_user(answers: list[str]) -> tuple[list[str], list[str]]:
-    """Answers the user will type, and a list that collects what was shown."""
-    return list(answers), []
-
-
 def run_review(scanned: list[ScannedCard], catalog_db: Path, answers: list[str]) -> tuple[Decisions, list[str]]:
-    pending, shown = fake_user(answers)
-    decisions = review_interactively(
-        scanned, lambda prompt: pending.pop(0), shown.append, lambda text: search_by_name(catalog_db, text)
-    )
+    """Review with a fake user who types `answers` in turn. Returns the decisions and everything shown."""
+    pending = list(answers)  # answers not typed yet
+    shown: list[str] = []  # collects every line the review shows
+
+    def ask(prompt: str) -> str:
+        return pending.pop(0)  # the next typed answer
+
+    def search(text: str) -> list[CardInfo]:
+        return search_by_name(catalog_db, text)
+
+    decisions = review_interactively(scanned, ask, shown.append, search)
     assert pending == [], "every answer should have been used"
     return decisions, shown
 

@@ -1,6 +1,6 @@
 """identify(), the photo simulator, and the benchmark, using a fake embedder.
 
-The fake embedder describes an image by the average colour of its top and
+The fake embedder (HalvesEmbedder in conftest.py) describes an image by the average colour of its top and
 bottom halves. That makes it sensitive to rotation, like CLIP, so the rotation
 logic can be tested without the real model.
 """
@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from conftest import HalvesEmbedder
 from riftbound_card_db.vision.evaluate import format_report, run_benchmark
 from riftbound_card_db.vision.identify import CONFIRM_BELOW, Identification, Match, identify
 from riftbound_card_db.vision.index import Entry, Index
@@ -20,23 +21,15 @@ from riftbound_card_db.vision.synthetic import simulate_photo
 RED, BLUE, GREEN, YELLOW, PURPLE = (220, 30, 30), (30, 30, 220), (30, 200, 30), (230, 220, 40), (140, 40, 160)
 
 
-class HalvesEmbedder:
-    def embed(self, images: list[Image.Image]) -> np.ndarray:
-        vectors = np.zeros((len(images), 512), dtype=np.float32)
-        for i, image in enumerate(images):
-            pixels = np.asarray(image.convert("RGB"), dtype=np.float32)
-            half = pixels.shape[0] // 2
-            vectors[i, :3] = pixels[:half].mean(axis=(0, 1))
-            vectors[i, 3:6] = pixels[half:].mean(axis=(0, 1))
-            vectors[i, 6] = 100.0 if image.width > image.height else 0.0  # shape matters too
-        return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
-
-
 def two_tone(size: tuple[int, int], first: tuple[int, int, int], second: tuple[int, int, int]) -> Image.Image:
     """Portrait: first colour on top. Landscape: first colour on the left."""
     w, h = size
     image = Image.new("RGB", size, second)
-    image.paste(first, (0, 0, w, h // 2) if h > w else (0, 0, w // 2, h))
+    if h > w:
+        first_half = (0, 0, w, h // 2)  # portrait: the top half
+    else:
+        first_half = (0, 0, w // 2, h)  # landscape: the left half
+    image.paste(first, first_half)
     return image
 
 
@@ -53,20 +46,25 @@ CARDS = {
 
 
 def test_upright_card_is_found() -> None:
+    # [result] = ... unpacks a one-item list (and fails if there isn't exactly one).
     [result] = identify([CARDS["red_blue"]], make_index(CARDS), HalvesEmbedder())
-    assert result.best.entry.card_ids == ["red_blue"] and result.rotation == 0
-    assert result.best.score > 0.999 and len(result.matches) == 3
+    assert result.best.entry.card_ids == ["red_blue"]
+    assert result.rotation == 0
+    assert result.best.score > 0.999
+    assert len(result.matches) == 3
 
 
 def test_upside_down_card_is_found() -> None:
     [result] = identify([CARDS["red_blue"].rotate(180)], make_index(CARDS), HalvesEmbedder())
-    assert result.best.entry.card_ids == ["red_blue"] and result.rotation == 180
+    assert result.best.entry.card_ids == ["red_blue"]
+    assert result.rotation == 180
 
 
 def test_battlefield_stood_on_its_side_is_found() -> None:
     crop = CARDS["battlefield"].rotate(90, expand=True)  # what the detector will hand over: portrait
     [result] = identify([crop], make_index(CARDS), HalvesEmbedder())
-    assert result.best.entry.card_ids == ["battlefield"] and result.rotation in (90, 270)
+    assert result.best.entry.card_ids == ["battlefield"]
+    assert result.rotation in (90, 270)
 
 
 def test_landscape_crop_is_stood_up_first() -> None:
@@ -77,8 +75,9 @@ def test_landscape_crop_is_stood_up_first() -> None:
 def test_sideways_views_only_match_landscape_cards() -> None:
     index = make_index(CARDS)
     query = HalvesEmbedder().embed([CARDS["green"]])
-    [[(best, _)]] = index.nearest(query, k=1, landscape=True)
-    assert best.card_ids == ["battlefield"]  # the only landscape card, even though "green" is identical
+    results = index.nearest(query, k=1, landscape=True)
+    best_entry, _score = results[0][0]  # first (only) query, best match
+    assert best_entry.card_ids == ["battlefield"]  # the only landscape card, even though "green" is identical
 
 
 def test_several_crops_keep_their_order() -> None:
@@ -123,5 +122,6 @@ def test_benchmark_runs_end_to_end(tmp_path: Path) -> None:
     con.close()
 
     result = run_benchmark(db, image_dir, make_index(CARDS), HalvesEmbedder(), samples=3, seed=0)
-    assert result.samples == 3 and 0 <= result.top1 <= result.top3 <= 1
+    assert result.samples == 3
+    assert 0 <= result.top1 <= result.top3 <= 1
     assert "Identification benchmark: 3 simulated photos, seed 0" in format_report(result)

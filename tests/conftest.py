@@ -1,11 +1,14 @@
-"""Shared test helpers: build small, valid raw folders that each test can break on purpose."""
+"""Shared test helpers: small, valid raw folders that each test can break on purpose,
+plus fake cards and a fake embedder for the vision and scan tests."""
 
 import copy
 import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
+from PIL import Image, ImageDraw
 
 from riftbound_card_db.files import sha256_of
 
@@ -42,6 +45,7 @@ def make_card(n: int, **overrides: Any) -> dict[str, Any]:
     card["media"]["image_url"] = f"https://example.com/c{n}.png"
     for key, value in overrides.items():
         target: Any = card  # Any: it's a dict at each step, but nested ones hold mixed types
+        # "classification.rarity" -> parents ["classification"], last "rarity"
         *parents, last = key.split(".")
         for p in parents:
             target = target[p]
@@ -54,7 +58,8 @@ def write_raw(
 ) -> Path:
     """Write a raw folder in exactly the format fetch.py produces, with a correct manifest."""
     folder.mkdir(parents=True, exist_ok=True)
-    sets = sets if sets is not None else [copy.deepcopy(BASE_SET)]
+    if sets is None:
+        sets = [copy.deepcopy(BASE_SET)]
     files = {
         "cards.json": {"total": len(cards) if total is None else total, "items": cards},
         "sets.json": {"total": len(sets), "items": sets},
@@ -70,3 +75,61 @@ def write_raw(
 @pytest.fixture
 def valid_raw(tmp_path: Path) -> Path:
     return write_raw(tmp_path / "raw" / "20260101T000000Z", [make_card(1), make_card(2), make_card(3)])
+
+
+# --- Fake cards and a fake embedder, shared by the vision and scan tests ----------
+
+
+def fake_card(colour: tuple[int, int, int]) -> Image.Image:
+    """A card-shaped image with a black border and a coloured middle, like a real Riftbound card."""
+    card = Image.new("RGB", (372, 520), (10, 10, 10))
+    ImageDraw.Draw(card).rectangle((18, 18, 354, 502), fill=colour)
+    return card
+
+
+def card_like_fake(colour: tuple[int, int, int]) -> Image.Image:
+    """A fake card laid out like a real one: black border, artwork, title bar, text box, cost circle.
+
+    The trained detector learned what real cards look like, so a plain coloured
+    rectangle (fake_card) is a poor stand-in for testing it.
+    """
+    card = Image.new("RGB", (372, 520), (12, 12, 14))  # black border
+    draw = ImageDraw.Draw(card)
+    darker = (colour[0] // 2, colour[1] // 2, colour[2] // 2)
+    draw.rectangle((16, 16, 356, 290), fill=colour)  # artwork
+    for offset in range(0, 274, 18):
+        draw.line((16, 16 + offset, 356, 290 - offset), fill=darker, width=6)  # some detail in the artwork
+    draw.rectangle((16, 290, 356, 330), fill=(90, 60, 140))  # title bar
+    draw.rectangle((16, 330, 356, 500), fill=(235, 228, 214))  # text box
+    for y in range(350, 480, 22):
+        draw.line((40, y, 330, y), fill=(60, 60, 60), width=4)  # lines of rules text
+    draw.ellipse((24, 24, 74, 74), fill=(230, 230, 230))  # energy cost circle
+    return card
+
+
+def rectangle(cx: float, cy: float, w: float, h: float, degrees: float) -> np.ndarray:
+    """Corners of a w x h rectangle centred on (cx, cy) and turned by `degrees`, clockwise from top-left."""
+    theta = np.radians(degrees)
+    half = np.array([[-w, -h], [w, -h], [w, h], [-w, h]]) / 2  # corners relative to the centre
+    rotation = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
+    corners: np.ndarray = half @ rotation.T + [cx, cy]
+    return corners.astype(np.float32)
+
+
+class HalvesEmbedder:
+    """Fake embedder: an image's "vector" is the average colour of its top and bottom halves.
+
+    That makes it sensitive to rotation, like CLIP, so rotation logic can be
+    tested without the real model.
+    """
+
+    def embed(self, images: list[Image.Image]) -> np.ndarray:
+        vectors = np.zeros((len(images), 512), dtype=np.float32)
+        for i, image in enumerate(images):
+            pixels = np.asarray(image.convert("RGB"), dtype=np.float32)
+            half = pixels.shape[0] // 2
+            vectors[i, :3] = pixels[:half].mean(axis=(0, 1))
+            vectors[i, 3:6] = pixels[half:].mean(axis=(0, 1))
+            vectors[i, 6] = 100.0 if image.width > image.height else 0.0  # shape matters too
+        # Make every row unit length, like CLIP's output.
+        return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)

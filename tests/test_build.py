@@ -1,3 +1,5 @@
+"""Building data/catalog.db: contents, reproducibility, and safety when validation fails."""
+
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -56,4 +58,5 @@ def test_update_from_snapshot(tmp_path: Path, capsys: pytest.CaptureFixture[str]
 def test_no_raw_data_gives_clear_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--data-dir", str(tmp_path), "build"]) == 1
     err = capsys.readouterr().err
-    assert "No downloaded data" in err and "Suggested fix" in err
+    assert "No downloaded data" in err
+    assert "Suggested fix" in err

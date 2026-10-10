@@ -85,7 +85,8 @@ def test_sharing_rules(con: sqlite3.Connection) -> None:
         db.share(con, me, me)
     assert db.permission(con, alex, me) is None  # sharing is one-way
     db.share(con, alex, me)
-    assert db.permission(con, me, alex) == "view" and db.permission(con, alex, me) is None
+    assert db.permission(con, me, alex) == "view"
+    assert db.permission(con, alex, me) is None
 
 
 def test_save_scan_records_choices_and_adds_cards(con: sqlite3.Connection) -> None:
@@ -104,6 +105,7 @@ def test_save_scan_records_choices_and_adds_cards(con: sqlite3.Connection) -> No
 def test_failed_scan_save_changes_nothing(con: sqlite3.Connection) -> None:
     me = db.user_id(con, "me")
     good = db.ScanCardRecord("[]", "c1", 0.9, "c1")
+    # corners=None breaks the NOT NULL rule, so the second insert fails mid-transaction.
     with pytest.raises(sqlite3.IntegrityError):
         db.save_scan(con, me, me, "abc.jpg", [good, db.ScanCardRecord(None, "c2", 0.9, "c2")])  # type: ignore[arg-type]
     assert db.collection(con, me, me) == {}

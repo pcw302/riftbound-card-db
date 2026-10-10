@@ -1,3 +1,5 @@
+"""Validation of raw downloads: every problem is found, reported clearly, and blocks the build."""
+
 import json
 from pathlib import Path
 from typing import Any
@@ -28,7 +30,8 @@ def test_missing_field(tmp_path: Path) -> None:
     card = make_card(1)
     del card["name"]
     msg = errors_for(tmp_path, [card, make_card(2), make_card(3)])
-    assert "field 'name'" in msg and "Field required" in msg
+    assert "field 'name'" in msg
+    assert "Field required" in msg
 
 
 def test_wrong_type(tmp_path: Path) -> None:
@@ -54,7 +57,9 @@ def test_empty_domain(tmp_path: Path) -> None:
 def test_all_errors_reported_at_once(tmp_path: Path) -> None:
     cards = [make_card(1, **{"classification.rarity": "X"}), make_card(2, orientation="sideways"), make_card(3)]
     msg = errors_for(tmp_path, cards)
-    assert "2 error(s)" in msg and "item 0" in msg and "item 1" in msg
+    assert "2 error(s)" in msg
+    assert "item 0" in msg
+    assert "item 1" in msg
 
 
 def test_duplicate_id(tmp_path: Path) -> None:
