@@ -22,9 +22,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from riftbound_card_db.catalog.fetch import JsonObject, sha256_of
 from riftbound_card_db.catalog.images import image_file_name
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.files import JsonObject, read_json_object, sha256_of
 from riftbound_card_db.vision.embed import MODEL_NAME, PRETRAINED, Embedder, ImageEmbedder
 
 UPDATE_FIX = "Run `uv run riftbound-card-db update` to rebuild the index."
@@ -145,20 +145,26 @@ def build_index(
 
 def load_index(catalog_db: Path, index_dir: Path) -> Index:
     """Load the index, refusing one that is missing, damaged, or built for another catalog."""
-    manifest_path = index_dir / "manifest.json"
-    if not manifest_path.is_file():
+    if not (index_dir / "manifest.json").is_file():
         raise PipelineError(f"No search index found in {index_dir}.", UPDATE_FIX)
-    manifest: JsonObject = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = read_json_object(
+        index_dir / "manifest.json", ("model", "pretrained", "catalog_sha256", "count", "embeddings_sha256"), UPDATE_FIX
+    )
 
     if manifest["catalog_sha256"] != catalog_sha256(catalog_db):
         raise PipelineError("The search index is out of date: it was built for a different card catalog.", UPDATE_FIX)
     if (manifest["model"], manifest["pretrained"]) != (MODEL_NAME, PRETRAINED):
         raise PipelineError(f"The search index was built with a different model ({manifest['model']}).", UPDATE_FIX)
+    if not (index_dir / "embeddings.npy").is_file():
+        raise PipelineError(f"The search index in {index_dir} has no embeddings.npy.", UPDATE_FIX)
     if sha256_of(index_dir / "embeddings.npy") != manifest["embeddings_sha256"]:
         raise PipelineError("The search index file is damaged (checksum mismatch).", UPDATE_FIX)
 
     embeddings = np.load(index_dir / "embeddings.npy")
-    entries = [Entry(**e) for e in json.loads((index_dir / "entries.json").read_text(encoding="utf-8"))]
+    try:
+        entries = [Entry(**e) for e in json.loads((index_dir / "entries.json").read_text(encoding="utf-8"))]
+    except (OSError, ValueError, TypeError) as e:  # missing file, bad JSON, or entries of the wrong shape
+        raise PipelineError(f"The search index's entries.json is unreadable ({e}).", UPDATE_FIX) from e
     if embeddings.shape != (manifest["count"], 512) or len(entries) != manifest["count"]:
         raise PipelineError("The search index files don't agree on the number of cards.", UPDATE_FIX)
     return Index(embeddings=embeddings, entries=entries)

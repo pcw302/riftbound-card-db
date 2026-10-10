@@ -14,6 +14,7 @@ from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.catalog.images import download_images, image_file_name
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.vision.embed import pad_to_square
 from riftbound_card_db.vision.index import build_index, load_index
 
 
@@ -126,3 +127,23 @@ def test_damaged_index_is_refused(catalog_db: Path, images: Path, tmp_path: Path
 def test_missing_index_is_refused(catalog_db: Path, tmp_path: Path) -> None:
     with pytest.raises(PipelineError, match="No search index"):
         load_index(catalog_db, tmp_path / "index")
+
+
+def test_incomplete_index_manifest_is_refused(catalog_db: Path, images: Path, tmp_path: Path) -> None:
+    build_index(catalog_db, images, tmp_path / "index", FakeEmbedder)
+    (tmp_path / "index" / "manifest.json").write_text('{"model": "ViT-B-32"}', encoding="utf-8")
+    with pytest.raises(PipelineError, match="missing the key"):
+        load_index(catalog_db, tmp_path / "index")
+
+
+def test_missing_embeddings_file_is_refused(catalog_db: Path, images: Path, tmp_path: Path) -> None:
+    build_index(catalog_db, images, tmp_path / "index", FakeEmbedder)
+    (tmp_path / "index" / "embeddings.npy").unlink()
+    with pytest.raises(PipelineError, match="no embeddings.npy"):
+        load_index(catalog_db, tmp_path / "index")
+
+
+def test_pad_to_square_keeps_whole_card() -> None:
+    padded = pad_to_square(Image.new("RGB", (372, 520), (255, 255, 255)))
+    assert padded.size == (520, 520)
+    assert padded.getpixel((0, 0)) == (0, 0, 0) and padded.getpixel((260, 0)) == (255, 255, 255)

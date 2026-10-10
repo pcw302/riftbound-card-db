@@ -12,9 +12,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-from riftbound_card_db.catalog.fetch import JsonObject, sha256_of
 from riftbound_card_db.catalog.models import Card, Set
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.files import JsonObject, read_json_object, sha256_of
 
 REFETCH_FIX = "Run `uv run riftbound-card-db update` to download fresh data."
 
@@ -56,10 +56,9 @@ class ValidationFailed(PipelineError):
 
 def load_raw(raw_dir: Path) -> tuple[JsonObject, JsonObject, str]:
     """Read the manifest and check every file's sha256 before trusting its contents."""
-    manifest_path = raw_dir / "manifest.json"
-    if not manifest_path.is_file():
+    if not (raw_dir / "manifest.json").is_file():
         raise PipelineError(f"No manifest.json in {raw_dir}.", REFETCH_FIX)
-    manifest: JsonObject = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = read_json_object(raw_dir / "manifest.json", ("files",), REFETCH_FIX)
 
     data: dict[str, JsonObject] = {}
     for name in ("cards.json", "sets.json"):
@@ -71,10 +70,9 @@ def load_raw(raw_dir: Path) -> tuple[JsonObject, JsonObject, str]:
                 f"{path} doesn't match the checksum in manifest.json; it was edited or corrupted.",
                 f"Raw files must not be edited by hand. Delete {raw_dir} and run `update` again.",
             )
-        try:
-            data[name] = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
-            raise PipelineError(f"{path} is not valid JSON: {e}", REFETCH_FIX) from e
+        data[name] = read_json_object(path, ("total", "items"), REFETCH_FIX)
+        if not isinstance(data[name]["items"], list):
+            raise PipelineError(f"{path}: 'items' should be a list.", REFETCH_FIX)
     combined = "".join(manifest["files"][n] for n in sorted(manifest["files"]))
     return data["cards.json"], data["sets.json"], combined
 
@@ -90,7 +88,7 @@ def parse_records[M: BaseModel](raw: JsonObject, model: type[M], file_name: str,
         try:
             good.append(model.model_validate(item))
         except ValidationError as e:
-            label = item.get("riftbound_id") or item.get("set_id") or item.get("id", "?")
+            label = (item.get("riftbound_id") or item.get("set_id") or item.get("id", "?")) if isinstance(item, dict) else "?"
             for err in e.errors():
                 field_path = ".".join(str(p) for p in err["loc"])
                 problems.append(

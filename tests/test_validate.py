@@ -7,6 +7,7 @@ import pytest
 from conftest import make_card, write_raw
 from riftbound_card_db.catalog.checks import ValidationFailed, validate_raw
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.files import sha256_of
 
 
 def test_valid_catalog_passes(valid_raw: Path) -> None:
@@ -98,3 +99,19 @@ def test_separate_printings_with_same_code_are_kept(tmp_path: Path) -> None:
     metal = make_card(9, riftbound_id="tst-001-003", name="Test Unit (Metal)")  # has its own tcgplayer id
     catalog = validate_raw(write_raw(tmp_path / "raw", [make_card(1), metal, make_card(2), make_card(3)]))
     assert {c.id for c in catalog.cards} == {"c1", "c9", "c2", "c3"}
+
+
+def test_wrong_shaped_file_gives_clear_error(valid_raw: Path) -> None:
+    path = valid_raw / "cards.json"
+    path.write_text(json.dumps({"cards": []}), encoding="utf-8")
+    manifest = json.loads((valid_raw / "manifest.json").read_text())
+    manifest["files"]["cards.json"] = sha256_of(path)  # checksum matches, so the shape check is what fails
+    (valid_raw / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(PipelineError, match="missing the key"):
+        validate_raw(valid_raw)
+
+
+def test_malformed_manifest_gives_clear_error(valid_raw: Path) -> None:
+    (valid_raw / "manifest.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(PipelineError, match="missing the key"):
+        validate_raw(valid_raw)

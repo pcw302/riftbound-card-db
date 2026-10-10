@@ -22,7 +22,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 ## Code conventions
 
 - **Type hints are required on every function, including tests and helpers.** The user finds hinted code much easier to read. `uv run mypy` must pass: `pyproject.toml` sets `disallow_untyped_defs`.
-  - Use `JsonObject` (from `catalog/fetch.py`) for parsed JSON.
+  - Use `JsonObject` (from `files.py`) for parsed JSON. Read project JSON files with `files.read_json_object()`, which turns a missing file, bad JSON or a missing key into a `PipelineError` instead of a traceback.
   - Use `Path` for file paths.
   - Use `X | None` rather than `Optional`.
   - Use Python 3.12 generics (`def f[M: BaseModel](...)`) where a function works on several model types.

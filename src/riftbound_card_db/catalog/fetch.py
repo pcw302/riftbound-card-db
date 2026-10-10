@@ -5,26 +5,18 @@ with a manifest holding each file's sha256. Later stages read only these files,
 never the API, so a build can be repeated exactly from the same folder.
 """
 
-import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 import httpx
 
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.files import JsonObject, sha256_of
 
 API_URL = "https://api.riftcodex.com"
 PAGE_SIZE = 100  # the API's maximum page size
-# A JSON object after json.loads(): string keys, values of any JSON type.
-JsonObject = dict[str, Any]
-
 OFFLINE_FIX = "Check your internet connection, or run offline with `--source snapshot`."
-
-
-def sha256_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def fetch_all_pages(client: httpx.Client, path: str, params: dict[str, str] | None = None) -> JsonObject:

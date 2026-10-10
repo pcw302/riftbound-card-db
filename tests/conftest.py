@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from riftbound_card_db.catalog.fetch import sha256_of
+from riftbound_card_db.files import sha256_of
 
 BASE_CARD: dict[str, Any] = {
     "id": "c1",
