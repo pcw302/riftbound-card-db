@@ -1,0 +1,115 @@
+"""The multi-user commands, run through the real command-line entry point (cli.main).
+
+Each test gets its own data folder with a small catalog, so nothing touches the
+real data/ folder and no AI model is loaded.
+"""
+
+from pathlib import Path
+
+import pytest
+
+from conftest import make_card, write_raw
+from riftbound_card_db.catalog.build import build_db
+from riftbound_card_db.catalog.checks import validate_raw
+from riftbound_card_db.cli import main
+from riftbound_card_db.collection import db
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path) -> Path:
+    """A data folder with a catalog of 3 cards; 'me' owns 2 x Jinx and 1 x Lux; user 'alex' exists."""
+    folder = tmp_path / "data"
+    cards = [make_card(1, name="Jinx - Rebel"), make_card(2, name="Jinx - Loose Cannon"), make_card(3, name="Lux")]
+    build_db(validate_raw(write_raw(tmp_path / "raw", cards)), folder / "catalog.db")
+    con = db.connect(folder / "collection.db")
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["c1", "c1", "c3"], folder / "catalog.db")
+    db.add_user(con, "alex")
+    con.close()
+    return folder
+
+
+def run(data_dir: Path, *arguments: str) -> int:
+    return main(["--data-dir", str(data_dir), *arguments])
+
+
+def test_user_add_and_list(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "user", "add", "sam") == 0
+    assert run(data_dir, "user", "list") == 0
+    assert capsys.readouterr().out.split() == ["Added", "user", "'sam'.", "me", "alex", "sam"]
+
+
+def test_user_add_needs_a_name(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "user", "add") == 1
+    assert "needs a name" in capsys.readouterr().err
+
+
+def test_collection_is_private_until_shared(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "collection", "--user", "alex", "--owner", "me") == 1
+    assert "permission to view" in capsys.readouterr().err
+
+    assert run(data_dir, "share", "alex", "--level", "view") == 0
+    assert run(data_dir, "collection", "--user", "alex", "--owner", "me") == 0
+    output = capsys.readouterr().out
+    assert "3 cards, 2 different" in output
+    assert "Jinx - Rebel" in output
+
+    assert run(data_dir, "share", "alex", "--level", "none") == 0
+    assert run(data_dir, "collection", "--user", "alex", "--owner", "me") == 1
+
+
+def test_view_permission_cannot_remove_but_edit_can(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run(data_dir, "share", "alex", "--level", "view")
+    assert run(data_dir, "remove", "lux", "--user", "alex", "--owner", "me") == 1
+    assert "permission to change" in capsys.readouterr().err
+
+    run(data_dir, "share", "alex", "--level", "edit")
+    assert run(data_dir, "remove", "lux", "--user", "alex", "--owner", "me") == 0
+    assert "0 left" in capsys.readouterr().out
+
+
+def test_remove_by_name(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "remove", "REBEL") == 0  # part of the name, any capitals
+    assert "Removed 1 x Jinx - Rebel" in capsys.readouterr().out
+    assert run(data_dir, "remove", "rebel", "--count", "5") == 0  # more than the 1 copy left
+    output = capsys.readouterr().out
+    assert "Removed 1 x Jinx - Rebel" in output  # says what was really removed
+    assert "0 left" in output
+
+
+def test_remove_ambiguous_name_lists_card_ids(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    con = db.connect(data_dir / "collection.db")
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["c2"], data_dir / "catalog.db")  # now two different Jinx cards
+    con.close()
+    assert run(data_dir, "remove", "jinx") == 1
+    error = capsys.readouterr().err
+    assert "2 cards match 'jinx'" in error
+    assert "c1" in error and "c2" in error
+    assert "card id" in error  # the suggested fix
+
+    assert run(data_dir, "remove", "c2") == 0  # the card id always works
+
+
+def test_remove_card_not_in_collection(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "remove", "teemo") == 1
+    assert "No card matching 'teemo'" in capsys.readouterr().err
+
+
+def test_remove_needs_a_positive_count(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "remove", "lux", "--count", "0") == 1
+    assert "Can't remove 0 copies" in capsys.readouterr().err
+
+
+def test_scan_into_someone_elses_collection_is_refused_first(
+    data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # There is no search index in this data folder, so if the permission check
+    # didn't come first, the error would be about the index instead.
+    assert run(data_dir, "scan", "photo.jpg", "--user", "alex", "--owner", "me") == 1
+    assert "permission to change" in capsys.readouterr().err
+
+
+def test_unknown_user_gets_a_fix(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "collection", "--user", "sam") == 1
+    assert "user add sam" in capsys.readouterr().err
