@@ -24,18 +24,12 @@ from PIL import Image
 
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.synthetic import simulate_realistic_scene
+from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry
 
 DETECTOR_PATH = Path("models/card_detector.pt")  # the trained model, committed to the repo
 BASE_MODEL = Path("models/yolo11n-obb.pt")  # pretrained starting point, downloaded once (not committed)
 IMAGE_SIZE = 640  # YOLO shrinks every photo to this size; cards are still ~100 px tall
 SAVED_PHOTO_SIZE = 1024  # dataset images are stored this big (enough for IMAGE_SIZE, saves disk)
-
-
-def disable_ultralytics_telemetry() -> None:
-    """Ultralytics sends anonymous usage statistics by default; this project doesn't."""
-    from ultralytics import settings
-
-    settings.update({"sync": False})
 
 
 def label_line(corners: np.ndarray, width: int, height: int) -> str:

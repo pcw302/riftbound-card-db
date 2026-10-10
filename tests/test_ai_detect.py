@@ -8,6 +8,7 @@ import pytest
 from conftest import card_like_fake, fake_card, rectangle
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.ai_detect import AIDetector
+from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry
 from riftbound_card_db.vision.evaluate import matching_truth, touching
 from riftbound_card_db.vision.synthetic import overlap_share, simulate_realistic_scene
 from riftbound_card_db.vision.train_detector import DETECTOR_PATH, label_line, write_dataset
@@ -88,3 +89,13 @@ def test_trained_model_separates_touching_cards() -> None:
                     found_touching += 1
     assert total_touching > 0
     assert found_touching / total_touching >= 0.8
+
+
+def test_telemetry_is_switched_off() -> None:
+    from ultralytics.utils import SETTINGS
+    from ultralytics.utils.events import events
+
+    events.enabled = True  # pretend a fresh machine, where events are on
+    disable_ultralytics_telemetry()
+    assert events.enabled is False
+    assert SETTINGS["sync"] is False
