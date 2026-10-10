@@ -14,6 +14,9 @@ from riftbound_card_db.catalog.images import download_images
 from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import (
+    FROM_CODE,
+    FROM_NAME,
+    ScannedCard,
     draw_outlines,
     load_photo,
     review_automatically,
@@ -26,6 +29,7 @@ from riftbound_card_db.paths import DATA_DIR
 from riftbound_card_db.vision.detect import CardDetector, ClassicDetector
 from riftbound_card_db.vision.embed import Embedder
 from riftbound_card_db.vision.index import build_index, load_index
+from riftbound_card_db.vision.read_text import CardReader, CardTextReader
 
 # The AI detector, the benchmark and detector training need PyTorch and Ultralytics,
 # which take several seconds to import. They are imported inside the commands that
@@ -133,8 +137,26 @@ def cmd_evaluate_real(args: argparse.Namespace) -> None:
     catalog_db = args.data_dir / "catalog.db"
     index = load_index(catalog_db, args.data_dir / "index")
     print("Identifying the cards in every labelled real photo...")
-    results = run_real_benchmark(args.data_dir / "real_photos", index, Embedder(), catalog_db, make_detector(args.detector))
+    results = run_real_benchmark(
+        args.data_dir / "real_photos", index, Embedder(), catalog_db, make_detector(args.detector), make_reader(args, catalog_db)
+    )
     print(format_real_report(results))
+
+
+def make_reader(args: argparse.Namespace, catalog_db: Path) -> CardReader | None:
+    """The card text reader (OCR), unless --no-text was given."""
+    if args.no_text:
+        return None
+    return CardTextReader(catalog_db)
+
+
+def how_identified(card: ScannedCard) -> str:
+    """A short explanation for the user, e.g. "read the printed code 'UNL·125/219'"."""
+    if card.source == FROM_CODE and card.text is not None:
+        return f"read the printed code {card.text.code_text.strip()!r}"
+    if card.source == FROM_NAME and card.text is not None:
+        return f"read the printed name {card.text.name_text.strip()!r}"
+    return "matched by its picture"
 
 
 def make_detector(name: str) -> CardDetector:
@@ -157,7 +179,8 @@ def cmd_scan(args: argparse.Namespace) -> None:
     photo, photo_bytes = load_photo(photo_path)
 
     print("Loading the recognition model and scanning...")
-    cards = scan_photo(photo, index, Embedder(), catalog_db, make_detector(args.detector))
+    reader = make_reader(args, catalog_db)
+    cards = scan_photo(photo, index, Embedder(), catalog_db, make_detector(args.detector), reader)
     print(f"Found {len(cards)} card(s).")
     if args.auto:
         decisions = review_automatically(cards)
@@ -204,11 +227,12 @@ def cmd_identify(args: argparse.Namespace) -> None:
     photo, _ = load_photo(Path(args.photo))
 
     print("Loading the recognition models and looking at the photo...")
-    cards = scan_photo(photo, index, Embedder(), catalog_db, make_detector(args.detector))
+    reader = make_reader(args, catalog_db)
+    cards = scan_photo(photo, index, Embedder(), catalog_db, make_detector(args.detector), reader)
     print(f"Found {len(cards)} card(s):")
     for number, card in enumerate(cards, 1):
         status = "NOT SURE, please check" if card.needs_confirmation else "confident"
-        print(f"\nCard {number} ({status}):")
+        print(f"\nCard {number} ({status}, {how_identified(card)}):")
         for guess_number, candidate in enumerate(card.candidates[:3], 1):
             print(f"   {guess_number}. {candidate.card.label()}   score {candidate.score:.2f}")
         if card.several_printings:
@@ -381,6 +405,7 @@ def make_parser() -> argparse.ArgumentParser:
     # on the command line; --owner picks someone else's collection to act on.
     p = sub.add_parser("evaluate-real", help="measure accuracy on labelled real photos in data/real_photos/")
     p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+    p.add_argument("--no-text", action="store_true", help="don't read the printed code/name; use the picture only")
 
     p = sub.add_parser("scan", help="find and identify the cards in a photo and add them to a collection")
     p.add_argument("photo", help="photo file (JPG, PNG or HEIC)")
@@ -388,10 +413,12 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--owner", help="add to this user's collection instead (needs 'edit' permission)")
     p.add_argument("--auto", action="store_true", help="don't ask: add confident matches, skip unsure ones")
     p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+    p.add_argument("--no-text", action="store_true", help="don't read the printed code/name; use the picture only")
 
     p = sub.add_parser("identify", help="test the recognition on a photo (adds nothing to a collection)")
     p.add_argument("photo", help="photo file (JPG, PNG or HEIC)")
     p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+    p.add_argument("--no-text", action="store_true", help="don't read the printed code/name; use the picture only")
     p.add_argument("--output", help="where to save the outlined photo (default: data/identify_result.jpg)")
 
     p = sub.add_parser("collection", help="list the cards in a collection")

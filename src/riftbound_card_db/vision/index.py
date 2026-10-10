@@ -42,6 +42,15 @@ class Index:
     embeddings: np.ndarray  # (n, 512), unit-length rows
     entries: list[Entry]
 
+    def card_scores(self, vector: np.ndarray, card_ids: list[str]) -> dict[str, float]:
+        """How similar `vector` is to the official picture of each of card_ids (missing cards are left out)."""
+        scores = {}
+        for row, entry in enumerate(self.entries):
+            for card_id in entry.card_ids:
+                if card_id in card_ids:
+                    scores[card_id] = float(self.embeddings[row] @ vector)
+        return scores
+
     def nearest(
         self, vectors: np.ndarray, k: int = 3, landscape: bool | None = None
     ) -> list[list[tuple[Entry, float]]]:

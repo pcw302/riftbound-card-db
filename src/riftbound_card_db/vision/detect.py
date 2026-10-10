@@ -209,9 +209,13 @@ def reading_order(found: list[np.ndarray], photo_height: int) -> list[np.ndarray
     return sorted(found, key=position)
 
 
-def flatten(photo: np.ndarray, corners: np.ndarray) -> Image.Image:
-    """Perspective-warp the card at `corners` into an upright OUTPUT_SIZE image."""
-    out_w, out_h = OUTPUT_SIZE
+def flatten(photo: np.ndarray, corners: np.ndarray, size: tuple[int, int] = OUTPUT_SIZE) -> Image.Image:
+    """Perspective-warp the card at `corners` into an upright image of `size` (width, height).
+
+    OUTPUT_SIZE is plenty for recognising the picture; reading the tiny printed code
+    needs a bigger image, so collection/scan.py asks for 3x that.
+    """
+    out_w, out_h = size
     top_side = float(np.linalg.norm(corners[1] - corners[0]))
     left_side = float(np.linalg.norm(corners[3] - corners[0]))
     if top_side > left_side:  # card lies sideways: start from the next corner so its long side ends up vertical

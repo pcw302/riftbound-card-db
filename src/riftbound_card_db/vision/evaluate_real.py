@@ -31,6 +31,7 @@ from riftbound_card_db.vision.detect import CardDetector
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.evaluate import base_name
 from riftbound_card_db.vision.index import Index
+from riftbound_card_db.vision.read_text import CardReader
 
 LABELS_FIX = (
     "Put photos in data/real_photos/ and list their cards in data/real_photos/labels.json "
@@ -78,14 +79,19 @@ def score_names(labelled: list[str], predicted: list[str]) -> tuple[int, list[st
 
 
 def run_real_benchmark(
-    photo_dir: Path, index: Index, embedder: ImageEmbedder, catalog_db: Path, detector: CardDetector
+    photo_dir: Path,
+    index: Index,
+    embedder: ImageEmbedder,
+    catalog_db: Path,
+    detector: CardDetector,
+    reader: CardReader | None = None,
 ) -> list[PhotoResult]:
     results = []
     for photo_name, info in read_labels(photo_dir).items():
         photo, _ = load_photo(photo_dir / photo_name)
         start = time.perf_counter()
         try:
-            cards = scan_photo(photo, index, embedder, catalog_db, detector)
+            cards = scan_photo(photo, index, embedder, catalog_db, detector, reader)
         except PipelineError:
             cards = []  # no cards found: everything counts as missed
         seconds = time.perf_counter() - start

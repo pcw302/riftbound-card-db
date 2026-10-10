@@ -14,6 +14,7 @@ against an unrelated card (found by the benchmark: 4 of 12 misses).
 
 from dataclasses import dataclass
 
+import numpy as np
 from PIL import Image
 
 from riftbound_card_db.errors import PipelineError
@@ -39,6 +40,9 @@ class Match:
 class Identification:
     matches: list[Match]  # best first, TOP_K long
     rotation: int  # degrees the crop was turned to get the best match
+    # The crop's CLIP vector at that rotation. Kept so other cards can be scored against it
+    # later (when the card's printed name narrows the choice to a few printings).
+    vector: np.ndarray | None = None
 
     @property
     def best(self) -> Match:
@@ -94,5 +98,6 @@ def identify(crops: list[Image.Image], index: Index, embedder: ImageEmbedder) ->
         if best_r is None:
             raise PipelineError("The search index has no cards to compare with.", "Run `uv run riftbound-card-db update`.")
         matches = [Match(entry, score) for entry, score in results_per_rotation[best_r][crop_number]]
-        identifications.append(Identification(matches=matches, rotation=ROTATIONS[best_r]))
+        best_vector = vectors[crop_number * rotation_count + best_r]  # the batch layout explained above
+        identifications.append(Identification(matches=matches, rotation=ROTATIONS[best_r], vector=best_vector))
     return identifications

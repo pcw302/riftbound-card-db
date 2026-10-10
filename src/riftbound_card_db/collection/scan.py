@@ -13,16 +13,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 from pillow_heif import register_heif_opener
 
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
 from riftbound_card_db.collection.db import ScanCardRecord, can_edit, require, save_scan
 from riftbound_card_db.errors import PipelineError
-from riftbound_card_db.vision.detect import CardDetector, Detection
+from riftbound_card_db.vision.detect import OUTPUT_SIZE, CardDetector, Detection, flatten
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.identify import Identification, identify
 from riftbound_card_db.vision.index import Index
+from riftbound_card_db.vision.read_text import CardReader, CardText
 
 register_heif_opener()  # lets Pillow open iPhone HEIC photos
 
@@ -52,43 +54,127 @@ class Candidate:
     score: float
 
 
+# How a card was identified, from most to least reliable (the order agreed with the user).
+FROM_CODE = "code"  # its printed collector code was read, e.g. "UNL · 125/219"
+FROM_NAME = "name"  # its printed name was read and matched to the catalog
+FROM_IMAGE = "image"  # only the picture matched (CLIP)
+
+# A printed name only counts as certain when OCR read it this well (1.0 = perfect).
+CONFIDENT_NAME_SIMILARITY = 0.9
+# The printed code is tiny: below this card height in the photo (pixels) it can't be read,
+# so only the name is tried. (Phone photos of a few cards: ~1000 px. The 18-card image: ~190 px.)
+MIN_CARD_HEIGHT_FOR_CODE = 500
+
+
 @dataclass
 class ScannedCard:
     detection: Detection
-    identification: Identification
-    candidates: list[Candidate]  # every printing in the top matches, best first
+    identification: Identification  # the picture match, always made
+    candidates: list[Candidate]  # the choices to offer, best first
+    source: str = FROM_IMAGE  # FROM_CODE, FROM_NAME or FROM_IMAGE
+    confident: bool = True
+    several_printings: bool = False  # the best choice looks identical to another printing (e.g. Metal)
+    text: CardText | None = None  # what was read from the card, if reading was used
 
     @property
     def needs_confirmation(self) -> bool:
-        return self.identification.needs_confirmation
-
-    @property
-    def several_printings(self) -> bool:
-        """True if the best-matching image is used by more than one printing (e.g. a card and
-        its "(Metal)" version). They look the same, so only a person can say which one it is."""
-        return len(self.identification.best.entry.card_ids) > 1
+        return not self.confident
 
 
 def scan_photo(
-    photo: Image.Image, index: Index, embedder: ImageEmbedder, catalog_db: Path, detector: CardDetector
+    photo: Image.Image,
+    index: Index,
+    embedder: ImageEmbedder,
+    catalog_db: Path,
+    detector: CardDetector,
+    reader: CardReader | None = None,
 ) -> list[ScannedCard]:
-    """Find and identify every card. Raises PipelineError if there are none."""
+    """Find and identify every card. Raises PipelineError if there are none.
+
+    Each card is identified by, in this order: its printed code, its printed name,
+    its picture. Without a reader only the picture is used.
+    """
     detections = detector.detect(photo)
     if not detections:
         raise PipelineError("No cards were found in the photo.", PHOTO_TIPS)
     results = identify([detection.crop for detection in detections], index, embedder)
-
-    # Every card id in any top match, so the catalog is read only once.
-    candidate_ids: list[str] = []
-    for result in results:
-        for match in result.matches:
-            candidate_ids.extend(match.entry.card_ids)
-    details = card_details(catalog_db, candidate_ids)
+    rgb = np.asarray(photo.convert("RGB"))
 
     scanned = []
     for detection, result in zip(detections, results):
-        scanned.append(ScannedCard(detection, result, candidates_for(result, details)))
+        card = identify_by_picture(detection, result, catalog_db)
+        if reader is not None:
+            card = use_printed_text(card, reader, rgb, index, catalog_db)
+        scanned.append(card)
     return scanned
+
+
+def identify_by_picture(detection: Detection, result: Identification, catalog_db: Path) -> ScannedCard:
+    """Step 3 of the order, and the starting point: the CLIP picture match."""
+    candidate_ids: list[str] = []
+    for match in result.matches:
+        candidate_ids.extend(match.entry.card_ids)
+    details = card_details(catalog_db, candidate_ids)
+    return ScannedCard(
+        detection=detection,
+        identification=result,
+        candidates=candidates_for(result, details),
+        source=FROM_IMAGE,
+        confident=not result.needs_confirmation,
+        several_printings=len(result.best.entry.card_ids) > 1,
+    )
+
+
+def use_printed_text(
+    card: ScannedCard, reader: CardReader, rgb: np.ndarray, index: Index, catalog_db: Path
+) -> ScannedCard:
+    """Steps 1 and 2: if the printed code or name can be read, it decides the card."""
+    # Reading the tiny code needs a sharper image than the picture match: 3x the usual size.
+    big_size = (OUTPUT_SIZE[0] * 3, OUTPUT_SIZE[1] * 3)
+    big_card = flatten(rgb, card.detection.corners, big_size)
+    # Try the way up the picture match found first, then the other way. If it thought the
+    # card was sideways (a battlefield), still try both upright ways: a name that can be
+    # read is better evidence than the picture match's guess.
+    if card.identification.rotation in (0, 180):
+        angles = (card.identification.rotation, 180 - card.identification.rotation)
+    else:
+        angles = (0, 180)
+    corners = card.detection.corners
+    card_height = max(float(np.linalg.norm(corners[3] - corners[0])), float(np.linalg.norm(corners[1] - corners[0])))
+    text = reader.read(big_card, angles, read_code=card_height >= MIN_CARD_HEIGHT_FOR_CODE)
+    card.text = text
+
+    if text.code_card_ids:
+        card_ids, source, confident = text.code_card_ids, FROM_CODE, True
+    elif text.name_card_ids:
+        card_ids = text.name_card_ids
+        source = FROM_NAME
+        confident = text.name_similarity >= CONFIDENT_NAME_SIMILARITY
+    else:
+        return card  # nothing readable: keep the picture match
+
+    # Several cards can share a code (normal + promo) or a name (alternate art...): the
+    # picture match puts them in order. The code's own order wins ties (promo marker).
+    scores = {}
+    if card.identification.vector is not None:
+        scores = index.card_scores(card.identification.vector, card_ids)
+    details = card_details(catalog_db, card_ids)
+    candidates = []
+    for card_id in card_ids:
+        if card_id in details:
+            candidates.append(Candidate(details[card_id], scores.get(card_id, 0.0)))
+    if source == FROM_NAME:
+        candidates.sort(key=lambda candidate: candidate.score, reverse=True)  # most similar picture first
+    if not candidates:
+        return card
+
+    best_image = candidates[0].card.image_url
+    same_picture = [candidate for candidate in candidates if candidate.card.image_url == best_image]
+    card.candidates = candidates
+    card.source = source
+    card.confident = confident
+    card.several_printings = len(same_picture) > 1
+    return card
 
 
 def candidates_for(result: Identification, details: dict[str, CardInfo]) -> list[Candidate]:

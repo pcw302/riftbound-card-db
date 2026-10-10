@@ -116,16 +116,14 @@ def test_out_of_range_number_asks_again(scanned: list[ScannedCard], catalog_db: 
 
 
 def test_automatic_review_skips_unsure_cards(scanned: list[ScannedCard]) -> None:
-    scanned[0].identification.matches[0].score = 0.1  # pretend the first card was a poor match
+    scanned[0].confident = False  # pretend the first card was a poor match
     decisions = review_automatically(scanned)
     assert decisions[0] is None and None not in decisions[1:]
 
 
 def test_automatic_review_skips_cards_with_several_printings(scanned: list[ScannedCard]) -> None:
     # Pretend the second card's picture is shared by two printings (like a normal and a Metal card).
-    shared_image = scanned[1].identification.best.entry
-    shared_image.card_ids = [shared_image.card_ids[0], "c9"]
-    assert scanned[1].several_printings
+    scanned[1].several_printings = True
     decisions = review_automatically(scanned)
     assert decisions[1] is None
     assert decisions[0] is not None
