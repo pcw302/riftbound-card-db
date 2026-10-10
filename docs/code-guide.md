@@ -209,15 +209,9 @@ The steps are separate functions so the CLI (now) and the web app (next) can sha
 
 ---
 
-## Known open items (from the code review, for next time)
-1. **Card ids at the database boundary:** `db.add_cards` / `save_scan` don't yet check that card ids exist in the catalog. It's only true today because they always come from catalog lookups. This should be enforced before the web app.
-2. **No way to remove a card from the command line:** `remove_card` exists in `db.py`, but no command uses it. It also doesn't reject a count of 0 or less.
-3. **No CLI-level tests yet** for the multi-user commands (permission refusals, `share --level none`, `user add` without a name).
-4. **Smaller items:**
-   - every command loads PyTorch at startup (about 4 s even for `user list`);
-   - `--samples 0` divides by zero;
-   - a few type checks are missing in `fetch.py`;
-   - LIKE wildcards aren't escaped in name search;
-   - a `scanned_by` column (who scanned, not just whose collection) would be useful;
-   - Ctrl+C while scanning (before the review) prints a traceback;
-   - `data/raw/` keeps one folder per update.
+## Known open items
+Every must-fix and should-fix item from the code review is done and tested: empty or shrunken catalogs, `--auto` and printings, telemetry, project paths, `train-detector --install`, card-id checks in `db.py`, the `remove` command, and CLI tests. So are most of the minor items: fast startup, positive number options, type checks in `fetch.py`, the build record, impossible matches, wildcard-safe search, Ctrl+C, and `scans.scanned_by` (schema version 2).
+
+Still open, all minor:
+- `data/raw/` keeps one download folder per `update`. A "keep the last N" cleanup would save disk space.
+- With a custom `--data-dir`, `--source snapshot` looks for `<data-dir>/snapshot`, and its error message ("download fresh data") doesn't make that clear.

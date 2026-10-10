@@ -96,7 +96,7 @@ erDiagram
     users ||--o{ collection_entries : "owns"
     users ||--o{ collection_shares : "shares (as owner)"
     users ||--o{ collection_shares : "is shared with (as viewer)"
-    users ||--o{ scans : "made"
+    users ||--o{ scans : "owns / made"
     scans ||--|{ scan_cards : "found"
 
     users {
@@ -122,6 +122,7 @@ erDiagram
         INTEGER user_id FK "whose collection it was added to"
         TEXT photo_file "copy in data/scans/, named by sha256"
         TEXT scanned_at
+        INTEGER scanned_by FK "who made the scan (added in version 2; NULL for older scans)"
     }
     scan_cards {
         INTEGER scan_id PK,FK
@@ -150,7 +151,7 @@ erDiagram
 
 ### Schema versions
 
-`PRAGMA user_version` stores the schema version (currently **1**). When the schema needs to change:
+`PRAGMA user_version` stores the schema version (currently **2**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into). When the schema needs to change:
 
 1. Append the SQL for the change to `MIGRATIONS` in `collection/db.py`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.
 2. `connect()` notices the older version and applies the new step, inside a transaction.
