@@ -3,12 +3,13 @@
 import copy
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from riftbound_card_db.catalog.fetch import sha256_of
 
-BASE_CARD = {
+BASE_CARD: dict[str, Any] = {
     "id": "c1",
     "name": "Test Unit",
     "riftbound_id": "tst-001-003",
@@ -28,19 +29,19 @@ BASE_CARD = {
     "new": False,
 }
 
-BASE_SET = {
+BASE_SET: dict[str, Any] = {
     "id": "s1", "name": "Test Set", "set_id": "TST", "card_count": 3,
     "tcgplayer_id": None, "cardmarket_id": None, "published_on": "2026-01-01T00:00:00",
 }
 
 
-def make_card(n: int, **overrides) -> dict:
+def make_card(n: int, **overrides: Any) -> dict[str, Any]:
     """A valid card numbered n. Nested fields can be overridden with dotted keys, e.g. 'classification.rarity'."""
     card = copy.deepcopy(BASE_CARD)
     card.update(id=f"c{n}", riftbound_id=f"tst-{n:03d}-003", collector_number=n, tcgplayer_id=str(1000 + n))
     card["media"]["image_url"] = f"https://example.com/c{n}.png"
     for key, value in overrides.items():
-        target = card
+        target: Any = card  # Any: it's a dict at each step, but nested ones hold mixed types
         *parents, last = key.split(".")
         for p in parents:
             target = target[p]
@@ -48,7 +49,9 @@ def make_card(n: int, **overrides) -> dict:
     return card
 
 
-def write_raw(folder: Path, cards: list[dict], sets: list[dict] | None = None, total: int | None = None) -> Path:
+def write_raw(
+    folder: Path, cards: list[dict[str, Any]], sets: list[dict[str, Any]] | None = None, total: int | None = None
+) -> Path:
     """Write a raw folder in exactly the format fetch.py produces, with a correct manifest."""
     folder.mkdir(parents=True, exist_ok=True)
     sets = sets if sets is not None else [copy.deepcopy(BASE_SET)]

@@ -10,9 +10,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from riftbound_card_db.catalog.fetch import sha256_of
+from riftbound_card_db.catalog.fetch import JsonObject, sha256_of
 from riftbound_card_db.catalog.models import Card, Set
 from riftbound_card_db.errors import PipelineError
 
@@ -44,7 +44,7 @@ class Catalog:
 
 
 class ValidationFailed(PipelineError):
-    def __init__(self, problems: list[Problem]):
+    def __init__(self, problems: list[Problem]) -> None:
         self.problems = problems
         errors = [p for p in problems if p.severity == "error"]
         report = "\n".join(str(p) for p in problems)
@@ -54,14 +54,14 @@ class ValidationFailed(PipelineError):
         )
 
 
-def load_raw(raw_dir: Path) -> tuple[dict, dict, str]:
+def load_raw(raw_dir: Path) -> tuple[JsonObject, JsonObject, str]:
     """Read the manifest and check every file's sha256 before trusting its contents."""
     manifest_path = raw_dir / "manifest.json"
     if not manifest_path.is_file():
         raise PipelineError(f"No manifest.json in {raw_dir}.", REFETCH_FIX)
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest: JsonObject = json.loads(manifest_path.read_text(encoding="utf-8"))
 
-    data = {}
+    data: dict[str, JsonObject] = {}
     for name in ("cards.json", "sets.json"):
         path = raw_dir / name
         if not path.is_file():
@@ -79,9 +79,13 @@ def load_raw(raw_dir: Path) -> tuple[dict, dict, str]:
     return data["cards.json"], data["sets.json"], combined
 
 
-def parse_records(raw: dict, model, file_name: str, problems: list[Problem]) -> list:
-    """Validate each item with the pydantic model; record a problem for each bad one."""
-    good = []
+def parse_records[M: BaseModel](raw: JsonObject, model: type[M], file_name: str, problems: list[Problem]) -> list[M]:
+    """Validate each item with the pydantic model; record a problem for each bad one.
+
+    M is a type parameter: called with model=Card it returns list[Card], with
+    model=Set it returns list[Set].
+    """
+    good: list[M] = []
     for i, item in enumerate(raw["items"]):
         try:
             good.append(model.model_validate(item))
@@ -100,7 +104,7 @@ def parse_records(raw: dict, model, file_name: str, problems: list[Problem]) -> 
     return good
 
 
-def check_totals(raw: dict, file_name: str, problems: list[Problem]) -> None:
+def check_totals(raw: JsonObject, file_name: str, problems: list[Problem]) -> None:
     if len(raw["items"]) != raw["total"]:
         problems.append(
             Problem(
@@ -122,7 +126,7 @@ def drop_stale_duplicates(cards: list[Card], problems: list[Problem]) -> list[Ca
     Records that all have a tcgplayer_id are real separate products, e.g. a
     normal and a "(Metal)" printing, and are kept.
     """
-    groups = defaultdict(list)
+    groups: defaultdict[str, list[Card]] = defaultdict(list)
     for card in cards:
         groups[card.riftbound_id].append(card)
     drop = {

@@ -9,6 +9,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -16,6 +17,9 @@ from riftbound_card_db.errors import PipelineError
 
 API_URL = "https://api.riftcodex.com"
 PAGE_SIZE = 100  # the API's maximum page size
+# A JSON object after json.loads(): string keys, values of any JSON type.
+JsonObject = dict[str, Any]
+
 OFFLINE_FIX = "Check your internet connection, or run offline with `--source snapshot`."
 
 
@@ -23,16 +27,16 @@ def sha256_of(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def fetch_all_pages(client: httpx.Client, path: str, params: dict | None = None) -> dict:
+def fetch_all_pages(client: httpx.Client, path: str, params: dict[str, str] | None = None) -> JsonObject:
     """Fetch every page of a paginated endpoint. Returns {"total": n, "items": [...]}."""
-    items: list[dict] = []
+    items: list[JsonObject] = []
     page = 1
     while True:
-        query = {**(params or {}), "page": page, "size": PAGE_SIZE}
+        query: dict[str, str | int] = {**(params or {}), "page": page, "size": PAGE_SIZE}
         try:
             response = client.get(path, params=query)
             response.raise_for_status()
-            body = response.json()
+            body: JsonObject = response.json()
         except httpx.HTTPStatusError as e:
             raise PipelineError(
                 f"The API returned HTTP {e.response.status_code} for {e.request.url}.",
