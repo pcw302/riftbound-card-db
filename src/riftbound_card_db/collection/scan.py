@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageOps
 from pillow_heif import register_heif_opener
 
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
-from riftbound_card_db.collection.db import ScanCardRecord, save_scan
+from riftbound_card_db.collection.db import ScanCardRecord, can_edit, require, save_scan
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.detect import CardDetector, Detection
 from riftbound_card_db.vision.embed import ImageEmbedder
@@ -197,10 +197,13 @@ def save_reviewed_scan(
     scans_dir: Path,
     cards: list[ScannedCard],
     decisions: Decisions,
+    catalog_db: Path,
 ) -> int:
     """Keep a copy of the photo and record the scan; chosen cards are added to the collection."""
     if len(decisions) != len(cards):
         raise ValueError("one decision per scanned card is required")
+    # Check permission before writing anything, so a refused scan leaves no stray photo behind.
+    require(can_edit(con, viewer_id, owner_id), "change this collection")
     scans_dir.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256(photo_bytes).hexdigest()
     photo_file = scans_dir / (digest + photo_suffix.lower())
@@ -222,4 +225,4 @@ def save_reviewed_scan(
                 chosen_id=decision,
             )
         )
-    return save_scan(con, viewer_id, owner_id, photo_file.name, records)
+    return save_scan(con, viewer_id, owner_id, photo_file.name, records, catalog_db)

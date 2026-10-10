@@ -3,8 +3,8 @@
 This is user data, so unlike catalog.db it is never rebuilt. It lives in its
 own file so `update` can replace the catalog without touching anyone's cards.
 Collections refer to catalog cards by card id; SQLite can't enforce a foreign
-key across two database files, so ids are checked against the catalog when
-cards are added.
+key across two database files, so add_cards() and save_scan() check every id
+against catalog.db themselves (check_card_ids) before saving anything.
 
 Built for several users from the start, although the app has one ("me") for now:
   - every collection row and scan belongs to a user_id
@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from riftbound_card_db.catalog.lookup import card_details
 from riftbound_card_db.errors import PipelineError
 
 DEFAULT_USER = "me"
@@ -194,8 +195,23 @@ def collection(con: sqlite3.Connection, viewer_id: int, owner_id: int) -> dict[s
     return {card_id: quantity for card_id, quantity in rows}
 
 
-def add_cards_sql(con: sqlite3.Connection, owner_id: int, card_ids: list[str]) -> None:
-    """Add one copy per id (repeats add more copies). Runs inside the caller's transaction."""
+def check_card_ids(catalog_db: Path, card_ids: list[str]) -> None:
+    """Refuse card ids that aren't in the card catalog (typos, or cards removed from the catalog)."""
+    known = card_details(catalog_db, card_ids)
+    unknown = sorted({card_id for card_id in card_ids if card_id not in known})
+    if unknown:
+        raise PipelineError(
+            f"{len(unknown)} card id(s) are not in the card catalog: {', '.join(unknown)}.",
+            "Choose cards from the catalog (scan, or search by name). If the catalog changed, run `update`.",
+        )
+
+
+def _add_cards_sql(con: sqlite3.Connection, owner_id: int, card_ids: list[str]) -> None:
+    """Add one copy per id (repeats add more copies).
+
+    Internal (hence the underscore): it checks neither permissions nor card ids,
+    so only call it inside a transaction whose caller has already checked both.
+    """
     stamp = now()
     for card_id in card_ids:
         # "Upsert": add a row with quantity 1, or, if the user already has this card,
@@ -207,15 +223,19 @@ def add_cards_sql(con: sqlite3.Connection, owner_id: int, card_ids: list[str]) -
         )
 
 
-def add_cards(con: sqlite3.Connection, viewer_id: int, owner_id: int, card_ids: list[str]) -> None:
+def add_cards(con: sqlite3.Connection, viewer_id: int, owner_id: int, card_ids: list[str], catalog_db: Path) -> None:
+    """Add one copy of each card (repeats add more copies) to owner's collection."""
     require(can_edit(con, viewer_id, owner_id), "change this collection")
+    check_card_ids(catalog_db, card_ids)
     with con:
-        add_cards_sql(con, owner_id, card_ids)
+        _add_cards_sql(con, owner_id, card_ids)
 
 
 def remove_card(con: sqlite3.Connection, viewer_id: int, owner_id: int, card_id: str, count: int = 1) -> int:
     """Remove `count` copies (the row disappears at 0). Returns how many copies are left."""
     require(can_edit(con, viewer_id, owner_id), "change this collection")
+    if count < 1:
+        raise PipelineError(f"Can't remove {count} copies.", "Use a count of 1 or more.")
     row = con.execute(
         "SELECT quantity FROM collection_entries WHERE user_id = ? AND card_id = ?", (owner_id, card_id)
     ).fetchone()
@@ -244,9 +264,18 @@ class ScanCardRecord:
     chosen_id: str | None  # None = the user skipped this card
 
 
-def save_scan(con: sqlite3.Connection, viewer_id: int, owner_id: int, photo_file: str, cards: list[ScanCardRecord]) -> int:
+def save_scan(
+    con: sqlite3.Connection,
+    viewer_id: int,
+    owner_id: int,
+    photo_file: str,
+    cards: list[ScanCardRecord],
+    catalog_db: Path,
+) -> int:
     """Record a reviewed scan and add the chosen cards, in one transaction (all or nothing)."""
     require(can_edit(con, viewer_id, owner_id), "change this collection")
+    chosen_ids = [card.chosen_id for card in cards if card.chosen_id is not None]  # skipped cards add nothing
+    check_card_ids(catalog_db, chosen_ids)
     with con:
         cursor = con.execute(
             "INSERT INTO scans (user_id, photo_file, scanned_at) VALUES (?, ?, ?)", (owner_id, photo_file, now())
@@ -257,6 +286,5 @@ def save_scan(con: sqlite3.Connection, viewer_id: int, owner_id: int, photo_file
         for position, card in enumerate(cards, start=1):  # position 1 = first card found in the photo
             rows.append((scan_id, position, card.corners, card.predicted_id, card.predicted_score, card.chosen_id))
         con.executemany("INSERT INTO scan_cards VALUES (?, ?, ?, ?, ?, ?)", rows)
-        chosen_ids = [card.chosen_id for card in cards if card.chosen_id is not None]  # skipped cards add nothing
-        add_cards_sql(con, owner_id, chosen_ids)
+        _add_cards_sql(con, owner_id, chosen_ids)
     return scan_id

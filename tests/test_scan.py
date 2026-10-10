@@ -132,15 +132,25 @@ def test_automatic_review_skips_cards_with_several_printings(scanned: list[Scann
     assert decisions[2] is not None
 
 
-def test_saving_keeps_photo_once_and_fills_collection(scanned: list[ScannedCard], tmp_path: Path) -> None:
+def test_saving_keeps_photo_once_and_fills_collection(scanned: list[ScannedCard], tmp_path: Path, catalog_db: Path) -> None:
     con = db.connect(tmp_path / "collection.db")
     me = db.user_id(con, "me")
     decisions: Decisions = [card.candidates[0].card.id for card in scanned]
     for _ in range(2):  # the same photo scanned twice
-        save_reviewed_scan(con, me, me, b"photo bytes", ".JPG", tmp_path / "scans", scanned, decisions)
+        save_reviewed_scan(con, me, me, b"photo bytes", ".JPG", tmp_path / "scans", scanned, decisions, catalog_db)
     assert [p.suffix for p in (tmp_path / "scans").iterdir()] == [".jpg"]  # stored once, lower-case suffix
     assert db.collection(con, me, me) == {"c1": 2, "c2": 2, "c3": 2}
     assert con.execute("SELECT count(*) FROM scans").fetchone() == (2,)
+
+
+def test_refused_save_leaves_no_photo(scanned: list[ScannedCard], tmp_path: Path, catalog_db: Path) -> None:
+    con = db.connect(tmp_path / "collection.db")
+    me = db.user_id(con, "me")
+    alex = db.add_user(con, "alex")  # alex has no permission to change my collection
+    decisions: Decisions = [card.candidates[0].card.id for card in scanned]
+    with pytest.raises(PipelineError, match="permission to change"):
+        save_reviewed_scan(con, alex, me, b"photo bytes", ".jpg", tmp_path / "scans", scanned, decisions, catalog_db)
+    assert not (tmp_path / "scans").exists()
 
 
 def test_search_by_name(catalog_db: Path) -> None:

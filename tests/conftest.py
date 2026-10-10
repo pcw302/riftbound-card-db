@@ -133,3 +133,15 @@ class HalvesEmbedder:
             vectors[i, 6] = 100.0 if image.width > image.height else 0.0  # shape matters too
         # Make every row unit length, like CLIP's output.
         return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
+
+
+@pytest.fixture
+def small_catalog_db(tmp_path: Path) -> Path:
+    """A built catalog.db holding cards c1, c2, c3 and c4 (for tests that only need valid card ids)."""
+    from riftbound_card_db.catalog.build import build_db
+    from riftbound_card_db.catalog.checks import validate_raw
+
+    cards = [make_card(n) for n in (1, 2, 3, 4)]
+    path = tmp_path / "small_catalog.db"
+    build_db(validate_raw(write_raw(tmp_path / "small_catalog_raw", cards)), path)
+    return path

@@ -169,6 +169,7 @@ def cmd_scan(args: argparse.Namespace) -> None:
         scans_dir=args.data_dir / "scans",
         cards=cards,
         decisions=decisions,
+        catalog_db=catalog_db,
     )
 
     added_ids = [card_id for card_id in decisions if card_id is not None]
@@ -225,6 +226,48 @@ def cmd_collection(args: argparse.Namespace) -> None:
     if unknown:
         # A card can disappear from the catalog if the API removes it; keep it, but say so.
         print(f"\n{len(unknown)} card id(s) are no longer in the catalog: {', '.join(unknown)}")
+
+
+def find_in_collection(owned: dict[str, int], details: dict[str, CardInfo], text: str) -> list[str]:
+    """Card ids in the collection matching `text`: an exact card id, or else part of a card name."""
+    if text in owned:
+        return [text]
+    wanted = text.lower()
+    matches = []
+    for card_id in owned:
+        info = details.get(card_id)
+        if info is not None and wanted in info.name.lower():
+            matches.append(card_id)
+    return matches
+
+
+def cmd_remove(args: argparse.Namespace) -> None:
+    """Remove copies of a card, e.g. one that was added by mistake."""
+    con = db.connect(args.data_dir / "collection.db")
+    owner_name = args.owner or args.user
+    viewer = db.user_id(con, args.user)
+    owner = db.user_id(con, owner_name)
+    owned = db.collection(con, viewer, owner)
+    details = card_details(args.data_dir / "catalog.db", list(owned))
+    matches = find_in_collection(owned, details, args.card)
+
+    if not matches:
+        raise PipelineError(
+            f"No card matching {args.card!r} is in the collection of {owner_name!r}.",
+            "Check the spelling, or list the collection with `uv run riftbound-card-db collection`.",
+        )
+    if len(matches) > 1:
+        choices = "\n".join(f"  {card_id}  {details[card_id].label()}" for card_id in matches)
+        raise PipelineError(
+            f"{len(matches)} cards match {args.card!r}:\n{choices}",
+            "Run the command again with the card id from the list instead of the name.",
+        )
+
+    card_id = matches[0]
+    had = owned[card_id]
+    left = db.remove_card(con, viewer, owner, card_id, args.count)
+    removed = had - left  # can be less than --count if there weren't that many copies
+    print(f"Removed {removed} x {details[card_id].label()}; {left} left in the collection of {owner_name!r}.")
 
 
 def cmd_user(args: argparse.Namespace) -> None:
@@ -317,6 +360,12 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
     p.add_argument("--owner", help="show this user's collection instead (needs permission)")
 
+    p = sub.add_parser("remove", help="remove copies of a card from a collection")
+    p.add_argument("card", help="the card's name (or part of it), or its card id")
+    p.add_argument("--count", type=int, default=1, help="how many copies to remove (default: 1)")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is removing (default: {db.DEFAULT_USER})")
+    p.add_argument("--owner", help="remove from this user's collection instead (needs 'edit' permission)")
+
     p = sub.add_parser("user", help="list users, or add one")
     p.add_argument("action", choices=["list", "add"])
     p.add_argument("name", nargs="?", help="name of the user to add")
@@ -347,6 +396,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "scan": cmd_scan,
     "identify": cmd_identify,
     "collection": cmd_collection,
+    "remove": cmd_remove,
     "user": cmd_user,
     "share": cmd_share,
     "train-detector": cmd_train_detector,

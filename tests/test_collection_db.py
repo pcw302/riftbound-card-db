@@ -19,10 +19,10 @@ def test_new_database_has_default_user_and_version(con: sqlite3.Connection) -> N
     assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
 
 
-def test_reopening_keeps_data(tmp_path: Path) -> None:
+def test_reopening_keeps_data(tmp_path: Path, small_catalog_db: Path) -> None:
     con = db.connect(tmp_path / "c.db")
     me = db.user_id(con, "me")
-    db.add_cards(con, me, me, ["c1"])
+    db.add_cards(con, me, me, ["c1"], small_catalog_db)
     con.close()
     con = db.connect(tmp_path / "c.db")
     assert db.collection(con, me, me) == {"c1": 1}
@@ -38,9 +38,9 @@ def test_database_from_newer_program_is_refused(tmp_path: Path) -> None:
         db.connect(path)
 
 
-def test_quantities_add_up_and_go_down(con: sqlite3.Connection) -> None:
+def test_quantities_add_up_and_go_down(con: sqlite3.Connection, small_catalog_db: Path) -> None:
     me = db.user_id(con, "me")
-    db.add_cards(con, me, me, ["c1", "c1", "c2"])
+    db.add_cards(con, me, me, ["c1", "c1", "c2"], small_catalog_db)
     assert db.collection(con, me, me) == {"c1": 2, "c2": 1}
     assert db.remove_card(con, me, me, "c1") == 1
     assert db.remove_card(con, me, me, "c2") == 0
@@ -58,19 +58,19 @@ def test_users(con: sqlite3.Connection) -> None:
         db.user_id(con, "sam")
 
 
-def test_collections_are_private_until_shared(con: sqlite3.Connection) -> None:
+def test_collections_are_private_until_shared(con: sqlite3.Connection, small_catalog_db: Path) -> None:
     me, alex = db.user_id(con, "me"), db.add_user(con, "alex")
-    db.add_cards(con, me, me, ["c1"])
+    db.add_cards(con, me, me, ["c1"], small_catalog_db)
     with pytest.raises(PipelineError, match="permission to view"):
         db.collection(con, alex, me)
 
     db.share(con, me, alex, "view")
     assert db.collection(con, alex, me) == {"c1": 1}
     with pytest.raises(PipelineError, match="permission to change"):
-        db.add_cards(con, alex, me, ["c2"])
+        db.add_cards(con, alex, me, ["c2"], small_catalog_db)
 
     db.share(con, me, alex, "edit")  # sharing again changes the level
-    db.add_cards(con, alex, me, ["c2"])
+    db.add_cards(con, alex, me, ["c2"], small_catalog_db)
     assert db.collection(con, me, me) == {"c1": 1, "c2": 1}
 
     db.unshare(con, me, alex)
@@ -89,24 +89,51 @@ def test_sharing_rules(con: sqlite3.Connection) -> None:
     assert db.permission(con, alex, me) is None
 
 
-def test_save_scan_records_choices_and_adds_cards(con: sqlite3.Connection) -> None:
+def test_save_scan_records_choices_and_adds_cards(con: sqlite3.Connection, small_catalog_db: Path) -> None:
     me = db.user_id(con, "me")
     records = [
         db.ScanCardRecord("[[0,0],[1,0],[1,1],[0,1]]", "c1", 0.9, "c1"),
         db.ScanCardRecord("[[2,0],[3,0],[3,1],[2,1]]", "c2", 0.7, None),  # skipped
         db.ScanCardRecord("[[4,0],[5,0],[5,1],[4,1]]", "c3", 0.8, "c4"),  # corrected by the user
     ]
-    scan_id = db.save_scan(con, me, me, "abc.jpg", records)
+    scan_id = db.save_scan(con, me, me, "abc.jpg", records, small_catalog_db)
     assert db.collection(con, me, me) == {"c1": 1, "c4": 1}
     rows = con.execute("SELECT position, predicted_id, chosen_id FROM scan_cards WHERE scan_id = ?", (scan_id,))
     assert rows.fetchall() == [(1, "c1", "c1"), (2, "c2", None), (3, "c3", "c4")]
 
 
-def test_failed_scan_save_changes_nothing(con: sqlite3.Connection) -> None:
+def test_failed_scan_save_changes_nothing(con: sqlite3.Connection, small_catalog_db: Path) -> None:
     me = db.user_id(con, "me")
     good = db.ScanCardRecord("[]", "c1", 0.9, "c1")
     # corners=None breaks the NOT NULL rule, so the second insert fails mid-transaction.
     with pytest.raises(sqlite3.IntegrityError):
-        db.save_scan(con, me, me, "abc.jpg", [good, db.ScanCardRecord(None, "c2", 0.9, "c2")])  # type: ignore[arg-type]
+        db.save_scan(con, me, me, "abc.jpg", [good, db.ScanCardRecord(None, "c2", 0.9, "c2")], small_catalog_db)  # type: ignore[arg-type]
     assert db.collection(con, me, me) == {}
     assert con.execute("SELECT count(*) FROM scans").fetchone() == (0,)
+
+
+def test_unknown_card_ids_are_refused(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    with pytest.raises(PipelineError, match="not in the card catalog: typo") as exc:
+        db.add_cards(con, me, me, ["c1", "typo"], small_catalog_db)
+    assert "search by name" in exc.value.fix
+    assert db.collection(con, me, me) == {}  # not even the valid card was added
+
+
+def test_scan_with_unknown_card_saves_nothing(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    records = [db.ScanCardRecord("[]", "c1", 0.9, "c1"), db.ScanCardRecord("[]", "c2", 0.9, "gone")]
+    with pytest.raises(PipelineError, match="gone"):
+        db.save_scan(con, me, me, "abc.jpg", records, small_catalog_db)
+    assert con.execute("SELECT count(*) FROM scans").fetchone() == (0,)
+    assert db.collection(con, me, me) == {}
+
+
+def test_remove_needs_a_positive_count(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["c1"], small_catalog_db)
+    with pytest.raises(PipelineError, match="Can't remove 0 copies"):
+        db.remove_card(con, me, me, "c1", count=0)
+    with pytest.raises(PipelineError, match="Can't remove -2 copies"):
+        db.remove_card(con, me, me, "c1", count=-2)
+    assert db.collection(con, me, me) == {"c1": 1}  # unchanged
