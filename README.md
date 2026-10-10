@@ -2,7 +2,7 @@
 
 Photograph your Riftbound cards and the app identifies each one and adds it to your personal collection.
 
-**Status:** steps 1–4 of 7 are done. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, and builds the image-search index used to recognise cards. It can find every card in a photo of several cards and identify each one, and `evaluate` measures how accurately. The personal collection and the app come next (see [Roadmap](#roadmap)).
+**Status:** steps 1–5 of 7 are done. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, and builds the image-search index used to recognise cards. `scan` finds and identifies every card in a photo, lets you confirm each one, and adds them to your personal collection. `evaluate` measures how accurately it works. The web app comes next (see [Roadmap](#roadmap)).
 
 ## Quickstart
 
@@ -25,6 +25,13 @@ uv run riftbound-card-db update --source snapshot --catalog-only
 
 `--catalog-only` skips the image and model downloads, which need the internet.
 
+Scan a photo and see your collection:
+
+```bash
+uv run riftbound-card-db scan /mnt/c/Users/<you>/Downloads/cards.jpg   # a photo from Windows, seen from WSL
+uv run riftbound-card-db collection
+```
+
 Run the tests with `uv run pytest` (no network or model download needed), and check type hints with `uv run mypy`.
 
 ## Commands
@@ -36,6 +43,10 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `validate [--raw DIR]` | Checks a download (default: the newest one) and prints every problem it finds. |
 | `build [--raw DIR]` | Validates, then rebuilds `data/catalog.db` from scratch. |
 | `index` | Downloads missing card images into `data/images/` and updates the search index in `data/index/`. |
+| `scan PHOTO [--auto] [--user U] [--owner O]` | Finds and identifies the cards in a JPG, PNG or HEIC photo, asks you to confirm each one, and adds them to a collection. With `--auto`, confident matches are added and unsure ones skipped. |
+| `collection [--user U] [--owner O]` | Lists a collection. |
+| `user list` / `user add NAME` | Lists users, or adds one. |
+| `share VIEWER [--level view\|edit\|none] [--user OWNER]` | Lets another user see or edit your collection; `none` removes access. |
 | `evaluate [--samples N] [--photos N] [--seed S]` | Measures accuracy on simulated photos (about 1.5 minutes). Results are saved in `data/benchmarks/`. |
 
 ## How the data is validated
@@ -117,6 +128,19 @@ Most mistakes pick the right card but the wrong printing, such as Signature vs O
 
 **Confirmation threshold:** matches scoring below **0.80** are flagged ("please confirm"). In the benchmark, every match with the wrong card name scored below 0.80, at the cost of also flagging 24% of correct matches. The full threshold table is printed by `evaluate`.
 
+## Your collection
+
+`data/collection.db` holds users, their collections, sharing permissions and a history of every scan. It is separate from the card catalog, so `update` can never erase anyone's cards. See [docs/database-schema.md](docs/database-schema.md) for a map of both databases.
+
+- **Reviewing a scan:** for each card, press Enter to accept the best guess, type a number to pick another guess or printing, `s` to skip, or part of a name to search the catalog.
+- **Nothing is saved until the review is finished,** and Ctrl+C cancels the whole scan.
+- **Every scan is kept:** a copy of the photo (in `data/scans/`), what the app guessed, and what you chose. This is real labelled data for measuring accuracy later.
+- **Built for several users:**
+  - Every collection belongs to a user; the first user, `me`, is created automatically.
+  - Collections are private unless the owner shares them with another user, as `view` or `edit`.
+  - Until there are logins, `--user` says who is using the program.
+- **Schema versions:** the database records its schema version. Future changes add an upgrade step, so existing collections are kept.
+
 ## Reproducibility
 
 Raw downloads are never modified, and `build` reads only from them. Building twice from the same folder gives identical tables (this is tested). `build_info` in the database records which download built it.
@@ -127,6 +151,6 @@ Raw downloads are never modified, and `build` reads only from them. Building twi
 2. ~~Download card images and build an image-embedding index (CLIP)~~
 3. ~~Identify a single cropped card photo, plus an automated accuracy benchmark~~
 4. ~~Find several cards in one photo (OpenCV)~~
-5. Personal collection database and a `scan` command
+5. ~~Personal collection database and a `scan` command~~
 6. Streamlit web app: take a photo, confirm the matches, browse your collection
 7. Benchmark on real photos

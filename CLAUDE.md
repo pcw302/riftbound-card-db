@@ -6,7 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a class project: a phone-friendly app where the user photographs several Riftbound cards. The app identifies each card and adds it to their personal collection. The course rules are in `~/CLAUDE.md`: uv only, one or two commands that run the whole workflow, loud validation with a suggested fix, reproducibility, and every decision must be explainable.
 
-The approved design is in `README.md` § Roadmap: Streamlit web app, OpenCV card detection, and CLIP image-embedding nearest-neighbour against official card images. There's a single user for now, with a `user_id` column kept for later. **Steps 1–4 are built:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, and synthetic benchmarks for both.
+The approved design is in `README.md` § Roadmap: Streamlit web app, OpenCV card detection, and CLIP image-embedding nearest-neighbour against official card images. **Steps 1–5 are built:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, and the collection database with the `scan` command.
+
+**Product requirement: multiple users who can see each other's collections with permission.** Only one local user exists so far, but every design choice must keep this possible. Collections and scans belong to a `user_id`, and every collection read or write goes through `collection/db.py` permission checks (`can_view` / `can_edit` via `collection_shares`). Never query `collection_entries` directly from the CLI or app.
 
 ## Commands
 
@@ -16,7 +18,9 @@ uv run riftbound-card-db update                # fetch -> validate -> build cata
 uv run riftbound-card-db update --source snapshot --catalog-only   # fully offline
 uv run pytest                                  # all tests (no network or model needed)
 uv run mypy                                    # type-check src/ and tests/
-uv run riftbound-card-db evaluate              # accuracy benchmark (~1 min, needs the index)
+uv run riftbound-card-db evaluate              # accuracy benchmark (~1.5 min, needs the index)
+uv run riftbound-card-db scan PHOTO [--auto]    # detect + identify + review + add to collection
+uv run riftbound-card-db collection             # list a collection (--user/--owner for other users)
 uv run pytest tests/test_validate.py::test_missing_field   # a single test
 ```
 
@@ -66,7 +70,15 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - **Single cards:** exact-printing top-1/top-3, same-name top-1, time per card, and a threshold table.
   - **Whole photos:** detection recall (IoU ≥ 0.7 with the true outline), false detections, and found-and-identified share. Light and dark tables are reported separately.
   - Check changes on several seeds, since one seed of 40 photos varies by about ±2 percentage points. Results are saved in `data/benchmarks/` (gitignored). **Re-run it after any change to the model, preprocessing or `identify` logic.**
-- The planned `collection.db` (user data) must stay a **separate** file, so rebuilding the catalog can never wipe a user's collection.
+- `catalog/lookup.py`: `card_details(ids)` and `search_by_name(text)`, plus a `CardInfo` with a `.label()` for display.
+- `collection/db.py`: `data/collection.db`, which holds user data. It must stay a **separate** file from `catalog.db` and is never rebuilt.
+  - Tables: `users`, `collection_entries` (user, card, quantity), `collection_shares` (owner, viewer, `view`/`edit`), `scans` and `scan_cards` (the prediction and the user's choice, per detected card).
+  - `connect()` sets `PRAGMA foreign_keys=ON`, applies `MIGRATIONS` according to `PRAGMA user_version`, and creates the default user `me`.
+  - **To change the schema, append an SQL string to `MIGRATIONS`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.**
+  - Card ids refer to `catalog.db`, which can't be enforced with a foreign key across two files. They're valid because they come from the catalog, and `collection` reports any id that's no longer in it.
+- `collection/scan.py`: `load_photo` (JPG, PNG or HEIC, with EXIF rotation applied) → `scan_photo` → `review_interactively` / `review_automatically` → `save_reviewed_scan`.
+  - Saving stores the photo once (named by its sha256) and writes the scan and the chosen cards in one transaction.
+  - The review functions take `ask`/`show`/`search` callables, so the web app can reuse them and tests can fake them.
 
 ## Data facts (verified against the API, 2026-10)
 

@@ -1,0 +1,166 @@
+# Database schema map
+
+The project uses two SQLite databases, kept as separate files on purpose:
+
+| File | Holds | Rebuilt? | Defined in |
+|---|---|---|---|
+| `data/catalog.db` | Every official card and set, from the Riftcodex API | **Yes:** rebuilt from scratch on every `update` | `src/riftbound_card_db/catalog/build.py` |
+| `data/collection.db` | Users, their collections, sharing and scan history | **Never:** this is user data | `src/riftbound_card_db/collection/db.py` |
+
+Keeping them apart means refreshing the card list can never erase anyone's collection.
+
+The diagrams below are [Mermaid](https://mermaid.js.org/) and render as pictures on GitHub. In VS Code, install the "Markdown Preview Mermaid Support" extension to see them.
+
+## How the two databases connect
+
+```mermaid
+flowchart LR
+    subgraph catalog["catalog.db (rebuilt by update)"]
+        cards[cards]
+    end
+    subgraph collection["collection.db (user data, kept)"]
+        entries[collection_entries]
+        scan_cards[scan_cards]
+    end
+    entries -- "card_id = cards.id" --> cards
+    scan_cards -- "predicted_id / chosen_id = cards.id" --> cards
+```
+
+A collection stores only a card's **id**. Name, set, rarity and image are looked up in `catalog.db` when needed (`catalog/lookup.py`).
+
+SQLite can't enforce a link between two files, so the code makes sure only ids from the catalog are ever saved. The `collection` command lists any id that later disappears from the catalog instead of hiding it.
+
+---
+
+## `catalog.db`: the official card list
+
+```mermaid
+erDiagram
+    sets ||--o{ cards : "contains"
+    cards ||--|{ card_domains : "has 1-2"
+    cards ||--o{ card_tags : "has"
+
+    sets {
+        TEXT set_id PK "e.g. OGN"
+        TEXT name "e.g. Origins"
+        INTEGER card_count
+        TEXT published_on
+    }
+    cards {
+        TEXT id PK "Riftcodex id, the only unique key"
+        TEXT riftbound_id "printed code, NOT unique"
+        TEXT tcgplayer_id "nullable"
+        TEXT name
+        TEXT set_id FK
+        INTEGER collector_number
+        TEXT type "Unit, Spell, Gear, Legend, Battlefield, Rune"
+        TEXT supertype "nullable: Champion, Signature, Basic, Token"
+        TEXT rarity "Common ... Showcase, Promo"
+        INTEGER energy "nullable"
+        INTEGER might "nullable"
+        INTEGER power "nullable"
+        TEXT text_plain
+        TEXT flavour "nullable"
+        TEXT artist
+        TEXT image_url
+        TEXT orientation "portrait or landscape"
+        INTEGER alternate_art "0/1"
+        INTEGER overnumbered "0/1"
+        INTEGER signature "0/1"
+    }
+    card_domains {
+        TEXT card_id PK,FK
+        TEXT domain PK "Fury, Calm, Mind, Body, Chaos, Order, Colorless"
+    }
+    card_tags {
+        TEXT card_id PK,FK
+        TEXT tag PK "e.g. Jinx, Noxus"
+    }
+    build_info {
+        TEXT raw_dir "download folder used"
+        TEXT raw_sha256 "fingerprint of that download"
+        INTEGER card_count
+        TEXT built_at
+    }
+```
+
+- **`sets`:** one row per set (8 as of 2026-10).
+- **`cards`:** one row per printing (1,320). The normal, "(Metal)", "(Signature)" and alternate-art versions of a card are separate rows.
+- **`card_domains`, `card_tags`:** a card can have several domains and tags, so each value gets its own row. That makes "all Fury cards" a simple query.
+- **`build_info`:** a single row recording which download built this database. The search index stores the same `raw_sha256`, so it can tell when it's out of date.
+
+## `collection.db`: users and their collections
+
+```mermaid
+erDiagram
+    users ||--o{ collection_entries : "owns"
+    users ||--o{ collection_shares : "shares (as owner)"
+    users ||--o{ collection_shares : "is shared with (as viewer)"
+    users ||--o{ scans : "made"
+    scans ||--|{ scan_cards : "found"
+
+    users {
+        INTEGER id PK
+        TEXT name UK "first user is 'me'"
+        TEXT created_at
+    }
+    collection_entries {
+        INTEGER user_id PK,FK
+        TEXT card_id PK "cards.id in catalog.db"
+        INTEGER quantity "always > 0"
+        TEXT added_at
+        TEXT updated_at
+    }
+    collection_shares {
+        INTEGER owner_id PK,FK "whose collection"
+        INTEGER viewer_id PK,FK "who gets access"
+        TEXT permission "view or edit"
+        TEXT granted_at
+    }
+    scans {
+        INTEGER id PK
+        INTEGER user_id FK "whose collection it was added to"
+        TEXT photo_file "copy in data/scans/, named by sha256"
+        TEXT scanned_at
+    }
+    scan_cards {
+        INTEGER scan_id PK,FK
+        INTEGER position PK "1 = first card found"
+        TEXT corners "JSON: where the card was in the photo"
+        TEXT predicted_id "the app's best guess"
+        REAL predicted_score "0-1 similarity"
+        TEXT chosen_id "what the user confirmed, NULL = skipped"
+    }
+```
+
+- **`users`:** everyone who can own a collection. There are no passwords yet; logins come with real accounts later.
+- **`collection_entries`:** one row per (user, card) with a quantity. Scanning the same card again adds 1, and removing the last copy deletes the row.
+- **`collection_shares`:** sharing permissions, and the part that makes multiple users possible.
+  - A row means *viewer* may see (`view`) or also change (`edit`) *owner's* collection.
+  - Sharing is one-way: A sharing with B doesn't let A see B's collection.
+  - Everyone always has full access to their own collection, so that needs no row.
+  - Every read and write of a collection goes through `can_view` / `can_edit` in `collection/db.py`.
+- **`scans` + `scan_cards`:** the history of every scan. Comparing `predicted_id` with `chosen_id` across real scans gives real accuracy numbers.
+
+### Rules the database itself enforces
+
+- `PRAGMA foreign_keys = ON` (set in `connect()`): a collection row, share or scan can't point to a user that doesn't exist.
+- `quantity > 0`, `permission IN ('view', 'edit')` and `owner_id != viewer_id` are `CHECK` constraints.
+- A scan is saved in **one transaction**: the scan record, its cards and the collection update all happen, or none do.
+
+### Schema versions
+
+`PRAGMA user_version` stores the schema version (currently **1**). When the schema needs to change:
+
+1. Append the SQL for the change to `MIGRATIONS` in `collection/db.py`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.
+2. `connect()` notices the older version and applies the new step, inside a transaction.
+3. A database from a *newer* program is refused with a clear message instead of being damaged.
+
+### Likely future additions
+
+These would be new migrations, and none needs the existing tables to change:
+
+- **accounts:** login fields on `users` (e.g. email, password hash);
+- **decks:** `decks` and `deck_cards` tables that refer to `collection_entries`;
+- **trading or wishlists:** tables keyed by `user_id` and `card_id`, like `collection_entries`;
+- **prices:** a catalog table keyed by `tcgplayer_id`.
