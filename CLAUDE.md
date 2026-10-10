@@ -19,7 +19,9 @@ uv run riftbound-card-db update --source snapshot --catalog-only   # fully offli
 uv run pytest                                  # all tests (no network or model needed)
 uv run mypy                                    # type-check src/ and tests/
 uv run riftbound-card-db evaluate              # accuracy benchmark (~1.5 min, needs the index)
+uv run riftbound-card-db identify PHOTO         # test recognition on a photo; saves nothing
 uv run riftbound-card-db scan PHOTO [--auto]    # detect + identify + review + add to collection
+uv run riftbound-card-db remove NAME_OR_ID      # remove copies of a card from a collection
 uv run riftbound-card-db collection             # list a collection (--user/--owner for other users)
 uv run pytest tests/test_validate.py::test_missing_field   # a single test
 ```
@@ -33,7 +35,9 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - Use Python 3.12 generics (`def f[M: BaseModel](...)`) where a function works on several model types.
   - Use a `Protocol` (e.g. `vision/embed.py::ImageEmbedder`) when tests need to swap in a fake.
 - Prefer simple, explainable code. Briefly comment any non-obvious choice: the user has to be able to explain every decision.
-- Tests never touch the network or the real CLIP model. Use `httpx.MockTransport` and a fake embedder (see `tests/test_index.py`).
+- Tests never touch the network or the real CLIP model. Use `httpx.MockTransport` and the fakes in `tests/conftest.py`. Multi-user commands are tested end to end through `cli.main` in `tests/test_cli.py`.
+- Paths come from `paths.py` (`PROJECT_ROOT`, `DATA_DIR`, `MODELS_DIR`), worked out from the code's location. Never use paths relative to the current folder: commands must work from any directory.
+- `cli.py` imports PyTorch, CLIP and Ultralytics code **inside** the commands that need them, which keeps simple commands at about 0.4 s instead of 4 s. Keep heavy imports out of the top of `cli.py` and `embed.py`.
 
 ## Architecture
 
@@ -62,7 +66,9 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - `vision/ai_detect.py`: `AIDetector` runs the trained YOLO11n-OBB model (`models/card_detector.pt`, committed, about 5.6 MB) with confidence ≥ 0.5 at 640 px, then reuses `order_corners`/`flatten`/`reading_order` from `detect.py`. If the weights are missing, it raises a `PipelineError`.
 - `vision/train_detector.py`, run with `cli train-detector`:
   - `write_dataset` renders `simulate_realistic_scene` photos and YOLO-OBB labels into `data/detector_dataset/`.
-  - `train` fine-tunes the pretrained `models/yolo11n-obb.pt` (downloaded, gitignored), switches Ultralytics telemetry off, and copies `best.pt` to `models/card_detector.pt`.
+  - `train` fine-tunes the pretrained `models/yolo11n-obb.pt` (downloaded, gitignored) and returns the new `best.pt`.
+  - **It never replaces the committed model by itself:** `install_detector` does that, only with `train-detector --install`.
+  - `vision/telemetry.py::disable_ultralytics_telemetry()` runs before any YOLO use (training and `AIDetector`). It turns off both the saved `sync` setting and the switch inside the running library, because Ultralytics decides this at import time.
   - Defaults: 1,200 + 200 photos, 30 epochs, seed 0, about 2 hours on CPU.
   - `ultralytics` is AGPL-3.0.
   - `pyproject.toml` overrides `opencv-python` away, so only `opencv-python-headless` provides `cv2`. If `cv2` ever disappears, run `uv sync --reinstall-package opencv-python-headless`.
@@ -83,7 +89,9 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - `collection/db.py`: `data/collection.db`, which holds user data. It must stay a **separate** file from `catalog.db` and is never rebuilt.
   - Tables: `users`, `collection_entries` (user, card, quantity), `collection_shares` (owner, viewer, `view`/`edit`), `scans` and `scan_cards` (the prediction and the user's choice, per detected card).
   - `connect()` sets `PRAGMA foreign_keys=ON`, applies `MIGRATIONS` according to `PRAGMA user_version`, and creates the default user `me`.
-  - **To change the schema, append an SQL string to `MIGRATIONS`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.**
+  - **To change the schema, append an SQL string to `MIGRATIONS`. Never edit an existing step (`SCHEMA_V1`, `SCHEMA_V2` …), because existing databases already ran it.** The current version is 2, which added `scans.scanned_by`.
+  - `add_cards(..., catalog_db)` and `save_scan(..., catalog_db)` check card ids against the catalog with `check_card_ids`. `_add_cards_sql` is internal: it checks nothing, so only use it inside an already-checked transaction.
+  - `remove_card` refuses a count below 1.
   - Card ids refer to `catalog.db`, which can't be enforced with a foreign key across two files. They're valid because they come from the catalog, and `collection` reports any id that's no longer in it.
 - `collection/scan.py`: `load_photo` (JPG, PNG or HEIC, with EXIF rotation applied) → `scan_photo` → `review_interactively` / `review_automatically` → `save_reviewed_scan`.
   - Saving stores the photo once (named by its sha256) and writes the scan and the chosen cards in one transaction.
@@ -98,4 +106,8 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - The last benchmark (seed 0, 300 photos) gave 96.3% top-1, 98.7% top-3 and 98.3% same-name. Most misses are the right card in another printing (Signature vs Overnumbered share the same art). "Nasus, Ascended" attracts several wrong matches, a known CLIP weakness; if accuracy needs to improve, try DINOv2 embeddings.
 - Detection: about 95% recall over seeds 0–2. Most misses are borderless full-art cards with soft edges on a similar-coloured table. Table difference was first limited to light tables, but once the corner-angle check existed it helped on every table, so that rule was removed.
 - Different card records can share the same image (1,172 distinct images), so image matching can't tell those apart. The UI must let the user choose between them.
-- `tests/conftest.py` has `make_card(n, **{"dotted.key": value})` and `write_raw()` for building test fixtures.
+- `tests/conftest.py` has:
+  - `make_card(n, **{"dotted.key": value})` and `write_raw()` for catalog fixtures, plus the `small_catalog_db` fixture (cards c1–c4);
+  - `fake_card` / `card_like_fake` for generated card images (the trained detector needs the card-like fakes);
+  - `rectangle`, and `HalvesEmbedder` (a fake embedder that notices rotation).
+- **Catalog safety:** an empty download is a validation error, and `build_db` refuses a catalog more than 10% smaller than the current one unless given `--allow-shrink`.
