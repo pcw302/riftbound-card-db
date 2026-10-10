@@ -223,6 +223,9 @@ def validate_raw(raw_dir: Path) -> Catalog:
 
     check_unique_ids("cards.json", [card.id for card in cards], problems)
     check_unique_ids("sets.json", [card_set.set_id for card_set in sets], problems)
+    # check_sets runs BEFORE the stale duplicates are dropped, on purpose: the API's
+    # set card_count includes those duplicates, so comparing after dropping them would
+    # warn about every set that has some.
     check_sets(cards, sets, problems)
     cards = drop_stale_duplicates(cards, problems)
 

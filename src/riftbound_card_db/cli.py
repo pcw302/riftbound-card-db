@@ -321,6 +321,17 @@ def cmd_train_detector(args: argparse.Namespace) -> None:
         print(f"To use it: cp {new_weights} {DETECTOR_PATH}  (or train with --install)")
 
 
+def positive_int(text: str) -> int:
+    """argparse type for options like --samples: a whole number of at least 1."""
+    try:
+        number = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, not {number}")
+    return number
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="riftbound-card-db", description="Riftbound card scanner and collection.")
     parser.add_argument(
@@ -352,8 +363,8 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--allow-shrink", action="store_true", help="accept a catalog much smaller than the current one")
 
     p = sub.add_parser("evaluate", help="measure detection and identification accuracy on simulated photos")
-    p.add_argument("--samples", type=int, default=300, help="number of simulated photos (default: 300)")
-    p.add_argument("--photos", type=int, default=40, help="number of simulated multi-card photos (default: 40)")
+    p.add_argument("--samples", type=positive_int, default=300, help="number of simulated photos (default: 300)")
+    p.add_argument("--photos", type=positive_int, default=40, help="number of simulated multi-card photos (default: 40)")
     p.add_argument("--seed", type=int, default=0, help="random seed; the same seed gives the same photos")
 
     # --user is "who is using the program". Until there are logins it's chosen
@@ -376,7 +387,7 @@ def make_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("remove", help="remove copies of a card from a collection")
     p.add_argument("card", help="the card's name (or part of it), or its card id")
-    p.add_argument("--count", type=int, default=1, help="how many copies to remove (default: 1)")
+    p.add_argument("--count", type=positive_int, default=1, help="how many copies to remove (default: 1)")
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is removing (default: {db.DEFAULT_USER})")
     p.add_argument("--owner", help="remove from this user's collection instead (needs 'edit' permission)")
 
@@ -385,9 +396,9 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("name", nargs="?", help="name of the user to add")
 
     p = sub.add_parser("train-detector", help="train the AI card detector on simulated photos (about 2 hours)")
-    p.add_argument("--photos", type=int, default=1200, help="training photos to render (default: 1200)")
-    p.add_argument("--val-photos", type=int, default=200, help="validation photos (default: 200)")
-    p.add_argument("--epochs", type=int, default=30, help="passes over the training photos (default: 30)")
+    p.add_argument("--photos", type=positive_int, default=1200, help="training photos to render (default: 1200)")
+    p.add_argument("--val-photos", type=positive_int, default=200, help="validation photos (default: 200)")
+    p.add_argument("--epochs", type=positive_int, default=30, help="passes over the training photos (default: 30)")
     p.add_argument("--seed", type=int, default=0, help="random seed for photos and training")
     p.add_argument("--install", action="store_true", help="replace the detector in use with the newly trained one")
 
@@ -424,6 +435,9 @@ def main(argv: list[str] | None = None) -> int:
     except PipelineError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:  # Ctrl+C: stop quietly instead of printing a traceback
+        print("\nCancelled.", file=sys.stderr)
+        return 130  # the usual exit code for "stopped with Ctrl+C"
     return 0
 
 

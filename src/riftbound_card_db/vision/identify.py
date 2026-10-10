@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from PIL import Image
 
+from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.index import Entry, Index
 
@@ -79,12 +80,19 @@ def identify(crops: list[Image.Image], index: Index, embedder: ImageEmbedder) ->
     identifications = []
     for crop_number in range(len(upright)):
         # Pick the rotation whose best match scores highest (the first one wins a tie).
-        best_r = 0
-        for r in range(1, rotation_count):
-            best_score_here = results_per_rotation[r][crop_number][0][1]
-            best_score_so_far = results_per_rotation[best_r][crop_number][0][1]
-            if best_score_here > best_score_so_far:
+        # A rotation can have no matches at all if no card of that shape exists, so skip those.
+        best_r = None
+        best_score_so_far = 0.0
+        for r in range(rotation_count):
+            matches_here = results_per_rotation[r][crop_number]
+            if not matches_here:
+                continue
+            best_score_here = matches_here[0][1]
+            if best_r is None or best_score_here > best_score_so_far:
                 best_r = r
+                best_score_so_far = best_score_here
+        if best_r is None:
+            raise PipelineError("The search index has no cards to compare with.", "Run `uv run riftbound-card-db update`.")
         matches = [Match(entry, score) for entry, score in results_per_rotation[best_r][crop_number]]
         identifications.append(Identification(matches=matches, rotation=ROTATIONS[best_r]))
     return identifications

@@ -96,9 +96,26 @@ def test_remove_card_not_in_collection(data_dir: Path, capsys: pytest.CaptureFix
     assert "No card matching 'teemo'" in capsys.readouterr().err
 
 
-def test_remove_needs_a_positive_count(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(data_dir, "remove", "lux", "--count", "0") == 1
-    assert "Can't remove 0 copies" in capsys.readouterr().err
+def test_number_options_must_be_positive(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # argparse itself rejects these, before any command runs (exit code 2 = bad option).
+    with pytest.raises(SystemExit) as exc:
+        run(data_dir, "remove", "lux", "--count", "0")
+    assert exc.value.code == 2
+    assert "must be 1 or more, not 0" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        run(data_dir, "evaluate", "--samples", "lots")
+    assert "'lots' is not a whole number" in capsys.readouterr().err
+
+
+def test_ctrl_c_stops_quietly(data_dir: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    from riftbound_card_db import cli
+
+    def pressed_ctrl_c(args: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setitem(cli.COMMANDS, "collection", pressed_ctrl_c)
+    assert run(data_dir, "collection") == 130
+    assert "Cancelled." in capsys.readouterr().err
 
 
 def test_scan_into_someone_elses_collection_is_refused_first(

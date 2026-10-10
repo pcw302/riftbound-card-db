@@ -2,6 +2,7 @@
 so they run without the network and without loading the real CLIP model."""
 
 import io
+import sqlite3
 from pathlib import Path
 
 import httpx
@@ -15,7 +16,7 @@ from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.images import download_images, image_file_name
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.embed import pad_to_square
-from riftbound_card_db.vision.index import build_index, load_index
+from riftbound_card_db.vision.index import Entry, Index, build_index, catalog_sha256, load_index
 
 
 def png_bytes(color: tuple[int, int, int]) -> bytes:
@@ -160,3 +161,18 @@ def test_empty_catalog_gives_clear_error(tmp_path: Path) -> None:
     build_db(empty, db)
     with pytest.raises(PipelineError, match="catalog is empty"):
         build_index(db, tmp_path / "images", tmp_path / "index", FakeEmbedder)
+
+
+
+def test_catalog_without_build_record_is_refused(tmp_path: Path) -> None:
+    not_a_catalog = tmp_path / "catalog.db"
+    sqlite3.connect(not_a_catalog).close()  # an empty SQLite file
+    with pytest.raises(PipelineError, match="no build record"):
+        catalog_sha256(not_a_catalog)
+
+
+def test_nearest_never_returns_impossible_matches() -> None:
+    entries = [Entry("a.jpg", ["a"], landscape=False), Entry("b.jpg", ["b"], landscape=True)]
+    index = Index(embeddings=np.eye(2, 512, dtype=np.float32), entries=entries)
+    [results] = index.nearest(np.eye(1, 512, dtype=np.float32), k=3, landscape=True)
+    assert [entry.image for entry, _ in results] == ["b.jpg"]  # only one landscape card exists

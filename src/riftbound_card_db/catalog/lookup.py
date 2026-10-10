@@ -49,11 +49,15 @@ def card_details(catalog_db: Path, card_ids: list[str]) -> dict[str, CardInfo]:
 
 def search_by_name(catalog_db: Path, text: str, limit: int = 10) -> list[CardInfo]:
     """Cards whose name contains `text` (case-insensitive), for correcting a wrong match by hand."""
+    # In LIKE, % means "any text" and _ means "any one character". Put a backslash
+    # before them (and before backslashes) so that a typed % or _ is searched for literally.
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     con = open_catalog(catalog_db)
     try:
         rows = con.execute(
-            f"SELECT {COLUMNS} FROM cards WHERE name LIKE ? ORDER BY name, set_id, collector_number LIMIT ?",
-            (f"%{text}%", limit),
+            f"SELECT {COLUMNS} FROM cards WHERE name LIKE ? ESCAPE '\\' "
+            "ORDER BY name, set_id, collector_number LIMIT ?",
+            (f"%{escaped}%", limit),
         )
         return [CardInfo(*row) for row in rows]
     finally:

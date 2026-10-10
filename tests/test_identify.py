@@ -51,7 +51,7 @@ def test_upright_card_is_found() -> None:
     assert result.best.entry.card_ids == ["red_blue"]
     assert result.rotation == 0
     assert result.best.score > 0.999
-    assert len(result.matches) == 3
+    assert len(result.matches) == 2  # only 2 portrait cards exist; the battlefield is never offered
 
 
 def test_upside_down_card_is_found() -> None:

@@ -62,7 +62,10 @@ class Index:
         for query_number, best_columns in enumerate(top):
             best = []
             for column in best_columns:
-                best.append((self.entries[column], float(scores[query_number, column])))
+                score = float(scores[query_number, column])
+                if score == -np.inf:
+                    continue  # an entry of the wrong shape: there were fewer than k of the right shape
+                best.append((self.entries[column], score))
             results.append(best)
         return results
 
@@ -73,10 +76,14 @@ def catalog_sha256(catalog_db: Path) -> str:
         raise PipelineError(f"{catalog_db} does not exist.", "Run `uv run riftbound-card-db update` first.")
     con = sqlite3.connect(catalog_db)
     try:
-        row: tuple[str] = con.execute("SELECT raw_sha256 FROM build_info").fetchone()
-        return row[0]
+        row: tuple[str] | None = con.execute("SELECT raw_sha256 FROM build_info").fetchone()
+    except sqlite3.Error:
+        row = None  # no build_info table: not a catalog built by this program
     finally:
         con.close()
+    if row is None:
+        raise PipelineError(f"{catalog_db} has no build record, so it can't be trusted.", UPDATE_FIX)
+    return row[0]
 
 
 def catalog_entries(catalog_db: Path) -> list[Entry]:

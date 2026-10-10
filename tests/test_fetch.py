@@ -66,3 +66,12 @@ def test_unexpected_response_shape(tmp_path: Path) -> None:
     client = client_for(lambda request: httpx.Response(200, json={"cards": []}))
     with pytest.raises(PipelineError, match="Unexpected response shape"):
         fetch_catalog(tmp_path, client)
+
+
+
+def test_wrong_types_in_response(tmp_path: Path) -> None:
+    def text_instead_of_numbers(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"items": [], "total": "lots", "page": 1, "size": 100, "pages": "one"})
+
+    with pytest.raises(PipelineError, match="'pages'/'total' numbers"):
+        fetch_catalog(tmp_path, client_for(text_instead_of_numbers))

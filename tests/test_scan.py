@@ -153,6 +153,11 @@ def test_refused_save_leaves_no_photo(scanned: list[ScannedCard], tmp_path: Path
     assert not (tmp_path / "scans").exists()
 
 
+def test_search_treats_wildcards_literally(catalog_db: Path) -> None:
+    assert search_by_name(catalog_db, "%") == []  # in LIKE, % alone would match every card
+    assert search_by_name(catalog_db, "_") == []
+
+
 def test_search_by_name(catalog_db: Path) -> None:
     assert [c.name for c in search_by_name(catalog_db, "GOLEM")] == ["Blue Golem"]
     found: list[CardInfo] = search_by_name(catalog_db, "e", limit=2)

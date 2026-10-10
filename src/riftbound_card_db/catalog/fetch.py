@@ -48,6 +48,13 @@ def fetch_all_pages(client: httpx.Client, path: str, params: dict[str, str] | No
                 f"Unexpected response shape from {path} page {page} (no 'items'/'pages').",
                 "The API may have changed. Compare with https://api.riftcodex.com/docs, or use `--source snapshot`.",
             )
+        # Check the types too: a string "pages" or an "items" that isn't a list would
+        # otherwise cause a confusing crash, or silently add the wrong things.
+        if not isinstance(body["items"], list) or not isinstance(body["pages"], int) or not isinstance(body.get("total"), int):
+            raise PipelineError(
+                f"Unexpected response from {path} page {page}: 'items' should be a list and 'pages'/'total' numbers.",
+                "The API may have changed. Compare with https://api.riftcodex.com/docs, or use `--source snapshot`.",
+            )
         items.extend(body["items"])
         if page >= body["pages"]:
             return {"total": body["total"], "items": items}
