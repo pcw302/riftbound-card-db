@@ -11,8 +11,6 @@ The model is downloaded once (~580 MB) into ~/.cache/huggingface on first use.
 from typing import Protocol
 
 import numpy as np
-import open_clip
-import torch
 from PIL import Image
 
 MODEL_NAME = "ViT-B-32"
@@ -48,11 +46,18 @@ class Embedder:
     """Loads the model once; call embed() as many times as needed."""
 
     def __init__(self) -> None:
+        # PyTorch and open_clip take seconds to import, so they are imported here, when a
+        # model is actually needed, instead of at the top: commands that never embed an
+        # image (e.g. `collection`) then start instantly.
+        import open_clip
+
         self.model, _, self.preprocess = open_clip.create_model_and_transforms(MODEL_NAME, pretrained=PRETRAINED)
         self.model.eval()  # inference mode: turns off training-only behaviour like dropout
 
     def embed(self, images: list[Image.Image]) -> np.ndarray:
         """Return an (n, 512) float32 array of unit-length vectors, one row per image."""
+        import torch  # already loaded by __init__ (open_clip uses it), so this is instant
+
         vectors = []
         for start in range(0, len(images), BATCH_SIZE):
             batch_images = images[start:start + BATCH_SIZE]

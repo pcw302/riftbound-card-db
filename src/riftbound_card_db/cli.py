@@ -23,18 +23,14 @@ from riftbound_card_db.collection.scan import (
 )
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.paths import DATA_DIR
-from riftbound_card_db.vision.ai_detect import AIDetector
 from riftbound_card_db.vision.detect import CardDetector, ClassicDetector
 from riftbound_card_db.vision.embed import Embedder
-from riftbound_card_db.vision.evaluate import (
-    format_report,
-    format_scene_report,
-    run_benchmark,
-    run_scene_benchmark,
-    save_results,
-)
 from riftbound_card_db.vision.index import build_index, load_index
-from riftbound_card_db.vision.train_detector import DETECTOR_PATH, install_detector, train, write_dataset
+
+# The AI detector, the benchmark and detector training need PyTorch and Ultralytics,
+# which take several seconds to import. They are imported inside the commands that
+# use them (make_detector, cmd_evaluate, cmd_train_detector), so simple commands
+# like `collection` or `user list` start instantly.
 
 
 def latest_raw_dir(data_dir: Path) -> Path:
@@ -105,6 +101,15 @@ def cmd_update(args: argparse.Namespace) -> None:
 
 
 def cmd_evaluate(args: argparse.Namespace) -> None:
+    from riftbound_card_db.vision.ai_detect import AIDetector  # slow imports, see the note at the top
+    from riftbound_card_db.vision.evaluate import (
+        format_report,
+        format_scene_report,
+        run_benchmark,
+        run_scene_benchmark,
+        save_results,
+    )
+
     catalog_db = args.data_dir / "catalog.db"
     index = load_index(catalog_db, args.data_dir / "index")
     embedder = Embedder()
@@ -124,6 +129,8 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
 
 def make_detector(name: str) -> CardDetector:
     if name == "ai":
+        from riftbound_card_db.vision.ai_detect import AIDetector  # slow import, see the note at the top
+
         return AIDetector()
     return ClassicDetector()
 
@@ -294,6 +301,13 @@ def cmd_share(args: argparse.Namespace) -> None:
 
 
 def cmd_train_detector(args: argparse.Namespace) -> None:
+    from riftbound_card_db.vision.train_detector import (  # slow import, see the note at the top
+        DETECTOR_PATH,
+        install_detector,
+        train,
+        write_dataset,
+    )
+
     dataset_dir = args.data_dir / "detector_dataset"
     shutil.rmtree(dataset_dir, ignore_errors=True)  # always start fresh: same seed, same photos
     print(f"Rendering {args.photos} training + {args.val_photos} validation photos (seed {args.seed})...")
