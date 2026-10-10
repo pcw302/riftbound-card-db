@@ -23,11 +23,12 @@ import numpy as np
 from PIL import Image
 
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.paths import MODELS_DIR
 from riftbound_card_db.vision.synthetic import simulate_realistic_scene
 from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry
 
-DETECTOR_PATH = Path("models/card_detector.pt")  # the trained model, committed to the repo
-BASE_MODEL = Path("models/yolo11n-obb.pt")  # pretrained starting point, downloaded once (not committed)
+DETECTOR_PATH = MODELS_DIR / "card_detector.pt"  # the trained model, committed to the repo
+BASE_MODEL = MODELS_DIR / "yolo11n-obb.pt"  # pretrained starting point, downloaded once (not committed)
 IMAGE_SIZE = 640  # YOLO shrinks every photo to this size; cards are still ~100 px tall
 SAVED_PHOTO_SIZE = 1024  # dataset images are stored this big (enough for IMAGE_SIZE, saves disk)
 
@@ -81,7 +82,12 @@ def write_dataset(image_dir: Path, out_dir: Path, train_photos: int, val_photos:
 
 
 def train(data_yaml: Path, run_dir: Path, epochs: int, seed: int) -> Path:
-    """Fine-tune the pretrained model on the dataset; copy the best weights to DETECTOR_PATH."""
+    """Fine-tune the pretrained model on the dataset. Returns the path of the best new weights.
+
+    The committed model (DETECTOR_PATH) is NOT replaced here: a quick test run
+    must never overwrite the real detector. install_detector() does that, only
+    when asked (`train-detector --install`).
+    """
     from ultralytics import YOLO  # imported here: it's slow to import and only needed for training
 
     disable_ultralytics_telemetry()
@@ -102,7 +108,11 @@ def train(data_yaml: Path, run_dir: Path, epochs: int, seed: int) -> Path:
         plots=False,  # don't save training charts
         verbose=False,
     )
-    best = run_dir / "card_detector" / "weights" / "best.pt"
+    return run_dir / "card_detector" / "weights" / "best.pt"
+
+
+def install_detector(new_weights: Path) -> Path:
+    """Make new_weights the detector the app uses (replacing models/card_detector.pt)."""
     DETECTOR_PATH.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(best, DETECTOR_PATH)
+    shutil.copyfile(new_weights, DETECTOR_PATH)
     return DETECTOR_PATH

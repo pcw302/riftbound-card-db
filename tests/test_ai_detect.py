@@ -99,3 +99,14 @@ def test_telemetry_is_switched_off() -> None:
     disable_ultralytics_telemetry()
     assert events.enabled is False
     assert SETTINGS["sync"] is False
+
+
+def test_install_detector_replaces_the_model_in_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from riftbound_card_db.vision import train_detector
+
+    in_use = tmp_path / "models" / "card_detector.pt"
+    monkeypatch.setattr(train_detector, "DETECTOR_PATH", in_use)  # never touch the real model in a test
+    new_weights = tmp_path / "best.pt"
+    new_weights.write_bytes(b"new model")
+    assert train_detector.install_detector(new_weights) == in_use
+    assert in_use.read_bytes() == b"new model"

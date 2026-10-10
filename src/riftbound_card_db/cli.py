@@ -21,6 +21,7 @@ from riftbound_card_db.collection.scan import (
     scan_photo,
 )
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.paths import DATA_DIR
 from riftbound_card_db.vision.ai_detect import AIDetector
 from riftbound_card_db.vision.detect import CardDetector, ClassicDetector
 from riftbound_card_db.vision.embed import Embedder
@@ -32,7 +33,7 @@ from riftbound_card_db.vision.evaluate import (
     save_results,
 )
 from riftbound_card_db.vision.index import build_index, load_index
-from riftbound_card_db.vision.train_detector import train, write_dataset
+from riftbound_card_db.vision.train_detector import DETECTOR_PATH, install_detector, train, write_dataset
 
 
 def latest_raw_dir(data_dir: Path) -> Path:
@@ -231,13 +232,19 @@ def cmd_train_detector(args: argparse.Namespace) -> None:
     print(f"Rendering {args.photos} training + {args.val_photos} validation photos (seed {args.seed})...")
     data_yaml = write_dataset(args.data_dir / "images", dataset_dir, args.photos, args.val_photos, args.seed)
     print(f"Training for {args.epochs} epochs on CPU (this takes a while)...")
-    path = train(data_yaml, args.data_dir / "detector_runs", args.epochs, args.seed)
-    print(f"Saved the trained detector to {path}")
+    new_weights = train(data_yaml, args.data_dir / "detector_runs", args.epochs, args.seed)
+    if args.install:
+        print(f"Installed the new detector as {install_detector(new_weights)}")
+    else:
+        print(f"Trained detector saved to {new_weights} (the detector in use was NOT changed).")
+        print(f"To use it: cp {new_weights} {DETECTOR_PATH}  (or train with --install)")
 
 
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="riftbound-card-db", description="Riftbound card scanner and collection.")
-    parser.add_argument("--data-dir", type=Path, default=Path("data"), help="where data is stored (default: data/)")
+    parser.add_argument(
+        "--data-dir", type=Path, default=DATA_DIR, help="where data is stored (default: the project's data/ folder)"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     # `p` is the parser of the sub-command being set up; each block below starts a new one.
@@ -290,6 +297,7 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--val-photos", type=int, default=200, help="validation photos (default: 200)")
     p.add_argument("--epochs", type=int, default=30, help="passes over the training photos (default: 30)")
     p.add_argument("--seed", type=int, default=0, help="random seed for photos and training")
+    p.add_argument("--install", action="store_true", help="replace the detector in use with the newly trained one")
 
     p = sub.add_parser("share", help="let another user see or edit your collection")
     p.add_argument("viewer", help="the user to share with")
