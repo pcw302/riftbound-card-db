@@ -28,10 +28,10 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from riftbound_card_db.vision.detect import CardDetector
+from riftbound_card_db.vision.detect import CardDetector, Detection
 from riftbound_card_db.vision.embed import ImageEmbedder
-from riftbound_card_db.vision.identify import CONFIRM_BELOW, identify
-from riftbound_card_db.vision.index import Index
+from riftbound_card_db.vision.identify import CONFIRM_BELOW, Identification, identify
+from riftbound_card_db.vision.index import Entry, Index
 from riftbound_card_db.vision.synthetic import simulate_photo, simulate_realistic_scene
 
 # Success criteria from the project plan, for identifying single cards.
@@ -77,14 +77,35 @@ def base_name(name: str) -> str:
 
 
 def share(flags: list[bool]) -> float:
-    return float(np.mean(flags)) if flags else 0.0
+    """Share of True values (0-1); 0 for an empty list."""
+    if not flags:
+        return 0.0
+    return float(np.mean(flags))
+
+
+def share_below(scores: list[float], threshold: float) -> float:
+    """Share of scores under the threshold, i.e. answers the app would ask the user to confirm."""
+    return share([score < threshold for score in scores])
+
+
+def same_card_name(predicted: Entry, truth: Entry, names: dict[str, str]) -> bool:
+    """Do the two images share a card name (ignoring printing suffixes like '(Metal)')?"""
+    predicted_names = {base_name(names[card_id]) for card_id in predicted.card_ids}
+    true_names = {base_name(names[card_id]) for card_id in truth.card_ids}
+    return len(predicted_names & true_names) > 0
+
+
+def pass_fail(ok: bool) -> str:
+    return "PASS" if ok else "FAIL"
 
 
 def run_benchmark(
     catalog_db: Path, image_dir: Path, index: Index, embedder: ImageEmbedder, samples: int, seed: int
 ) -> BenchmarkResult:
     rng = np.random.default_rng(seed)
-    chosen = sorted(rng.choice(len(index.entries), size=min(samples, len(index.entries)), replace=False))
+    # A random sample of different images, sorted so the photos are made in index order.
+    sample_size = min(samples, len(index.entries))
+    chosen = sorted(rng.choice(len(index.entries), size=sample_size, replace=False))
     truths = [index.entries[i] for i in chosen]
 
     photos = []
@@ -97,63 +118,78 @@ def run_benchmark(
     seconds_per_card = (time.perf_counter() - start) / len(photos)
 
     names = card_names(catalog_db)
-    exact = [r.best.entry.image == t.image for r, t in zip(results, truths)]
-    top3 = [any(m.entry.image == t.image for m in r.matches) for r, t in zip(results, truths)]
-    same_name = [
-        bool({base_name(names[c]) for c in r.best.entry.card_ids} & {base_name(names[c]) for c in t.card_ids})
-        for r, t in zip(results, truths)
-    ]
-    right_scores = [r.best.score for r, ok in zip(results, exact) if ok]
-    wrong_name_scores = [r.best.score for r, ok in zip(results, same_name) if not ok]
-    wrong_scores = [r.best.score for r, ok in zip(results, exact) if not ok]
+    exact: list[bool] = []  # right printing ranked first?
+    in_top3: list[bool] = []  # right printing among the top 3?
+    right_name: list[bool] = []  # right card name ranked first?
+    right_scores: list[float] = []  # best score of each right answer
+    wrong_scores: list[float] = []  # best score of each wrong printing
+    wrong_name_scores: list[float] = []  # best score of each answer with the wrong card name
+    misses: list[tuple[str, str, float]] = []
+    for result, truth in zip(results, truths):
+        predicted = result.best.entry
+        score = result.best.score
+        is_exact = predicted.image == truth.image
+        has_right_name = same_card_name(predicted, truth, names)
+        exact.append(is_exact)
+        in_top3.append(any(match.entry.image == truth.image for match in result.matches))
+        right_name.append(has_right_name)
+        if is_exact:
+            right_scores.append(score)
+        else:
+            wrong_scores.append(score)
+            misses.append((names[truth.card_ids[0]], names[predicted.card_ids[0]], round(score, 3)))
+        if not has_right_name:
+            wrong_name_scores.append(score)
 
-    table = [
-        (round(t, 2), share([s < t for s in right_scores]), share([s < t for s in wrong_scores]))
-        for t in np.arange(0.70, 0.905, 0.02)
-    ]
-    misses = [
-        (names[t.card_ids[0]], names[r.best.entry.card_ids[0]], round(r.best.score, 3))
-        for r, t, ok in zip(results, truths, exact)
-        if not ok
-    ]
+    threshold_table = []
+    # Thresholds 0.70, 0.72, ..., 0.90 (arange stops *before* its end value, hence 0.905).
+    for threshold in np.arange(0.70, 0.905, 0.02):
+        right_flagged = share_below(right_scores, threshold)
+        wrong_flagged = share_below(wrong_scores, threshold)
+        threshold_table.append((round(threshold, 2), right_flagged, wrong_flagged))
+
+    if wrong_name_scores:
+        wrong_name_flagged = share_below(wrong_name_scores, CONFIRM_BELOW)
+    else:
+        wrong_name_flagged = 1.0  # no answers with the wrong name at all: nothing slipped through
+
     return BenchmarkResult(
         seed=seed,
         samples=len(truths),
         top1=share(exact),
-        top3=share(top3),
-        same_name_top1=share(same_name),
+        top3=share(in_top3),
+        same_name_top1=share(right_name),
         seconds_per_card=seconds_per_card,
         confirm_below=CONFIRM_BELOW,
-        correct_flagged=share([s < CONFIRM_BELOW for s in right_scores]),
-        wrong_flagged=share([s < CONFIRM_BELOW for s in wrong_scores]),
-        wrong_name_flagged=share([s < CONFIRM_BELOW for s in wrong_name_scores]) if wrong_name_scores else 1.0,
-        threshold_table=table,
+        correct_flagged=share_below(right_scores, CONFIRM_BELOW),
+        wrong_flagged=share_below(wrong_scores, CONFIRM_BELOW),
+        wrong_name_flagged=wrong_name_flagged,
+        threshold_table=threshold_table,
         misses=misses,
     )
 
 
 def format_report(result: BenchmarkResult) -> str:
-    def mark(ok: bool) -> str:
-        return "PASS" if ok else "FAIL"
-
     lines = [
         f"Identification benchmark: {result.samples} simulated photos, seed {result.seed}",
-        f"  top-1 exact printing   {result.top1:6.1%}   target >= {TARGET_TOP1:.0%}  {mark(result.top1 >= TARGET_TOP1)}",
-        f"  top-3 exact printing   {result.top3:6.1%}   target >= {TARGET_TOP3:.0%}  {mark(result.top3 >= TARGET_TOP3)}",
+        f"  top-1 exact printing   {result.top1:6.1%}   target >= {TARGET_TOP1:.0%}  {pass_fail(result.top1 >= TARGET_TOP1)}",
+        f"  top-3 exact printing   {result.top3:6.1%}   target >= {TARGET_TOP3:.0%}  {pass_fail(result.top3 >= TARGET_TOP3)}",
         f"  top-1 right card name  {result.same_name_top1:6.1%}",
         f"  time per card          {result.seconds_per_card:6.2f} s  target <= {TARGET_SECONDS_PER_CARD:.1f} s  "
-        f"{mark(result.seconds_per_card <= TARGET_SECONDS_PER_CARD)}",
+        f"{pass_fail(result.seconds_per_card <= TARGET_SECONDS_PER_CARD)}",
         f"  confirmation threshold {result.confirm_below:.2f}: asks about {result.wrong_flagged:.0%} of wrong "
         f"matches and {result.correct_flagged:.0%} of right ones",
         f"                         asks about {result.wrong_name_flagged:.0%} of matches with the wrong card name",
         "",
         "  threshold | right answers flagged | wrong answers flagged",
     ]
-    lines += [f"     {t:.2f}  |        {c:6.1%}         |        {w:6.1%}" for t, c, w in result.threshold_table]
+    for threshold, right_flagged, wrong_flagged in result.threshold_table:
+        lines.append(f"     {threshold:.2f}  |        {right_flagged:6.1%}         |        {wrong_flagged:6.1%}")
     if result.misses:
         lines += ["", "  Wrong matches (true card -> predicted, score):"]
-        lines += [f"    {true} -> {pred} ({score})" for true, pred, score in result.misses]
-    lines += ["", f"Overall: {mark(result.passed())}"]
+        for true_name, predicted_name, score in result.misses:
+            lines.append(f"    {true_name} -> {predicted_name} ({score})")
+    lines += ["", f"Overall: {pass_fail(result.passed())}"]
     return "\n".join(lines)
 
 
@@ -188,6 +224,7 @@ MIN_IOU = 0.7  # a detection counts as finding a card if their outlines overlap 
 
 def iou(a: np.ndarray, b: np.ndarray) -> float:
     """Intersection over union of two convex 4-corner outlines: 1 = identical, 0 = no overlap."""
+    # intersectConvexConvex returns (overlap area, overlap outline); only the area is needed.
     intersection, _ = cv2.intersectConvexConvex(a.astype(np.float32), b.astype(np.float32))
     union = float(cv2.contourArea(a)) + float(cv2.contourArea(b)) - intersection
     return float(intersection / union) if union > 0 else 0.0
@@ -206,11 +243,34 @@ def matching_truth(corners: np.ndarray, truths: list[np.ndarray]) -> int | None:
     return best if overlaps[best] >= MIN_IOU else None
 
 
-def touching(i: int, truths: list[np.ndarray]) -> bool:
-    """Does card i touch or overlap another card? (Grown by 3% so near-touching counts.)"""
-    centre = truths[i].mean(axis=0)
-    grown = (truths[i] - centre) * 1.03 + centre
-    return any(iou(grown, other) > 0 for j, other in enumerate(truths) if j != i)
+def touching(card_number: int, truths: list[np.ndarray]) -> bool:
+    """Does this card touch or overlap another card? (Grown by 3% so near-touching counts.)"""
+    card = truths[card_number]
+    centre = card.mean(axis=0)
+    # Move each corner 3% further away from the centre.
+    grown = (card - centre) * 1.03 + centre
+    for other_number, other in enumerate(truths):
+        if other_number != card_number and iou(grown, other) > 0:
+            return True
+    return False
+
+
+def score_photo(
+    detections: list[Detection], results: list[Identification], true_corners: list[np.ndarray], true_entries: list[Entry]
+) -> tuple[list[bool], list[bool], int]:
+    """For each card really in the photo: was it found, and identified as the right printing?
+    Also counts the detections that match no card (or a card already found)."""
+    found = [False] * len(true_corners)
+    right = [False] * len(true_corners)
+    false_detections = 0
+    for detection, result in zip(detections, results):
+        card_number = matching_truth(detection.corners, true_corners)
+        if card_number is None or found[card_number]:
+            false_detections += 1  # not a card, or a second outline of the same card
+            continue
+        found[card_number] = True
+        right[card_number] = result.best.entry.image == true_entries[card_number].image
+    return found, right, false_detections
 
 
 def run_scene_benchmark(
@@ -223,31 +283,27 @@ def run_scene_benchmark(
     false_detections = 0
     seconds = 0.0
     for _ in range(photos):
-        chosen = rng.choice(len(index.entries), size=int(rng.integers(2, 9)), replace=False)
+        card_count = int(rng.integers(2, 9))  # 2-8 cards per photo
+        chosen = rng.choice(len(index.entries), size=card_count, replace=False)
         requested = [index.entries[int(i)] for i in chosen]
         cards = []
         for entry in requested:
             with Image.open(image_dir / entry.image) as card:
                 cards.append(card.convert("RGB"))
         scene, true_corners, kept = simulate_realistic_scene(cards, rng)
-        truths_entries = [requested[k] for k in kept]
+        placed_entries = [requested[k] for k in kept]  # the cards that made it into the photo
 
         start = time.perf_counter()
         detections = detector.detect(scene)
-        results = identify([d.crop for d in detections], index, embedder)
+        results = identify([detection.crop for detection in detections], index, embedder)
         seconds += time.perf_counter() - start
 
-        found = [False] * len(true_corners)
-        right = [False] * len(true_corners)
-        for detection, result in zip(detections, results):
-            i = matching_truth(detection.corners, true_corners)
-            if i is None or found[i]:
-                false_detections += 1
-                continue
-            found[i] = True
-            right[i] = result.best.entry.image == truths_entries[i].image
+        found, right, wrong_outlines = score_photo(detections, results, true_corners, placed_entries)
+        false_detections += wrong_outlines
         found_all.extend(found)
-        found_touching.extend(f for i, f in enumerate(found) if touching(i, true_corners))
+        for card_number, was_found in enumerate(found):
+            if touching(card_number, true_corners):
+                found_touching.append(was_found)
         correct.extend(right)
 
     return SceneResult(
@@ -265,20 +321,21 @@ def run_scene_benchmark(
 
 def format_scene_report(results: list[SceneResult]) -> str:
     """Side-by-side table, one column per detector."""
-    def mark(ok: bool) -> str:
-        return "PASS" if ok else "FAIL"
+
+    def table_row(label: str, values: list[str]) -> str:
+        """The label padded to 26 characters, then each value right-aligned in a 14-character column."""
+        return f"  {label:<26}" + "".join(value.rjust(14) for value in values)
 
     first = results[0]
-    width = 14
     rows = [
         f"Whole-photo benchmark: {first.photos} realistic simulated photos with {first.cards} cards, seed {first.seed}",
-        f"  {'detector':<26}" + "".join(f"{r.detector:>{width}}" for r in results),
-        f"  {'cards found (>= 95%)':<26}" + "".join(f"{r.detection_recall:>{width}.1%}" for r in results),
-        f"  {'  touching another card':<26}" + "".join(f"{r.recall_touching:>{width}.1%}" for r in results),
-        f"  {'false detections':<26}" + "".join(f"{r.false_detections:>{width}}" for r in results),
-        f"  {'found and identified':<26}" + "".join(f"{r.end_to_end_top1:>{width}.1%}" for r in results),
-        f"  {'time per photo (<= 5 s)':<26}" + "".join(f"{r.seconds_per_photo:>{width - 2}.2f} s" for r in results),
-        f"  {'result':<26}" + "".join(f"{mark(r.passed()):>{width}}" for r in results),
+        table_row("detector", [r.detector for r in results]),
+        table_row("cards found (>= 95%)", [f"{r.detection_recall:.1%}" for r in results]),
+        table_row("  touching another card", [f"{r.recall_touching:.1%}" for r in results]),
+        table_row("false detections", [str(r.false_detections) for r in results]),
+        table_row("found and identified", [f"{r.end_to_end_top1:.1%}" for r in results]),
+        table_row("time per photo (<= 5 s)", [f"{r.seconds_per_photo:.2f} s" for r in results]),
+        table_row("result", [pass_fail(r.passed()) for r in results]),
     ]
     return "\n".join(rows)
 
