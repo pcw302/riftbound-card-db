@@ -43,11 +43,12 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `validate [--raw DIR]` | Checks a download (default: the newest one) and prints every problem it finds. |
 | `build [--raw DIR]` | Validates, then rebuilds `data/catalog.db` from scratch. |
 | `index` | Downloads missing card images into `data/images/` and updates the search index in `data/index/`. |
-| `scan PHOTO [--auto] [--user U] [--owner O]` | Finds and identifies the cards in a JPG, PNG or HEIC photo, asks you to confirm each one, and adds them to a collection. With `--auto`, confident matches are added and unsure ones skipped. |
+| `scan PHOTO [--auto] [--detector ai\|classic] [--user U] [--owner O]` | Finds and identifies the cards in a JPG, PNG or HEIC photo, asks you to confirm each one, and adds them to a collection. With `--auto`, confident matches are added and unsure ones skipped. |
 | `collection [--user U] [--owner O]` | Lists a collection. |
 | `user list` / `user add NAME` | Lists users, or adds one. |
 | `share VIEWER [--level view\|edit\|none] [--user OWNER]` | Lets another user see or edit your collection; `none` removes access. |
-| `evaluate [--samples N] [--photos N] [--seed S]` | Measures accuracy on simulated photos (about 1.5 minutes). Results are saved in `data/benchmarks/`. |
+| `evaluate [--samples N] [--photos N] [--seed S]` | Measures accuracy on simulated photos, for both detectors (about 2 minutes). Results are saved in `data/benchmarks/`. |
+| `train-detector [--photos N] [--epochs N] [--seed S]` | Re-trains the AI card detector from simulated photos (about 2 hours on CPU). Only needed if you change the simulator. |
 
 ## How the data is validated
 
@@ -62,23 +63,23 @@ Every run checks the data. If there's an error, it prints **all** the problems, 
 
 ## How cards are found in a photo
 
-Finding cards uses classic computer vision (OpenCV), not AI. A card is a large four-cornered shape with a card's proportions (63 × 88 mm).
+Cards are found by a small **AI object detector**, YOLO11n-OBB ("oriented bounding box"). It looks at the whole photo and draws a tilted rectangle around every card it recognises. Each rectangle is then flattened into an upright 372×520 image of the card, ready to be identified.
 
-1. Shrink the photo to 1600 px.
-2. Mark possible card areas in two ways:
-   - **edges:** sharp changes in brightness;
-   - **table difference:** colours unlike the table, whose colour is estimated from the photo's border.
-3. Keep only outlines that look like a card:
-   - big enough;
-   - every corner 90° ± 25°;
-   - long and short sides in a card's ratio.
+**Why AI and not plain outline-finding:** the first version traced outlines with OpenCV. The first real photo showed its weakness:
+- two touching cards merged into one shape;
+- clutter at the photo's edge (a mouse, a wooden table) confused it.
 
-   If one outline sits inside a bigger one (for example, a card's inner artwork), only the bigger one is kept.
-4. Flatten each card with a perspective warp into an upright 372×520 image.
+The trained model has learned what a card looks like, so it separates touching cards. On that photo it found all 5 cards, where the outline method found 3.
 
-The two methods fail in different situations. Edges can lose part of a card's outline when the card blends into the table. Table difference struggles on dark tables, where black card borders look like the table. Using both finds more cards than either one alone.
+**How it was trained** (`uv run riftbound-card-db train-detector`, about 2 hours on CPU):
+- **Starting point:** weights pretrained on aerial photos, where the model already learned to find tilted objects such as ships and planes.
+- **Training photos:** 1,200 simulated photos plus 200 for checking. Each has 2–8 real card images placed on playmats, wood or light tables, sometimes touching or overlapping, with clutter, glare and blur. Every card's corners are known exactly, so no hand-labelling is needed.
+- **Training:** 30 passes over the photos (seed 0). The trained model is committed as `models/card_detector.pt`, so nobody else has to train it.
+- **License:** the model comes from the `ultralytics` package, which is AGPL-3.0 licensed. That's fine for this project, but it restricts closed-source commercial use.
 
-**Photo tips:** keep cards apart (not overlapping or touching), leave some table visible around them, and avoid strong glare.
+The original outline detector is still available with `scan --detector classic`, and `evaluate` compares the two.
+
+**Photo tips:** leave some table visible around the cards, avoid strong glare, and avoid stacking cards on top of each other.
 
 ## How cards are recognised
 
@@ -115,16 +116,21 @@ Result for `uv run riftbound-card-db evaluate` (300 photos, seed 0):
 
 Most mistakes pick the right card but the wrong printing, such as Signature vs Overnumbered, which share the same artwork.
 
-**Whole photos** (detection + identification, 3–6 cards per photo, half on light tables and half on dark). A card only counts as found if the detected outline overlaps the real card by at least 70% (IoU ≥ 0.7), so cutting out only the artwork doesn't count:
+**Whole photos** (detection + identification): 40 realistic simulated photos (seed 0) with 192 cards on playmats, wood or light tables, including touching cards and clutter. A card only counts as found if the detected outline overlaps the real card by at least 70% (IoU ≥ 0.7):
 
-| Measure | Seed 0 (40 photos, 170 cards) | Seeds 0–2 (120 photos, 540 cards) | Target |
+| Measure | Classic (outlines) | AI detector | Target |
 |---|---|---|---|
-| Cards found | 95.9% | 95.2% | ≥ 95% ✅ |
-| Cards found and identified as the exact printing | 95.9% | — | — |
-| False detections | 2 | 7 | — |
-| Time per photo (CPU) | 0.67 s | — | ≤ 5 s ✅ |
+| Cards found | 25.5% | 100% | ≥ 95% |
+| Cards touching another card that were found | 3.6% | 100% | — |
+| False detections | 19 | 0 | — |
+| Cards found and identified as the exact printing | 25.0% | 98.4% | — |
+| Time per photo (CPU) | 0.34 s | 0.66 s | ≤ 5 s |
 
-**Known weakness:** most missed cards are borderless full-art printings with soft edges on a table of similar colour. The app will show what it found, so the user can retake the photo. A small trained detector (e.g. YOLO trained on the simulated photos) is the upgrade path if real photos show this matters.
+**How to read this:**
+- **The AI numbers are optimistic:** these photos come from the same simulator the AI detector was trained on, just with a different seed.
+- **The classic detector's collapse is real:** it scored about 95% on the earlier, simpler simulated photos, which had no playmats, clutter or touching cards.
+- **Real photos are the true test:** on the first one (`IMG_9360`: 5 cards, two of them touching, with a mouse and wood at the edges), the AI detector found and correctly identified all 5, each scoring 0.90 or higher. The classic detector found 3.
+- **Next:** step 7 measures accuracy on more real photos.
 
 **Confirmation threshold:** matches scoring below **0.80** are flagged ("please confirm"). In the benchmark, every match with the wrong card name scored below 0.80, at the cost of also flagging 24% of correct matches. The full threshold table is printed by `evaluate`.
 

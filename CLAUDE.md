@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a class project: a phone-friendly app where the user photographs several Riftbound cards. The app identifies each card and adds it to their personal collection. The course rules are in `~/CLAUDE.md`: uv only, one or two commands that run the whole workflow, loud validation with a suggested fix, reproducibility, and every decision must be explainable.
 
-The approved design is in `README.md` § Roadmap: Streamlit web app, OpenCV card detection, and CLIP image-embedding nearest-neighbour against official card images. **Steps 1–5 are built:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, and the collection database with the `scan` command.
+The approved design is in `README.md` § Roadmap: Streamlit web app, OpenCV card detection, and CLIP image-embedding nearest-neighbour against official card images. **Steps 1–5 are built, plus an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, and the collection database with the `scan` command.
 
 **Product requirement: multiple users who can see each other's collections with permission.** Only one local user exists so far, but every design choice must keep this possible. Collections and scans belong to a `user_id`, and every collection read or write goes through `collection/db.py` permission checks (`can_view` / `can_edit` via `collection_shares`). Never query `collection_entries` directly from the CLI or app.
 
@@ -58,12 +58,21 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - `vision/identify.py`: `identify(crops, index, embedder)` handles rotation.
   - It first stands each crop upright, then embeds it at 0/90/180/270°. The 0/180° views are searched among portrait cards and the 90/270° views among landscape cards, and the best score wins.
   - `CONFIRM_BELOW = 0.80` sets when a match is flagged for confirmation.
-- `vision/detect.py`: `detect_cards(photo) -> list[Detection]`, each with an upright `crop` and its `corners` in the photo.
+- **Two detectors share the `CardDetector` protocol** (`name` plus `detect(photo) -> list[Detection]`). Callers (`scan_photo`, `run_scene_benchmark`) take a detector argument, and the CLI's `make_detector` picks one (`--detector ai|classic`, default `ai`).
+- `vision/ai_detect.py`: `AIDetector` runs the trained YOLO11n-OBB model (`models/card_detector.pt`, committed, about 5.6 MB) with confidence ≥ 0.5 at 640 px, then reuses `order_corners`/`flatten`/`reading_order` from `detect.py`. If the weights are missing, it raises a `PipelineError`.
+- `vision/train_detector.py`, run with `cli train-detector`:
+  - `write_dataset` renders `simulate_realistic_scene` photos and YOLO-OBB labels into `data/detector_dataset/`.
+  - `train` fine-tunes the pretrained `models/yolo11n-obb.pt` (downloaded, gitignored), switches Ultralytics telemetry off, and copies `best.pt` to `models/card_detector.pt`.
+  - Defaults: 1,200 + 200 photos, 30 epochs, seed 0, about 2 hours on CPU.
+  - `ultralytics` is AGPL-3.0.
+  - `pyproject.toml` overrides `opencv-python` away, so only `opencv-python-headless` provides `cv2`. If `cv2` ever disappears, run `uv sync --reinstall-package opencv-python-headless`.
+- `vision/detect.py` holds the classic OpenCV detector (`ClassicDetector`), used for comparison and as a fallback: `detect_cards(photo) -> list[Detection]`, each with an upright `crop` and its `corners` in the photo.
   - Candidates come from two sources: a Canny edge map and a table-colour difference map (Lab colour space, Otsu threshold).
   - Each candidate must have 4 corners (convex hull, then `approxPolyDP`), each corner within 90° ± 25°, and the card ratio of 0.72 ± 0.18.
   - `keep_outermost` drops any candidate whose centre lies inside a bigger one.
   - `OUTPUT_SIZE` (372×520) lives here.
 - `vision/synthetic.py`:
+  - `simulate_realistic_scene(cards, rng) -> (photo, corners, kept)` makes realistic photos (playmats, wood, clutter, touching or slightly overlapping cards, rounded corners). It's used both for training the AI detector and for the whole-photo benchmark (`BENCHMARK_SEED_OFFSET` keeps benchmark photos different from training ones). **Never reorder its rng calls:** that silently changes the training data and the benchmark.
   - `simulate_photo(card, rng)` makes a seeded single-card crop.
   - `simulate_scene(cards, rng, light_table)` makes a 1600×1200 photo with up to 6 cards placed in a 3×2 grid so they never overlap, and returns the true corners.
 - `vision/evaluate.py` and `cli evaluate`: two benchmarks.
