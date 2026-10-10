@@ -2,7 +2,7 @@
 
 Files in data/index/:
   embeddings.npy  (n, 512) float32 array, row i is the vector for entries[i]
-  entries.json    [{"image": "<file in data/images>", "card_ids": [...]}, ...]
+  entries.json    [{"image": "<file in data/images>", "card_ids": [...], "landscape": false}, ...]
                   card_ids is a list because several cards can share an image
   manifest.json   model name, the catalog it was built from, and checksums
 
@@ -34,6 +34,7 @@ UPDATE_FIX = "Run `uv run riftbound-card-db update` to rebuild the index."
 class Entry:
     image: str
     card_ids: list[str]
+    landscape: bool  # battlefield cards are printed sideways
 
 
 @dataclass
@@ -41,9 +42,17 @@ class Index:
     embeddings: np.ndarray  # (n, 512), unit-length rows
     entries: list[Entry]
 
-    def nearest(self, vectors: np.ndarray, k: int = 3) -> list[list[tuple[Entry, float]]]:
-        """For each query vector, the k most similar entries with their cosine similarity (-1..1)."""
+    def nearest(
+        self, vectors: np.ndarray, k: int = 3, landscape: bool | None = None
+    ) -> list[list[tuple[Entry, float]]]:
+        """For each query vector, the k most similar entries with their cosine similarity (-1..1).
+
+        landscape=True/False only considers landscape/portrait entries; None considers all.
+        """
         scores = vectors @ self.embeddings.T  # dot product of unit vectors = cosine similarity
+        if landscape is not None:
+            other_shape = np.array([e.landscape != landscape for e in self.entries])
+            scores[:, other_shape] = -np.inf  # never chosen
         top = np.argsort(-scores, axis=1)[:, :k]
         return [[(self.entries[j], float(scores[i, j])) for j in row] for i, row in enumerate(top)]
 
@@ -64,13 +73,15 @@ def catalog_entries(catalog_db: Path) -> list[Entry]:
     """One entry per distinct image, sorted by file name so the index order is reproducible."""
     con = sqlite3.connect(catalog_db)
     try:
-        rows = con.execute("SELECT id, image_url FROM cards ORDER BY id").fetchall()
+        rows = con.execute("SELECT id, image_url, orientation FROM cards ORDER BY id").fetchall()
     finally:
         con.close()
     by_image: dict[str, list[str]] = defaultdict(list)
-    for card_id, url in rows:
+    landscape: dict[str, bool] = {}
+    for card_id, url, orientation in rows:
         by_image[image_file_name(url)].append(card_id)
-    return [Entry(image, card_ids) for image, card_ids in sorted(by_image.items())]
+        landscape[image_file_name(url)] = orientation == "landscape"
+    return [Entry(image, card_ids, landscape[image]) for image, card_ids in sorted(by_image.items())]
 
 
 def previous_vectors(index_dir: Path) -> dict[str, np.ndarray]:
@@ -128,7 +139,7 @@ def build_index(
     index_dir.mkdir(parents=True, exist_ok=True)
     np.save(index_dir / "embeddings.npy", embeddings)
     (index_dir / "entries.json").write_text(
-        json.dumps([{"image": e.image, "card_ids": e.card_ids} for e in entries], indent=1), encoding="utf-8"
+        json.dumps([{"image": e.image, "card_ids": e.card_ids, "landscape": e.landscape} for e in entries], indent=1), encoding="utf-8"
     )
     manifest = {
         "model": MODEL_NAME,

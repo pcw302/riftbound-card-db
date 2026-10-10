@@ -11,7 +11,9 @@ from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.fetch import fetch_catalog
 from riftbound_card_db.catalog.images import download_images
 from riftbound_card_db.errors import PipelineError
-from riftbound_card_db.vision.index import build_index
+from riftbound_card_db.vision.embed import Embedder
+from riftbound_card_db.vision.evaluate import format_report, run_benchmark, save_result
+from riftbound_card_db.vision.index import build_index, load_index
 
 
 def latest_raw_dir(data_dir: Path) -> Path:
@@ -78,6 +80,15 @@ def cmd_update(args: argparse.Namespace) -> None:
     print(f"Done in {time.perf_counter() - start:.0f} s.")
 
 
+def cmd_evaluate(args: argparse.Namespace) -> None:
+    catalog_db = args.data_dir / "catalog.db"
+    index = load_index(catalog_db, args.data_dir / "index")
+    print(f"Simulating {args.samples} card photos (seed {args.seed}) and identifying them...")
+    result = run_benchmark(catalog_db, args.data_dir / "images", index, Embedder(), args.samples, args.seed)
+    print(format_report(result))
+    print(f"Saved to {save_result(result, args.data_dir / 'benchmarks')}")
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="riftbound-card-db", description="Riftbound card scanner and collection.")
     parser.add_argument("--data-dir", type=Path, default=Path("data"), help="where data is stored (default: data/)")
@@ -97,6 +108,9 @@ def make_parser() -> argparse.ArgumentParser:
         "--catalog-only", action="store_true",
         help="skip image download and indexing (needed for a fully offline run)",
     )
+    p = sub.add_parser("evaluate", help="measure identification accuracy on simulated photos")
+    p.add_argument("--samples", type=int, default=300, help="number of simulated photos (default: 300)")
+    p.add_argument("--seed", type=int, default=0, help="random seed; the same seed gives the same photos")
     return parser
 
 
@@ -106,6 +120,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "build": cmd_build,
     "index": cmd_index,
     "update": cmd_update,
+    "evaluate": cmd_evaluate,
 }
 
 
