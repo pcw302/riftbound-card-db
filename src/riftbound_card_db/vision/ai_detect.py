@@ -24,6 +24,8 @@ MIN_CONFIDENCE = 0.5  # the model's own certainty (0-1) needed to count somethin
 
 
 class AIDetector:
+    """The trained YOLO-OBB model (models/card_detector.pt). The default detector."""
+
     name = "ai"
 
     def __init__(self, weights: Path = DETECTOR_PATH) -> None:
@@ -36,15 +38,22 @@ class AIDetector:
         self.model = YOLO(str(weights), task="obb")
 
     def detect(self, photo: Image.Image) -> list[Detection]:
-        rgb = np.asarray(photo.convert("RGB"))
+        rgb_photo = photo.convert("RGB")
+        rgb = np.asarray(rgb_photo)
         # Ultralytics expects OpenCV's BGR colour order for arrays, so pass the PIL image instead.
         results = list(
-            self.model.predict(photo.convert("RGB"), imgsz=IMAGE_SIZE, conf=MIN_CONFIDENCE, device="cpu", verbose=False)
+            self.model.predict(rgb_photo, imgsz=IMAGE_SIZE, conf=MIN_CONFIDENCE, device="cpu", verbose=False)
         )
         result = results[0]  # one photo in, one result out
         if not isinstance(result, Results) or result.obb is None or len(result.obb) == 0:
-            return []
-        corners = result.obb.xyxyxyxy  # (n, 4, 2) corners in original photo pixels
-        boxes = corners.cpu().numpy() if isinstance(corners, torch.Tensor) else np.asarray(corners)
+            return []  # no cards found
+        corners = result.obb.xyxyxyxy  # (n, 4, 2): the 4 corners of each tilted box, in photo pixels
+        if isinstance(corners, torch.Tensor):
+            boxes = corners.cpu().numpy()  # PyTorch tensor -> NumPy array
+        else:
+            boxes = np.asarray(corners)
         found = [order_corners(box.astype(np.float32)) for box in boxes]
-        return [Detection(crop=flatten(rgb, c), corners=c) for c in reading_order(found, rgb.shape[0])]
+        detections = []
+        for box_corners in reading_order(found, rgb.shape[0]):
+            detections.append(Detection(crop=flatten(rgb, box_corners), corners=box_corners))
+        return detections
