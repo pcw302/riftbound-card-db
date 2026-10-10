@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.synthetic import simulate_realistic_scene
 
 DETECTOR_PATH = Path("models/card_detector.pt")  # the trained model, committed to the repo
@@ -43,31 +44,45 @@ def label_line(corners: np.ndarray, width: int, height: int) -> str:
     return f"0 {points}"
 
 
+def write_photo(card_files: list[Path], rng: np.random.Generator, image_path: Path, label_path: Path) -> None:
+    """Render one simulated photo with 2-8 cards; save it shrunk, plus its YOLO label file."""
+    cards_in_photo = min(int(rng.integers(2, 9)), len(card_files))  # 2-8, fewer if there are fewer images
+    chosen = rng.choice(len(card_files), size=cards_in_photo, replace=False)
+    cards: list[Image.Image] = [Image.open(card_files[int(j)]) for j in chosen]
+    scene, true_corners, _ = simulate_realistic_scene(cards, rng)
+    scale = SAVED_PHOTO_SIZE / max(scene.size)  # the longest side becomes SAVED_PHOTO_SIZE
+    small = scene.resize((round(scene.width * scale), round(scene.height * scale)))
+    small.save(image_path, quality=90)
+    # The corners must shrink with the photo; label_line then turns them into fractions.
+    lines = [label_line(corners * scale, small.width, small.height) for corners in true_corners]
+    label_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def write_dataset(image_dir: Path, out_dir: Path, train_photos: int, val_photos: int, seed: int) -> Path:
     """Render simulated photos plus labels; return the data.yaml file YOLO trains from."""
     rng = np.random.default_rng(seed)
     card_files = sorted(image_dir.glob("*.jpg"))
     if not card_files:
-        from riftbound_card_db.errors import PipelineError
-
         raise PipelineError(f"No card images in {image_dir}.", "Run `uv run riftbound-card-db update` first.")
-    for split, count in (("train", train_photos), ("val", val_photos)):
-        (out_dir / "images" / split).mkdir(parents=True, exist_ok=True)
-        (out_dir / "labels" / split).mkdir(parents=True, exist_ok=True)
-        for i in range(count):
-            count = min(int(rng.integers(2, 9)), len(card_files))  # 2-8 cards per photo
-            chosen = rng.choice(len(card_files), size=count, replace=False)
-            cards: list[Image.Image] = [Image.open(card_files[int(j)]) for j in chosen]
-            scene, truth, _ = simulate_realistic_scene(cards, rng)
-            scale = SAVED_PHOTO_SIZE / max(scene.size)
-            small = scene.resize((round(scene.width * scale), round(scene.height * scale)))
-            small.save(out_dir / "images" / split / f"{i:05d}.jpg", quality=90)
-            lines = [label_line(c * scale, small.width, small.height) for c in truth]
-            (out_dir / "labels" / split / f"{i:05d}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # All training photos first, then the validation photos, all from the one generator.
+    for split, photo_count in (("train", train_photos), ("val", val_photos)):
+        images_dir = out_dir / "images" / split
+        labels_dir = out_dir / "labels" / split
+        images_dir.mkdir(parents=True, exist_ok=True)
+        labels_dir.mkdir(parents=True, exist_ok=True)
+        for photo_number in range(photo_count):
+            file_stem = f"{photo_number:05d}"  # 00000, 00001, ...
+            write_photo(card_files, rng, images_dir / f"{file_stem}.jpg", labels_dir / f"{file_stem}.txt")
+
+    yaml_lines = [
+        f"path: {out_dir.resolve()}",
+        "train: images/train",
+        "val: images/val",
+        "names:",
+        "  0: card",  # class number 0 is called "card"
+    ]
     data_yaml = out_dir / "data.yaml"
-    data_yaml.write_text(
-        f"path: {out_dir.resolve()}\ntrain: images/train\nval: images/val\nnames:\n  0: card\n", encoding="utf-8"
-    )
+    data_yaml.write_text("\n".join(yaml_lines) + "\n", encoding="utf-8")
     return data_yaml
 
 
@@ -82,15 +97,15 @@ def train(data_yaml: Path, run_dir: Path, epochs: int, seed: int) -> Path:
         data=str(data_yaml),
         epochs=epochs,
         imgsz=IMAGE_SIZE,
-        batch=16,
+        batch=16,  # photos per training step
         device="cpu",
         workers=6,  # parallel processes preparing photos; without them the model waits on data
         seed=seed,
         deterministic=True,  # same data + seed gives the same model (as far as the CPU allows)
         project=str(run_dir.resolve()),
         name="card_detector",
-        exist_ok=True,
-        plots=False,
+        exist_ok=True,  # training again overwrites the same run folder
+        plots=False,  # don't save training charts
         verbose=False,
     )
     best = run_dir / "card_detector" / "weights" / "best.pt"
