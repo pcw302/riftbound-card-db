@@ -37,8 +37,11 @@ def card_details(catalog_db: Path, card_ids: list[str]) -> dict[str, CardInfo]:
         return {}
     con = open_catalog(catalog_db)
     try:
-        placeholders = ",".join("?" * len(set(card_ids)))
-        rows = con.execute(f"SELECT {COLUMNS} FROM cards WHERE id IN ({placeholders})", sorted(set(card_ids)))
+        unique_ids = sorted(set(card_ids))
+        # One "?" per id, separated by commas ("?,?,?"); sqlite fills them in from unique_ids.
+        placeholders = ",".join(["?"] * len(unique_ids))
+        rows = con.execute(f"SELECT {COLUMNS} FROM cards WHERE id IN ({placeholders})", unique_ids)
+        # CardInfo's fields are in the same order as COLUMNS, so a row unpacks straight into it.
         return {row[0]: CardInfo(*row) for row in rows}
     finally:
         con.close()

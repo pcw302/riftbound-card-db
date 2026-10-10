@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from riftbound_card_db.catalog.checks import Catalog
+from riftbound_card_db.catalog.models import Card
 
 SCHEMA = """
 CREATE TABLE sets (
@@ -63,6 +64,32 @@ CREATE INDEX cards_set ON cards(set_id, collector_number);
 """
 
 
+def card_row(card: Card) -> tuple[object, ...]:
+    """One row for the `cards` table, in the same column order as SCHEMA."""
+    return (
+        card.id,
+        card.riftbound_id,
+        card.tcgplayer_id,
+        card.name,
+        card.set.set_id,
+        card.collector_number,
+        card.classification.type,
+        card.classification.supertype,
+        card.classification.rarity,
+        card.attributes.energy,
+        card.attributes.might,
+        card.attributes.power,
+        card.text.plain,
+        card.text.flavour,
+        card.media.artist,
+        card.media.image_url,
+        card.orientation,
+        card.metadata.alternate_art,
+        card.metadata.overnumbered,
+        card.metadata.signature,
+    )
+
+
 def build_db(catalog: Catalog, db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = db_path.with_suffix(".db.tmp")
@@ -73,31 +100,25 @@ def build_db(catalog: Catalog, db_path: Path) -> None:
         con.executescript(SCHEMA)
         con.executemany(
             "INSERT INTO sets VALUES (?, ?, ?, ?)",
-            [(s.set_id, s.name, s.card_count, s.published_on) for s in catalog.sets],
+            [(card_set.set_id, card_set.name, card_set.card_count, card_set.published_on) for card_set in catalog.sets],
         )
         # Sorted by id so the insert order (and so the file) is the same every build.
-        cards = sorted(catalog.cards, key=lambda c: c.id)
+        cards = sorted(catalog.cards, key=lambda card: card.id)
+        card_rows = [card_row(card) for card in cards]
         con.executemany(
-            "INSERT INTO cards VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                (
-                    c.id, c.riftbound_id, c.tcgplayer_id, c.name, c.set.set_id, c.collector_number,
-                    c.classification.type, c.classification.supertype, c.classification.rarity,
-                    c.attributes.energy, c.attributes.might, c.attributes.power,
-                    c.text.plain, c.text.flavour, c.media.artist, c.media.image_url, c.orientation,
-                    c.metadata.alternate_art, c.metadata.overnumbered, c.metadata.signature,
-                )
-                for c in cards
-            ],
+            "INSERT INTO cards VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", card_rows
         )
-        con.executemany(
-            "INSERT INTO card_domains VALUES (?, ?)",
-            [(c.id, d) for c in cards for d in sorted(set(c.classification.domain))],
-        )
-        con.executemany(
-            "INSERT INTO card_tags VALUES (?, ?)",
-            [(c.id, t) for c in cards for t in sorted(set(c.tags))],
-        )
+
+        # set() drops repeats (the primary key forbids them); sorted() keeps the order fixed.
+        domain_rows = []
+        tag_rows = []
+        for card in cards:
+            for domain in sorted(set(card.classification.domain)):
+                domain_rows.append((card.id, domain))
+            for tag in sorted(set(card.tags)):
+                tag_rows.append((card.id, tag))
+        con.executemany("INSERT INTO card_domains VALUES (?, ?)", domain_rows)
+        con.executemany("INSERT INTO card_tags VALUES (?, ?)", tag_rows)
         con.execute(
             "INSERT INTO build_info VALUES (?, ?, ?, ?)",
             (str(catalog.raw_dir), catalog.raw_sha256, len(cards), datetime.now(timezone.utc).isoformat()),

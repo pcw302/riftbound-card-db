@@ -24,7 +24,11 @@ def fetch_all_pages(client: httpx.Client, path: str, params: dict[str, str] | No
     items: list[JsonObject] = []
     page = 1
     while True:
-        query: dict[str, str | int] = {**(params or {}), "page": page, "size": PAGE_SIZE}
+        query: dict[str, str | int] = {}
+        if params:
+            query.update(params)  # e.g. the sort order
+        query["page"] = page
+        query["size"] = PAGE_SIZE
         try:
             response = client.get(path, params=query)
             response.raise_for_status()

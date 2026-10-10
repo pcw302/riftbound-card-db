@@ -36,6 +36,7 @@ def image_urls(catalog_db: Path) -> list[str]:
         raise PipelineError(f"{catalog_db} does not exist.", "Run `uv run riftbound-card-db update` first.")
     con = sqlite3.connect(catalog_db)
     try:
+        # Each row is a one-column tuple, so (url,) unpacks it.
         return [url for (url,) in con.execute("SELECT DISTINCT image_url FROM cards ORDER BY image_url")]
     finally:
         con.close()
@@ -68,20 +69,33 @@ def download_images(catalog_db: Path, image_dir: Path, client: httpx.Client | No
     # A dict keyed by file name: two URLs that differ only in their query string
     # are the same image and must not be downloaded twice at once into one file.
     by_file = {image_file_name(url): url for url in image_urls(catalog_db)}
-    todo = [(url, image_dir / name) for name, url in sorted(by_file.items())]
-    todo = [(url, dest) for url, dest in todo if not dest.is_file()]
+    todo: list[tuple[str, Path]] = []  # (url, destination file)
+    for name, url in sorted(by_file.items()):
+        dest = image_dir / name
+        if not dest.is_file():  # skip images downloaded on an earlier run
+            todo.append((url, dest))
     if not todo:
         return 0
 
     if client is None:
         client = httpx.Client(timeout=30, transport=httpx.HTTPTransport(retries=3))
-    with client, ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        results = list(pool.map(lambda job: download_one(client, *job), todo))
+    http_client = client  # a name that is never None, for use inside download()
 
-    failures = [r for r in results if r is not None]
+    def download(job: tuple[str, Path]) -> str | None:
+        url, dest = job
+        return download_one(http_client, url, dest)
+
+    with http_client, ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        # pool.map runs download() on WORKERS threads at once and returns the results in `todo` order.
+        results = list(pool.map(download, todo))
+
+    failures = [result for result in results if result is not None]
     if failures:
-        shown = "\n  ".join(failures[:10])
-        more = f"\n  ...and {len(failures) - 10} more" if len(failures) > 10 else ""
+        shown = "\n  ".join(failures[:10])  # list at most 10, one per line
+        if len(failures) > 10:
+            more = f"\n  ...and {len(failures) - 10} more"
+        else:
+            more = ""
         raise PipelineError(
             f"{len(failures)} of {len(todo)} card images could not be downloaded:\n  {shown}{more}",
             "Re-run `uv run riftbound-card-db update`; images already downloaded are kept, so it resumes.",

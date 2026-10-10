@@ -5,7 +5,6 @@ everything that is wrong. Errors block the build; warnings are printed but the
 build continues.
 """
 
-import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,7 +34,7 @@ class Catalog:
     cards: list[Card]
     sets: list[Set]
     raw_dir: Path
-    raw_sha256: str  # combined hash of the raw files, recorded in the database
+    raw_sha256: str  # the raw files' checksums joined together, recorded in the database
     problems: list[Problem] = field(default_factory=list)
 
     @property
@@ -56,6 +55,7 @@ class ValidationFailed(PipelineError):
 
 def load_raw(raw_dir: Path) -> tuple[JsonObject, JsonObject, str]:
     """Read the manifest and check every file's sha256 before trusting its contents."""
+    # Checked separately for a clearer message than read_json_object's "does not exist".
     if not (raw_dir / "manifest.json").is_file():
         raise PipelineError(f"No manifest.json in {raw_dir}.", REFETCH_FIX)
     manifest = read_json_object(raw_dir / "manifest.json", ("files",), REFETCH_FIX)
@@ -73,8 +73,19 @@ def load_raw(raw_dir: Path) -> tuple[JsonObject, JsonObject, str]:
         data[name] = read_json_object(path, ("total", "items"), REFETCH_FIX)
         if not isinstance(data[name]["items"], list):
             raise PipelineError(f"{path}: 'items' should be a list.", REFETCH_FIX)
-    combined = "".join(manifest["files"][n] for n in sorted(manifest["files"]))
+    # One string that identifies this exact download: the per-file checksums
+    # joined in file-name order. (It is a concatenation, not a new hash.)
+    combined = ""
+    for file_name in sorted(manifest["files"]):
+        combined += manifest["files"][file_name]
     return data["cards.json"], data["sets.json"], combined
+
+
+def item_label(item: object) -> str:
+    """A short name for an item in error messages: its printed code, set id, or id."""
+    if not isinstance(item, dict):
+        return "?"
+    return str(item.get("riftbound_id") or item.get("set_id") or item.get("id", "?"))
 
 
 def parse_records[M: BaseModel](raw: JsonObject, model: type[M], file_name: str, problems: list[Problem]) -> list[M]:
@@ -84,18 +95,20 @@ def parse_records[M: BaseModel](raw: JsonObject, model: type[M], file_name: str,
     model=Set it returns list[Set].
     """
     good: list[M] = []
-    for i, item in enumerate(raw["items"]):
+    for item_number, item in enumerate(raw["items"]):
         try:
             good.append(model.model_validate(item))
         except ValidationError as e:
-            label = (item.get("riftbound_id") or item.get("set_id") or item.get("id", "?")) if isinstance(item, dict) else "?"
-            for err in e.errors():
-                field_path = ".".join(str(p) for p in err["loc"])
+            label = item_label(item)
+            # One item can break several rules; report each one.
+            for error_detail in e.errors():
+                # "loc" is the path to the bad field, e.g. ("classification", "rarity").
+                field_path = ".".join(str(part) for part in error_detail["loc"])
                 problems.append(
                     Problem(
                         "error",
-                        f"{file_name} item {i} ({label}) field '{field_path}'",
-                        err["msg"],
+                        f"{file_name} item {item_number} ({label}) field '{field_path}'",
+                        error_detail["msg"],
                         "If the API changed this field, update catalog/models.py; otherwise re-fetch.",
                     )
                 )
@@ -127,13 +140,15 @@ def drop_stale_duplicates(cards: list[Card], problems: list[Problem]) -> list[Ca
     groups: defaultdict[str, list[Card]] = defaultdict(list)
     for card in cards:
         groups[card.riftbound_id].append(card)
-    drop = {
-        c.id
-        for group in groups.values()
-        if len(group) > 1 and any(c.tcgplayer_id for c in group)
-        for c in group
-        if c.tcgplayer_id is None
-    }
+    drop: set[str] = set()  # ids of the stale copies
+    for group in groups.values():
+        if len(group) < 2:
+            continue  # not duplicated
+        if not any(card.tcgplayer_id for card in group):
+            continue  # none has a tcgplayer_id: can't tell which is stale, so keep them all
+        for card in group:
+            if card.tcgplayer_id is None:
+                drop.add(card.id)
     if drop:
         problems.append(
             Problem(
@@ -143,7 +158,42 @@ def drop_stale_duplicates(cards: list[Card], problems: list[Problem]) -> list[Ca
                 "None needed; this is the documented de-duplication rule in catalog/checks.py.",
             )
         )
-    return [c for c in cards if c.id not in drop]
+    return [card for card in cards if card.id not in drop]
+
+
+def check_unique_ids(file_name: str, ids: list[str], problems: list[Problem]) -> None:
+    for duplicate_id, times in Counter(ids).items():
+        if times > 1:
+            problems.append(Problem("error", file_name, f"id {duplicate_id!r} appears {times} times", REFETCH_FIX))
+
+
+def check_sets(cards: list[Card], sets: list[Set], problems: list[Problem]) -> None:
+    """Every card's set must exist (error); each set's card_count should match (warning)."""
+    cards_per_set = Counter(card.set.set_id for card in cards)
+    known_sets = {card_set.set_id for card_set in sets}
+    for set_id, card_count in cards_per_set.items():
+        if set_id not in known_sets:
+            problems.append(
+                Problem(
+                    "error",
+                    "cards.json",
+                    f"{card_count} card(s) belong to set {set_id!r}, which is not in sets.json",
+                    REFETCH_FIX,
+                )
+            )
+
+    # The set's card_count is "if known" per the API docs, so a mismatch is a warning.
+    for card_set in sets:
+        downloaded = cards_per_set[card_set.set_id]
+        if downloaded != card_set.card_count:
+            problems.append(
+                Problem(
+                    "warning",
+                    f"sets.json ({card_set.set_id})",
+                    f"set lists {card_set.card_count} cards but {downloaded} were downloaded",
+                    "Usually the API is mid-update for a new set; re-run `update` later.",
+                )
+            )
 
 
 def validate_raw(raw_dir: Path) -> Catalog:
@@ -156,33 +206,11 @@ def validate_raw(raw_dir: Path) -> Catalog:
     cards = parse_records(raw_cards, Card, "cards.json", problems)
     sets = parse_records(raw_sets, Set, "sets.json", problems)
 
-    for name, ids in (("cards.json", [c.id for c in cards]), ("sets.json", [s.set_id for s in sets])):
-        for dup, n in Counter(ids).items():
-            if n > 1:
-                problems.append(Problem("error", name, f"id {dup!r} appears {n} times", REFETCH_FIX))
-
-    known_sets = {s.set_id for s in sets}
-    for set_id, n in Counter(c.set.set_id for c in cards).items():
-        if set_id not in known_sets:
-            problems.append(
-                Problem("error", "cards.json", f"{n} card(s) belong to set {set_id!r}, which is not in sets.json", REFETCH_FIX)
-            )
-
-    # The set's card_count is "if known" per the API docs, so a mismatch is a warning.
-    counts = Counter(c.set.set_id for c in cards)
-    for s in sets:
-        if counts[s.set_id] != s.card_count:
-            problems.append(
-                Problem(
-                    "warning",
-                    f"sets.json ({s.set_id})",
-                    f"set lists {s.card_count} cards but {counts[s.set_id]} were downloaded",
-                    "Usually the API is mid-update for a new set; re-run `update` later.",
-                )
-            )
-
+    check_unique_ids("cards.json", [card.id for card in cards], problems)
+    check_unique_ids("sets.json", [card_set.set_id for card_set in sets], problems)
+    check_sets(cards, sets, problems)
     cards = drop_stale_duplicates(cards, problems)
 
-    if any(p.severity == "error" for p in problems):
+    if any(problem.severity == "error" for problem in problems):
         raise ValidationFailed(problems)
     return Catalog(cards=cards, sets=sets, raw_dir=raw_dir, raw_sha256=raw_hash, problems=problems)
