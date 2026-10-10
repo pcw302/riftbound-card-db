@@ -176,3 +176,16 @@ def test_nearest_never_returns_impossible_matches() -> None:
     index = Index(embeddings=np.eye(2, 512, dtype=np.float32), entries=entries)
     [results] = index.nearest(np.eye(1, 512, dtype=np.float32), k=3, landscape=True)
     assert [entry.image for entry, _ in results] == ["b.jpg"]  # only one landscape card exists
+
+
+
+def test_clip_weights_come_from_the_saved_copy_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    import huggingface_hub
+
+    from riftbound_card_db.vision import embed
+
+    monkeypatch.setattr(huggingface_hub, "try_to_load_from_cache", lambda repo, filename: "/saved/weights.safetensors")
+    assert embed.weights_source() == "/saved/weights.safetensors"  # no website check
+
+    monkeypatch.setattr(huggingface_hub, "try_to_load_from_cache", lambda repo, filename: None)
+    assert embed.weights_source() == embed.PRETRAINED  # not downloaded yet: open_clip downloads it

@@ -6,6 +6,8 @@ a similar direction, so we can identify a photographed card by finding the
 official image whose vector is closest. No training is needed.
 
 The model is downloaded once (~580 MB) into ~/.cache/huggingface on first use.
+After that it is loaded straight from that saved copy (see weights_source), so
+no request goes to the Hugging Face website and no account or token is needed.
 """
 
 from typing import Protocol
@@ -16,6 +18,26 @@ from PIL import Image
 MODEL_NAME = "ViT-B-32"
 PRETRAINED = "laion2b_s34b_b79k"  # open_clip's best-scoring weights for this model size
 BATCH_SIZE = 32
+
+# Where open_clip downloads PRETRAINED from on the Hugging Face website (its "hub").
+WEIGHTS_REPO = "laion/CLIP-ViT-B-32-laion2B-s34B-b79K"
+WEIGHTS_FILE = "open_clip_model.safetensors"
+
+
+def weights_source() -> str:
+    """What to give open_clip as `pretrained`: the saved file if it's already downloaded.
+
+    Given the name PRETRAINED, open_clip asks the Hugging Face website every time
+    whether there is a newer copy, which prints an "unauthenticated requests"
+    warning and needs the internet. Given the path of the saved file, it just
+    loads it. (Both give exactly the same model: checked when this was added.)
+    """
+    from huggingface_hub import try_to_load_from_cache
+
+    saved = try_to_load_from_cache(WEIGHTS_REPO, WEIGHTS_FILE)
+    if isinstance(saved, str):  # a path: it's downloaded already
+        return saved
+    return PRETRAINED  # first time on this computer: let open_clip download it
 
 
 def pad_to_square(image: Image.Image) -> Image.Image:
@@ -51,7 +73,7 @@ class Embedder:
         # image (e.g. `collection`) then start instantly.
         import open_clip
 
-        self.model, _, self.preprocess = open_clip.create_model_and_transforms(MODEL_NAME, pretrained=PRETRAINED)
+        self.model, _, self.preprocess = open_clip.create_model_and_transforms(MODEL_NAME, pretrained=weights_source())
         self.model.eval()  # inference mode: turns off training-only behaviour like dropout
 
     def embed(self, images: list[Image.Image]) -> np.ndarray:
