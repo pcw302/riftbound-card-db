@@ -10,6 +10,7 @@ dependencies = [
     "open-clip-torch>=3.3.0",
     "opencv-python-headless>=5.0.0.93",
     "pillow>=12.3.0",
+    "pillow-heif>=1.8.0",
     "pydantic>=2.14.0",
     "torch>=2.14.1",
     "torchvision>=0.29.1",

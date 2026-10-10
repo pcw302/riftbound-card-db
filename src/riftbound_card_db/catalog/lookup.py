@@ -1,0 +1,57 @@
+"""Read card details from data/catalog.db, for showing scan results and collections."""
+
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+
+from riftbound_card_db.errors import PipelineError
+
+
+@dataclass(frozen=True)
+class CardInfo:
+    id: str
+    name: str
+    set_id: str
+    collector_number: int
+    rarity: str
+    type: str
+    image_url: str
+
+    def label(self) -> str:
+        """'Jinx - Loose Cannon (OGN #202, Rare)'"""
+        return f"{self.name} ({self.set_id} #{self.collector_number}, {self.rarity})"
+
+
+COLUMNS = "id, name, set_id, collector_number, rarity, type, image_url"
+
+
+def open_catalog(catalog_db: Path) -> sqlite3.Connection:
+    if not catalog_db.is_file():
+        raise PipelineError(f"{catalog_db} does not exist.", "Run `uv run riftbound-card-db update` first.")
+    return sqlite3.connect(catalog_db)
+
+
+def card_details(catalog_db: Path, card_ids: list[str]) -> dict[str, CardInfo]:
+    """Details for each id that exists in the catalog. Unknown ids are simply absent."""
+    if not card_ids:
+        return {}
+    con = open_catalog(catalog_db)
+    try:
+        placeholders = ",".join("?" * len(set(card_ids)))
+        rows = con.execute(f"SELECT {COLUMNS} FROM cards WHERE id IN ({placeholders})", sorted(set(card_ids)))
+        return {row[0]: CardInfo(*row) for row in rows}
+    finally:
+        con.close()
+
+
+def search_by_name(catalog_db: Path, text: str, limit: int = 10) -> list[CardInfo]:
+    """Cards whose name contains `text` (case-insensitive), for correcting a wrong match by hand."""
+    con = open_catalog(catalog_db)
+    try:
+        rows = con.execute(
+            f"SELECT {COLUMNS} FROM cards WHERE name LIKE ? ORDER BY name, set_id, collector_number LIMIT ?",
+            (f"%{text}%", limit),
+        )
+        return [CardInfo(*row) for row in rows]
+    finally:
+        con.close()

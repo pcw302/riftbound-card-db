@@ -10,6 +10,15 @@ from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.fetch import fetch_catalog
 from riftbound_card_db.catalog.images import download_images
+from riftbound_card_db.catalog.lookup import card_details, search_by_name
+from riftbound_card_db.collection import db
+from riftbound_card_db.collection.scan import (
+    load_photo,
+    review_automatically,
+    review_interactively,
+    save_reviewed_scan,
+    scan_photo,
+)
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.embed import Embedder
 from riftbound_card_db.vision.evaluate import (
@@ -99,6 +108,77 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
     print(f"\nSaved to {save_results(single, scenes, args.data_dir / 'benchmarks')}")
 
 
+def cmd_scan(args: argparse.Namespace) -> None:
+    catalog_db = args.data_dir / "catalog.db"
+    con = db.connect(args.data_dir / "collection.db")
+    viewer = db.user_id(con, args.user)
+    owner = db.user_id(con, args.owner or args.user)
+    db.require(db.can_edit(con, viewer, owner), "change this collection")  # check before the slow part
+    index = load_index(catalog_db, args.data_dir / "index")
+    photo_path = Path(args.photo)
+    photo, photo_bytes = load_photo(photo_path)
+
+    print("Loading the recognition model and scanning...")
+    cards = scan_photo(photo, index, Embedder(), catalog_db)
+    print(f"Found {len(cards)} card(s).")
+    if args.auto:
+        decisions = review_automatically(cards)
+    else:
+        try:
+            decisions = review_interactively(cards, input, print, lambda text: search_by_name(catalog_db, text))
+        except (EOFError, KeyboardInterrupt) as e:  # Ctrl+D / Ctrl+C while answering
+            raise PipelineError("Scan cancelled; nothing was saved.", "Run the scan again when you're ready.") from e
+    save_reviewed_scan(con, viewer, owner, photo_bytes, photo_path.suffix or ".jpg", args.data_dir / "scans", cards, decisions)
+
+    added = [d for d in decisions if d is not None]
+    details = card_details(catalog_db, added)
+    print(f"\nAdded {len(added)} card(s) to the collection of {args.owner or args.user!r}; skipped {len(decisions) - len(added)}.")
+    for card_id in added:
+        print(f"  + {details[card_id].label()}")
+
+
+def cmd_collection(args: argparse.Namespace) -> None:
+    con = db.connect(args.data_dir / "collection.db")
+    owner_name = args.owner or args.user
+    cards = db.collection(con, db.user_id(con, args.user), db.user_id(con, owner_name))
+    if not cards:
+        print(f"The collection of {owner_name!r} is empty. Add cards with `scan photo.jpg`.")
+        return
+    details = card_details(args.data_dir / "catalog.db", list(cards))
+    known = sorted((details[c] for c in cards if c in details), key=lambda d: (d.set_id, d.collector_number, d.name))
+    print(f"Collection of {owner_name!r}: {sum(cards.values())} cards, {len(cards)} different\n")
+    print(f"{'Qty':>3}  {'Set':<4} {'#':>4}  {'Rarity':<9} Name")
+    for info in known:
+        print(f"{cards[info.id]:>3}  {info.set_id:<4} {info.collector_number:>4}  {info.rarity:<9} {info.name}")
+    unknown = [c for c in cards if c not in details]
+    if unknown:
+        # A card can disappear from the catalog if the API removes it; keep it, but say so.
+        print(f"\n{len(unknown)} card id(s) are no longer in the catalog: {', '.join(unknown)}")
+
+
+def cmd_user(args: argparse.Namespace) -> None:
+    con = db.connect(args.data_dir / "collection.db")
+    if args.action == "add":
+        if not args.name:
+            raise PipelineError("`user add` needs a name.", "Example: `uv run riftbound-card-db user add alex`.")
+        db.add_user(con, args.name)
+        print(f"Added user {args.name!r}.")
+    else:
+        for name in db.user_names(con):
+            print(name)
+
+
+def cmd_share(args: argparse.Namespace) -> None:
+    con = db.connect(args.data_dir / "collection.db")
+    owner, viewer = db.user_id(con, args.user), db.user_id(con, args.viewer)
+    if args.level == "none":
+        db.unshare(con, owner, viewer)
+        print(f"{args.viewer!r} can no longer see the collection of {args.user!r}.")
+    else:
+        db.share(con, owner, viewer, args.level)
+        print(f"{args.viewer!r} can now {args.level} the collection of {args.user!r}.")
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="riftbound-card-db", description="Riftbound card scanner and collection.")
     parser.add_argument("--data-dir", type=Path, default=Path("data"), help="where data is stored (default: data/)")
@@ -122,6 +202,24 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--samples", type=int, default=300, help="number of simulated photos (default: 300)")
     p.add_argument("--photos", type=int, default=40, help="number of simulated multi-card photos (default: 40)")
     p.add_argument("--seed", type=int, default=0, help="random seed; the same seed gives the same photos")
+
+    # --user is "who is using the program". Until there are logins it's chosen
+    # on the command line; --owner picks someone else's collection to act on.
+    p = sub.add_parser("scan", help="find and identify the cards in a photo and add them to a collection")
+    p.add_argument("photo", help="photo file (JPG, PNG or HEIC)")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is scanning (default: {db.DEFAULT_USER})")
+    p.add_argument("--owner", help="add to this user's collection instead (needs 'edit' permission)")
+    p.add_argument("--auto", action="store_true", help="don't ask: add confident matches, skip unsure ones")
+    p = sub.add_parser("collection", help="list the cards in a collection")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
+    p.add_argument("--owner", help="show this user's collection instead (needs permission)")
+    p = sub.add_parser("user", help="list users, or add one")
+    p.add_argument("action", choices=["list", "add"])
+    p.add_argument("name", nargs="?", help="name of the user to add")
+    p = sub.add_parser("share", help="let another user see or edit your collection")
+    p.add_argument("viewer", help="the user to share with")
+    p.add_argument("--level", choices=["view", "edit", "none"], default="view", help="'none' removes access")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"whose collection (default: {db.DEFAULT_USER})")
     return parser
 
 
@@ -132,6 +230,10 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "index": cmd_index,
     "update": cmd_update,
     "evaluate": cmd_evaluate,
+    "scan": cmd_scan,
+    "collection": cmd_collection,
+    "user": cmd_user,
+    "share": cmd_share,
 }
 
 

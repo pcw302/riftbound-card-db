@@ -16,3 +16,5 @@ data/*.db.tmp
 data/images/
 data/index/
 data/benchmarks/
+data/scans/
+data/*.jpg

@@ -1,0 +1,110 @@
+"""Collection database: users, quantities, permissions, scans and schema versions."""
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from riftbound_card_db.collection import db
+from riftbound_card_db.errors import PipelineError
+
+
+@pytest.fixture
+def con(tmp_path: Path) -> sqlite3.Connection:
+    return db.connect(tmp_path / "collection.db")
+
+
+def test_new_database_has_default_user_and_version(con: sqlite3.Connection) -> None:
+    assert db.user_names(con) == [db.DEFAULT_USER]
+    assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+
+
+def test_reopening_keeps_data(tmp_path: Path) -> None:
+    con = db.connect(tmp_path / "c.db")
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["c1"])
+    con.close()
+    con = db.connect(tmp_path / "c.db")
+    assert db.collection(con, me, me) == {"c1": 1}
+    assert db.user_names(con) == ["me"]  # default user not added twice
+
+
+def test_database_from_newer_program_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "c.db"
+    raw = sqlite3.connect(path)
+    raw.execute(f"PRAGMA user_version = {db.SCHEMA_VERSION + 1}")
+    raw.close()
+    with pytest.raises(PipelineError, match="newer version"):
+        db.connect(path)
+
+
+def test_quantities_add_up_and_go_down(con: sqlite3.Connection) -> None:
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["c1", "c1", "c2"])
+    assert db.collection(con, me, me) == {"c1": 2, "c2": 1}
+    assert db.remove_card(con, me, me, "c1") == 1
+    assert db.remove_card(con, me, me, "c2") == 0
+    assert db.collection(con, me, me) == {"c1": 1}
+    with pytest.raises(PipelineError, match="not in this collection"):
+        db.remove_card(con, me, me, "c2")
+
+
+def test_users(con: sqlite3.Connection) -> None:
+    db.add_user(con, "alex")
+    assert db.user_names(con) == ["me", "alex"]
+    with pytest.raises(PipelineError, match="already exists"):
+        db.add_user(con, "alex")
+    with pytest.raises(PipelineError, match="no user called 'sam'"):
+        db.user_id(con, "sam")
+
+
+def test_collections_are_private_until_shared(con: sqlite3.Connection) -> None:
+    me, alex = db.user_id(con, "me"), db.add_user(con, "alex")
+    db.add_cards(con, me, me, ["c1"])
+    with pytest.raises(PipelineError, match="permission to view"):
+        db.collection(con, alex, me)
+
+    db.share(con, me, alex, "view")
+    assert db.collection(con, alex, me) == {"c1": 1}
+    with pytest.raises(PipelineError, match="permission to change"):
+        db.add_cards(con, alex, me, ["c2"])
+
+    db.share(con, me, alex, "edit")  # sharing again changes the level
+    db.add_cards(con, alex, me, ["c2"])
+    assert db.collection(con, me, me) == {"c1": 1, "c2": 1}
+
+    db.unshare(con, me, alex)
+    assert not db.can_view(con, alex, me)
+
+
+def test_sharing_rules(con: sqlite3.Connection) -> None:
+    me, alex = db.user_id(con, "me"), db.add_user(con, "alex")
+    with pytest.raises(PipelineError, match="Unknown permission"):
+        db.share(con, me, alex, "admin")
+    with pytest.raises(PipelineError, match="its owner"):
+        db.share(con, me, me)
+    assert db.permission(con, alex, me) is None  # sharing is one-way
+    db.share(con, alex, me)
+    assert db.permission(con, me, alex) == "view" and db.permission(con, alex, me) is None
+
+
+def test_save_scan_records_choices_and_adds_cards(con: sqlite3.Connection) -> None:
+    me = db.user_id(con, "me")
+    records = [
+        db.ScanCardRecord("[[0,0],[1,0],[1,1],[0,1]]", "c1", 0.9, "c1"),
+        db.ScanCardRecord("[[2,0],[3,0],[3,1],[2,1]]", "c2", 0.7, None),  # skipped
+        db.ScanCardRecord("[[4,0],[5,0],[5,1],[4,1]]", "c3", 0.8, "c4"),  # corrected by the user
+    ]
+    scan_id = db.save_scan(con, me, me, "abc.jpg", records)
+    assert db.collection(con, me, me) == {"c1": 1, "c4": 1}
+    rows = con.execute("SELECT position, predicted_id, chosen_id FROM scan_cards WHERE scan_id = ?", (scan_id,))
+    assert rows.fetchall() == [(1, "c1", "c1"), (2, "c2", None), (3, "c3", "c4")]
+
+
+def test_failed_scan_save_changes_nothing(con: sqlite3.Connection) -> None:
+    me = db.user_id(con, "me")
+    good = db.ScanCardRecord("[]", "c1", 0.9, "c1")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.save_scan(con, me, me, "abc.jpg", [good, db.ScanCardRecord(None, "c2", 0.9, "c2")])  # type: ignore[arg-type]
+    assert db.collection(con, me, me) == {}
+    assert con.execute("SELECT count(*) FROM scans").fetchone() == (0,)

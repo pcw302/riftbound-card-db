@@ -1,0 +1,254 @@
+"""data/collection.db: users, their collections, sharing permissions, and scan history.
+
+This is user data, so unlike catalog.db it is never rebuilt. It lives in its
+own file so `update` can replace the catalog without touching anyone's cards.
+Collections refer to catalog cards by card id; SQLite can't enforce a foreign
+key across two database files, so ids are checked against the catalog when
+cards are added.
+
+Built for several users from the start, although the app has one ("me") for now:
+  - every collection row and scan belongs to a user_id
+  - collection_shares says who may see whose collection ('view') or also change
+    it ('edit'); every read and write goes through can_view()/can_edit()
+So adding accounts later means adding a login, not changing the data.
+
+The schema has a version number (SQLite's built-in `user_version`). When the
+schema changes, add a step to MIGRATIONS that upgrades existing databases, so
+nobody's collection has to be thrown away.
+"""
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from riftbound_card_db.errors import PipelineError
+
+DEFAULT_USER = "me"
+PERMISSIONS = ("view", "edit")
+
+SCHEMA_V1 = """
+CREATE TABLE users (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE collection_entries (
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    card_id    TEXT NOT NULL,                       -- cards.id in catalog.db
+    quantity   INTEGER NOT NULL CHECK (quantity > 0),
+    added_at   TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, card_id)
+);
+CREATE TABLE collection_shares (
+    owner_id   INTEGER NOT NULL REFERENCES users(id),   -- whose collection
+    viewer_id  INTEGER NOT NULL REFERENCES users(id),   -- who gets access
+    permission TEXT NOT NULL CHECK (permission IN ('view', 'edit')),
+    granted_at TEXT NOT NULL,
+    PRIMARY KEY (owner_id, viewer_id),
+    CHECK (owner_id != viewer_id)
+);
+CREATE TABLE scans (
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER NOT NULL REFERENCES users(id),
+    photo_file   TEXT NOT NULL,      -- copy kept in data/scans/, named by its sha256
+    scanned_at   TEXT NOT NULL
+);
+CREATE TABLE scan_cards (
+    scan_id         INTEGER NOT NULL REFERENCES scans(id),
+    position        INTEGER NOT NULL,   -- 1 = first card found in the photo
+    corners         TEXT NOT NULL,      -- JSON [[x, y] x4], where the card was in the photo
+    predicted_id    TEXT NOT NULL,      -- the app's best guess
+    predicted_score REAL NOT NULL,
+    chosen_id       TEXT,               -- what the user confirmed; NULL = skipped
+    PRIMARY KEY (scan_id, position)
+);
+"""
+
+# MIGRATIONS[i] is the SQL that upgrades a database from version i to i + 1.
+MIGRATIONS: list[str] = [
+    SCHEMA_V1,  # 0 -> 1: empty file to first schema
+]
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def connect(db_path: Path) -> sqlite3.Connection:
+    """Open (creating or upgrading if needed) the collection database."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(db_path)
+    con.execute("PRAGMA foreign_keys = ON")  # SQLite only enforces REFERENCES when asked to
+    version: int = con.execute("PRAGMA user_version").fetchone()[0]
+    if version > SCHEMA_VERSION:
+        con.close()
+        raise PipelineError(
+            f"{db_path} was made by a newer version of this program (schema {version}, this one knows {SCHEMA_VERSION}).",
+            "Update the code with `git pull` and `uv sync`.",
+        )
+    for step in range(version, SCHEMA_VERSION):
+        # BEGIN/COMMIT inside the script makes each upgrade all-or-nothing: the
+        # schema change and the new version number are saved together or not at all.
+        try:
+            con.executescript(f"BEGIN; {MIGRATIONS[step]}; PRAGMA user_version = {step + 1}; COMMIT;")
+        except sqlite3.Error as e:
+            con.rollback()
+            con.close()
+            raise PipelineError(f"Upgrading {db_path} to schema {step + 1} failed: {e}", "Report this as a bug; your data was not changed.") from e
+    if con.execute("SELECT count(*) FROM users").fetchone()[0] == 0:
+        with con:
+            con.execute("INSERT INTO users (name, created_at) VALUES (?, ?)", (DEFAULT_USER, now()))
+    return con
+
+
+# --- Users ---------------------------------------------------------------------
+
+
+def user_id(con: sqlite3.Connection, name: str) -> int:
+    row = con.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()
+    if row is None:
+        raise PipelineError(f"There is no user called {name!r}.", f"Add one with `uv run riftbound-card-db user add {name}`.")
+    return int(row[0])
+
+
+def add_user(con: sqlite3.Connection, name: str) -> int:
+    name = name.strip()
+    if not name:
+        raise PipelineError("A user name can't be empty.", "Choose a name, e.g. `user add alex`.")
+    try:
+        with con:
+            cursor = con.execute("INSERT INTO users (name, created_at) VALUES (?, ?)", (name, now()))
+    except sqlite3.IntegrityError as e:
+        raise PipelineError(f"A user called {name!r} already exists.", "Choose a different name.") from e
+    assert cursor.lastrowid is not None
+    return cursor.lastrowid
+
+
+def user_names(con: sqlite3.Connection) -> list[str]:
+    return [name for (name,) in con.execute("SELECT name FROM users ORDER BY id")]
+
+
+# --- Permissions -----------------------------------------------------------------
+
+
+def permission(con: sqlite3.Connection, viewer_id: int, owner_id: int) -> str | None:
+    """'edit', 'view', or None. Everyone has full access to their own collection."""
+    if viewer_id == owner_id:
+        return "edit"
+    row = con.execute(
+        "SELECT permission FROM collection_shares WHERE owner_id = ? AND viewer_id = ?", (owner_id, viewer_id)
+    ).fetchone()
+    return None if row is None else str(row[0])
+
+
+def can_view(con: sqlite3.Connection, viewer_id: int, owner_id: int) -> bool:
+    return permission(con, viewer_id, owner_id) is not None
+
+
+def can_edit(con: sqlite3.Connection, viewer_id: int, owner_id: int) -> bool:
+    return permission(con, viewer_id, owner_id) == "edit"
+
+
+def share(con: sqlite3.Connection, owner_id: int, viewer_id: int, level: str = "view") -> None:
+    """Let viewer see ('view') or also change ('edit') owner's collection. Re-sharing changes the level."""
+    if level not in PERMISSIONS:
+        raise PipelineError(f"Unknown permission {level!r}.", f"Use one of: {', '.join(PERMISSIONS)}.")
+    if owner_id == viewer_id:
+        raise PipelineError("You can't share a collection with its owner.", "Choose another user.")
+    with con:
+        con.execute(
+            "INSERT INTO collection_shares VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (owner_id, viewer_id) DO UPDATE SET permission = excluded.permission",
+            (owner_id, viewer_id, level, now()),
+        )
+
+
+def unshare(con: sqlite3.Connection, owner_id: int, viewer_id: int) -> None:
+    with con:
+        con.execute("DELETE FROM collection_shares WHERE owner_id = ? AND viewer_id = ?", (owner_id, viewer_id))
+
+
+# --- Collections -------------------------------------------------------------------
+
+
+def require(allowed: bool, action: str) -> None:
+    if not allowed:
+        raise PipelineError(f"You don't have permission to {action}.", "Ask the owner to share their collection with you.")
+
+
+def collection(con: sqlite3.Connection, viewer_id: int, owner_id: int) -> dict[str, int]:
+    """{card_id: quantity} of owner's collection, if viewer may see it."""
+    require(can_view(con, viewer_id, owner_id), "view this collection")
+    rows = con.execute("SELECT card_id, quantity FROM collection_entries WHERE user_id = ? ORDER BY card_id", (owner_id,))
+    return {card_id: quantity for card_id, quantity in rows}
+
+
+def add_cards_sql(con: sqlite3.Connection, owner_id: int, card_ids: list[str]) -> None:
+    """Add one copy per id (repeats add more copies). Runs inside the caller's transaction."""
+    stamp = now()
+    for card_id in card_ids:
+        con.execute(
+            "INSERT INTO collection_entries VALUES (?, ?, 1, ?, ?) "
+            "ON CONFLICT (user_id, card_id) DO UPDATE SET quantity = quantity + 1, updated_at = excluded.updated_at",
+            (owner_id, card_id, stamp, stamp),
+        )
+
+
+def add_cards(con: sqlite3.Connection, viewer_id: int, owner_id: int, card_ids: list[str]) -> None:
+    require(can_edit(con, viewer_id, owner_id), "change this collection")
+    with con:
+        add_cards_sql(con, owner_id, card_ids)
+
+
+def remove_card(con: sqlite3.Connection, viewer_id: int, owner_id: int, card_id: str, count: int = 1) -> int:
+    """Remove `count` copies (the row disappears at 0). Returns how many copies are left."""
+    require(can_edit(con, viewer_id, owner_id), "change this collection")
+    row = con.execute(
+        "SELECT quantity FROM collection_entries WHERE user_id = ? AND card_id = ?", (owner_id, card_id)
+    ).fetchone()
+    if row is None:
+        raise PipelineError(f"Card {card_id} is not in this collection.", "Check the card id with `collection`.")
+    left = max(0, int(row[0]) - count)
+    with con:
+        if left == 0:
+            con.execute("DELETE FROM collection_entries WHERE user_id = ? AND card_id = ?", (owner_id, card_id))
+        else:
+            con.execute(
+                "UPDATE collection_entries SET quantity = ?, updated_at = ? WHERE user_id = ? AND card_id = ?",
+                (left, now(), owner_id, card_id),
+            )
+    return left
+
+
+# --- Scans -----------------------------------------------------------------------------
+
+
+@dataclass
+class ScanCardRecord:
+    corners: str  # JSON
+    predicted_id: str
+    predicted_score: float
+    chosen_id: str | None  # None = the user skipped this card
+
+
+def save_scan(con: sqlite3.Connection, viewer_id: int, owner_id: int, photo_file: str, cards: list[ScanCardRecord]) -> int:
+    """Record a reviewed scan and add the chosen cards, in one transaction (all or nothing)."""
+    require(can_edit(con, viewer_id, owner_id), "change this collection")
+    with con:
+        cursor = con.execute(
+            "INSERT INTO scans (user_id, photo_file, scanned_at) VALUES (?, ?, ?)", (owner_id, photo_file, now())
+        )
+        scan_id = cursor.lastrowid
+        assert scan_id is not None
+        con.executemany(
+            "INSERT INTO scan_cards VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (scan_id, position, c.corners, c.predicted_id, c.predicted_score, c.chosen_id)
+                for position, c in enumerate(cards, 1)
+            ],
+        )
+        add_cards_sql(con, owner_id, [c.chosen_id for c in cards if c.chosen_id is not None])
+    return scan_id
