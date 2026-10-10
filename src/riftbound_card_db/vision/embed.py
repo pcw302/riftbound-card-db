@@ -1,0 +1,64 @@
+"""Turn card images into embedding vectors with a pretrained CLIP model.
+
+CLIP was trained on hundreds of millions of image/caption pairs and maps an
+image to a 512-number vector. Images that look alike get vectors that point in
+a similar direction, so we can identify a photographed card by finding the
+official image whose vector is closest. No training is needed.
+
+The model is downloaded once (~580 MB) into ~/.cache/huggingface on first use.
+"""
+
+from typing import Protocol
+
+import numpy as np
+import open_clip
+import torch
+from PIL import Image
+
+MODEL_NAME = "ViT-B-32"
+PRETRAINED = "laion2b_s34b_b79k"  # open_clip's best-scoring weights for this model size
+BATCH_SIZE = 32
+
+
+def pad_to_square(image: Image.Image) -> Image.Image:
+    """Center the card on a black square.
+
+    CLIP's standard preprocessing crops the middle square out of an image, which
+    would cut the name and rules text off a portrait card. Padding first keeps
+    the whole card in view.
+    """
+    image = image.convert("RGB")
+    side = max(image.size)
+    square = Image.new("RGB", (side, side), (0, 0, 0))
+    square.paste(image, ((side - image.width) // 2, (side - image.height) // 2))
+    return square
+
+
+class ImageEmbedder(Protocol):
+    """Anything with this embed() method can be used to build the index.
+
+    The real one is Embedder below; tests use a small fake so they don't need
+    to download or run the CLIP model.
+    """
+
+    def embed(self, images: list[Image.Image]) -> np.ndarray: ...
+
+
+class Embedder:
+    """Loads the model once; call embed() as many times as needed."""
+
+    def __init__(self) -> None:
+        self.model, _, self.preprocess = open_clip.create_model_and_transforms(MODEL_NAME, pretrained=PRETRAINED)
+        self.model.eval()  # inference mode: turns off training-only behaviour like dropout
+
+    def embed(self, images: list[Image.Image]) -> np.ndarray:
+        """Return an (n, 512) float32 array of unit-length vectors, one row per image."""
+        vectors = []
+        for start in range(0, len(images), BATCH_SIZE):
+            batch = torch.stack([self.preprocess(pad_to_square(im)) for im in images[start:start + BATCH_SIZE]])
+            with torch.no_grad():  # no gradients needed when we aren't training: faster, less memory
+                features = self.model.encode_image(batch)
+            # Unit length means a dot product between two vectors is their cosine similarity.
+            features = features / features.norm(dim=-1, keepdim=True)
+            vectors.append(features.numpy().astype(np.float32))
+        return np.concatenate(vectors) if vectors else np.zeros((0, 512), dtype=np.float32)

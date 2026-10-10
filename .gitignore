@@ -13,3 +13,5 @@ wheels/
 data/raw/
 data/*.db
 data/*.db.tmp
+data/images/
+data/index/

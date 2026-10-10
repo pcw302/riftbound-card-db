@@ -1,0 +1,164 @@
+"""The search index: one CLIP vector per official card image.
+
+Files in data/index/:
+  embeddings.npy  (n, 512) float32 array, row i is the vector for entries[i]
+  entries.json    [{"image": "<file in data/images>", "card_ids": [...]}, ...]
+                  card_ids is a list because several cards can share an image
+  manifest.json   model name, the catalog it was built from, and checksums
+
+The index is tied to the exact catalog it was built from (catalog_sha256). If
+the catalog is rebuilt from different data, load_index() refuses to use the old
+index and tells the user to run `update`, instead of silently matching photos
+against an outdated card list.
+"""
+
+import json
+import sqlite3
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from riftbound_card_db.catalog.fetch import JsonObject, sha256_of
+from riftbound_card_db.catalog.images import image_file_name
+from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.vision.embed import MODEL_NAME, PRETRAINED, Embedder, ImageEmbedder
+
+UPDATE_FIX = "Run `uv run riftbound-card-db update` to rebuild the index."
+
+
+@dataclass
+class Entry:
+    image: str
+    card_ids: list[str]
+
+
+@dataclass
+class Index:
+    embeddings: np.ndarray  # (n, 512), unit-length rows
+    entries: list[Entry]
+
+    def nearest(self, vectors: np.ndarray, k: int = 3) -> list[list[tuple[Entry, float]]]:
+        """For each query vector, the k most similar entries with their cosine similarity (-1..1)."""
+        scores = vectors @ self.embeddings.T  # dot product of unit vectors = cosine similarity
+        top = np.argsort(-scores, axis=1)[:, :k]
+        return [[(self.entries[j], float(scores[i, j])) for j in row] for i, row in enumerate(top)]
+
+
+def catalog_sha256(catalog_db: Path) -> str:
+    """The raw-data hash recorded by catalog/build.py; identifies which catalog this is."""
+    if not catalog_db.is_file():
+        raise PipelineError(f"{catalog_db} does not exist.", "Run `uv run riftbound-card-db update` first.")
+    con = sqlite3.connect(catalog_db)
+    try:
+        row: tuple[str] = con.execute("SELECT raw_sha256 FROM build_info").fetchone()
+        return row[0]
+    finally:
+        con.close()
+
+
+def catalog_entries(catalog_db: Path) -> list[Entry]:
+    """One entry per distinct image, sorted by file name so the index order is reproducible."""
+    con = sqlite3.connect(catalog_db)
+    try:
+        rows = con.execute("SELECT id, image_url FROM cards ORDER BY id").fetchall()
+    finally:
+        con.close()
+    by_image: dict[str, list[str]] = defaultdict(list)
+    for card_id, url in rows:
+        by_image[image_file_name(url)].append(card_id)
+    return [Entry(image, card_ids) for image, card_ids in sorted(by_image.items())]
+
+
+def previous_vectors(index_dir: Path) -> dict[str, np.ndarray]:
+    """Vectors from an existing index made with the same model, keyed by image file.
+
+    Card images never change under the same file name (the name is a content
+    hash), so these can be reused and only new cards need to be embedded.
+    """
+    try:
+        manifest: JsonObject = json.loads((index_dir / "manifest.json").read_text(encoding="utf-8"))
+        if (manifest["model"], manifest["pretrained"]) != (MODEL_NAME, PRETRAINED):
+            return {}
+        if sha256_of(index_dir / "embeddings.npy") != manifest["embeddings_sha256"]:
+            return {}  # half-written by a crashed run: rows may not line up with entries.json
+        embeddings = np.load(index_dir / "embeddings.npy")
+        entries = json.loads((index_dir / "entries.json").read_text(encoding="utf-8"))
+        if len(entries) != len(embeddings):
+            return {}
+    except (OSError, ValueError, KeyError):
+        return {}  # no usable old index: everything gets embedded
+    return {e["image"]: embeddings[i] for i, e in enumerate(entries)}
+
+
+def build_index(
+    catalog_db: Path,
+    image_dir: Path,
+    index_dir: Path,
+    make_embedder: Callable[[], ImageEmbedder] = Embedder,
+) -> int:
+    """Build or update the index. Returns how many images were newly embedded.
+
+    make_embedder is only called if there is something new to embed, so an
+    up-to-date run doesn't spend ~10 s loading the model. Tests pass a fake.
+    """
+    entries = catalog_entries(catalog_db)
+    missing = [e.image for e in entries if not (image_dir / e.image).is_file()]
+    if missing:
+        raise PipelineError(
+            f"{len(missing)} card image(s) are missing from {image_dir}, e.g. {missing[0]}.",
+            "Run `uv run riftbound-card-db update` to download them.",
+        )
+
+    known = previous_vectors(index_dir)
+    new = [e for e in entries if e.image not in known]
+    if new:
+        embedder = make_embedder()
+        images = []
+        for e in new:
+            with Image.open(image_dir / e.image) as im:
+                images.append(im.convert("RGB"))
+        for e, vector in zip(new, embedder.embed(images)):
+            known[e.image] = vector
+    embeddings = np.stack([known[e.image] for e in entries]).astype(np.float32)
+
+    index_dir.mkdir(parents=True, exist_ok=True)
+    np.save(index_dir / "embeddings.npy", embeddings)
+    (index_dir / "entries.json").write_text(
+        json.dumps([{"image": e.image, "card_ids": e.card_ids} for e in entries], indent=1), encoding="utf-8"
+    )
+    manifest = {
+        "model": MODEL_NAME,
+        "pretrained": PRETRAINED,
+        "catalog_sha256": catalog_sha256(catalog_db),
+        "count": len(entries),
+        "embeddings_sha256": sha256_of(index_dir / "embeddings.npy"),
+    }
+    # The manifest is written last: if anything above failed, the old manifest's
+    # checksum no longer matches and load_index() rejects the half-written index.
+    (index_dir / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    return len(new)
+
+
+def load_index(catalog_db: Path, index_dir: Path) -> Index:
+    """Load the index, refusing one that is missing, damaged, or built for another catalog."""
+    manifest_path = index_dir / "manifest.json"
+    if not manifest_path.is_file():
+        raise PipelineError(f"No search index found in {index_dir}.", UPDATE_FIX)
+    manifest: JsonObject = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    if manifest["catalog_sha256"] != catalog_sha256(catalog_db):
+        raise PipelineError("The search index is out of date: it was built for a different card catalog.", UPDATE_FIX)
+    if (manifest["model"], manifest["pretrained"]) != (MODEL_NAME, PRETRAINED):
+        raise PipelineError(f"The search index was built with a different model ({manifest['model']}).", UPDATE_FIX)
+    if sha256_of(index_dir / "embeddings.npy") != manifest["embeddings_sha256"]:
+        raise PipelineError("The search index file is damaged (checksum mismatch).", UPDATE_FIX)
+
+    embeddings = np.load(index_dir / "embeddings.npy")
+    entries = [Entry(**e) for e in json.loads((index_dir / "entries.json").read_text(encoding="utf-8"))]
+    if embeddings.shape != (manifest["count"], 512) or len(entries) != manifest["count"]:
+        raise PipelineError("The search index files don't agree on the number of cards.", UPDATE_FIX)
+    return Index(embeddings=embeddings, entries=entries)

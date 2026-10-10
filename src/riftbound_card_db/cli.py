@@ -2,12 +2,16 @@
 
 import argparse
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from riftbound_card_db.catalog.build import build_db
-from riftbound_card_db.catalog.checks import validate_raw
+from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.fetch import fetch_catalog
+from riftbound_card_db.catalog.images import download_images
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.vision.index import build_index
 
 
 def latest_raw_dir(data_dir: Path) -> Path:
@@ -21,20 +25,20 @@ def latest_raw_dir(data_dir: Path) -> Path:
     return folders[-1]  # folder names are UTC timestamps, so the last one is the newest
 
 
-def resolve_raw_dir(args) -> Path:
+def resolve_raw_dir(args: argparse.Namespace) -> Path:
     if args.raw:
         return Path(args.raw)
     return latest_raw_dir(args.data_dir)
 
 
-def cmd_fetch(args) -> Path:
+def cmd_fetch(args: argparse.Namespace) -> Path:
     print("Downloading cards and sets from the Riftcodex API...")
     raw_dir = fetch_catalog(args.data_dir / "raw")
     print(f"Saved to {raw_dir}")
     return raw_dir
 
 
-def cmd_validate(args, raw_dir: Path | None = None):
+def cmd_validate(args: argparse.Namespace, raw_dir: Path | None = None) -> Catalog:
     raw_dir = raw_dir or resolve_raw_dir(args)
     print(f"Validating {raw_dir}...")
     catalog = validate_raw(raw_dir)
@@ -44,20 +48,34 @@ def cmd_validate(args, raw_dir: Path | None = None):
     return catalog
 
 
-def cmd_build(args, raw_dir: Path | None = None) -> None:
+def cmd_build(args: argparse.Namespace, raw_dir: Path | None = None) -> None:
     catalog = cmd_validate(args, raw_dir)
     db_path = args.data_dir / "catalog.db"
     build_db(catalog, db_path)
     print(f"Built {db_path}")
 
 
-def cmd_update(args) -> None:
+def cmd_index(args: argparse.Namespace) -> None:
+    catalog_db = args.data_dir / "catalog.db"
+    print("Downloading card images (only ones not already saved)...")
+    downloaded = download_images(catalog_db, args.data_dir / "images")
+    print(f"Downloaded {downloaded} new image(s).")
+    print("Updating the search index (the first run loads the CLIP model and embeds every card)...")
+    embedded = build_index(catalog_db, args.data_dir / "images", args.data_dir / "index")
+    print(f"Embedded {embedded} new image(s). Index is up to date.")
+
+
+def cmd_update(args: argparse.Namespace) -> None:
+    start = time.perf_counter()
     if args.source == "snapshot":
         raw_dir = args.data_dir / "snapshot"
         print(f"Using the committed offline snapshot in {raw_dir}")
     else:
         raw_dir = cmd_fetch(args)
     cmd_build(args, raw_dir)
+    if not args.catalog_only:
+        cmd_index(args)
+    print(f"Done in {time.perf_counter() - start:.0f} s.")
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -69,15 +87,26 @@ def make_parser() -> argparse.ArgumentParser:
     for name, help_text in (("validate", "check a downloaded catalog"), ("build", "validate and build data/catalog.db")):
         p = sub.add_parser(name, help=help_text)
         p.add_argument("--raw", help="raw folder to use (default: newest in data/raw/)")
-    p = sub.add_parser("update", help="fetch, validate and build in one step")
+    sub.add_parser("index", help="download missing card images and update the search index")
+    p = sub.add_parser("update", help="fetch, build the catalog, and update the search index in one step")
     p.add_argument(
         "--source", choices=["api", "snapshot"], default="api",
-        help="'snapshot' uses the committed copy in data/snapshot/ (works offline)",
+        help="'snapshot' uses the committed copy in data/snapshot/ instead of the API",
+    )
+    p.add_argument(
+        "--catalog-only", action="store_true",
+        help="skip image download and indexing (needed for a fully offline run)",
     )
     return parser
 
 
-COMMANDS = {"fetch": cmd_fetch, "validate": cmd_validate, "build": cmd_build, "update": cmd_update}
+COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
+    "fetch": cmd_fetch,
+    "validate": cmd_validate,
+    "build": cmd_build,
+    "index": cmd_index,
+    "update": cmd_update,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
