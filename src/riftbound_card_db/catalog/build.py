@@ -4,6 +4,9 @@ The database is rebuilt from scratch every time, from one raw folder, so the
 same raw folder always gives the same database. It is written to a temporary
 file first and only replaces the old database once complete, so a failed build
 never leaves a half-written catalog behind.
+
+It also refuses to replace a catalog with a much smaller one (see
+check_not_shrunk): a half-empty download must not quietly replace a good catalog.
 """
 
 import os
@@ -13,6 +16,7 @@ from pathlib import Path
 
 from riftbound_card_db.catalog.checks import Catalog
 from riftbound_card_db.catalog.models import Card
+from riftbound_card_db.errors import PipelineError
 
 SCHEMA = """
 CREATE TABLE sets (
@@ -90,7 +94,44 @@ def card_row(card: Card) -> tuple[object, ...]:
     )
 
 
-def build_db(catalog: Catalog, db_path: Path) -> None:
+# A new catalog may be at most this much smaller than the one it replaces.
+# Sets are only ever added, so a real shrink is rare; a big one means bad data.
+MAX_SHRINK = 0.10
+
+
+def previous_card_count(db_path: Path) -> int | None:
+    """How many cards the current catalog.db has, or None if there is no usable one."""
+    if not db_path.is_file():
+        return None
+    con = sqlite3.connect(db_path)
+    try:
+        row = con.execute("SELECT card_count FROM build_info").fetchone()
+    except sqlite3.Error:
+        return None  # not a catalog we recognise: nothing to compare with
+    finally:
+        con.close()
+    if row is None:
+        return None
+    return int(row[0])
+
+
+def check_not_shrunk(new_count: int, db_path: Path) -> None:
+    """Refuse a catalog that is more than MAX_SHRINK smaller than the current one."""
+    old_count = previous_card_count(db_path)
+    if old_count is None:
+        return
+    smallest_allowed = old_count * (1 - MAX_SHRINK)
+    if new_count < smallest_allowed:
+        raise PipelineError(
+            f"The new catalog has {new_count} cards, but the current one has {old_count}. "
+            "Such a big drop usually means an incomplete download, so the current catalog was kept.",
+            "Run `update` again later. If the drop is expected, add `--allow-shrink`.",
+        )
+
+
+def build_db(catalog: Catalog, db_path: Path, allow_shrink: bool = False) -> None:
+    if not allow_shrink:
+        check_not_shrunk(len(catalog.cards), db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = db_path.with_suffix(".db.tmp")
     tmp_path.unlink(missing_ok=True)

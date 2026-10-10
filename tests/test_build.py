@@ -10,6 +10,7 @@ from conftest import make_card, write_raw
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.cli import main
+from riftbound_card_db.errors import PipelineError
 
 
 def dump(db_path: Path) -> list[tuple[Any, ...]]:
@@ -60,3 +61,38 @@ def test_no_raw_data_gives_clear_error(tmp_path: Path, capsys: pytest.CaptureFix
     err = capsys.readouterr().err
     assert "No downloaded data" in err
     assert "Suggested fix" in err
+
+
+def test_much_smaller_catalog_is_refused(tmp_path: Path) -> None:
+    db = tmp_path / "catalog.db"
+    ten_cards = [make_card(n) for n in range(1, 11)]
+    build_db(validate_raw(write_raw(tmp_path / "big", ten_cards)), db)
+    before = dump(db)
+
+    eight_cards = validate_raw(write_raw(tmp_path / "small", ten_cards[:8]))  # 20% fewer cards
+    with pytest.raises(PipelineError, match="kept") as exc:
+        build_db(eight_cards, db)
+    assert "--allow-shrink" in exc.value.fix
+    assert dump(db) == before  # the good catalog is untouched
+
+    build_db(eight_cards, db, allow_shrink=True)  # the user says the drop is expected
+    assert len(dump(db)) < len(before)
+
+
+def test_slightly_smaller_catalog_is_fine(tmp_path: Path) -> None:
+    db = tmp_path / "catalog.db"
+    ten_cards = [make_card(n) for n in range(1, 11)]
+    build_db(validate_raw(write_raw(tmp_path / "big", ten_cards)), db)
+    build_db(validate_raw(write_raw(tmp_path / "small", ten_cards[:9])), db)  # 10% fewer is allowed
+
+
+def test_empty_api_response_never_replaces_the_catalog(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data_dir = tmp_path / "data"
+    write_raw(data_dir / "snapshot", [make_card(1), make_card(2), make_card(3)])
+    assert main(["--data-dir", str(data_dir), "update", "--source", "snapshot", "--catalog-only"]) == 0
+    before = dump(data_dir / "catalog.db")
+
+    write_raw(data_dir / "snapshot", [], sets=[])  # what an API outage could return
+    assert main(["--data-dir", str(data_dir), "update", "--source", "snapshot", "--catalog-only"]) == 1
+    assert "contains no items" in capsys.readouterr().err
+    assert dump(data_dir / "catalog.db") == before

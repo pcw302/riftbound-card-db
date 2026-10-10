@@ -75,7 +75,7 @@ def cmd_validate(args: argparse.Namespace, raw_dir: Path | None = None) -> Catal
 def cmd_build(args: argparse.Namespace, raw_dir: Path | None = None) -> None:
     catalog = cmd_validate(args, raw_dir)
     db_path = args.data_dir / "catalog.db"
-    build_db(catalog, db_path)
+    build_db(catalog, db_path, allow_shrink=args.allow_shrink)
     print(f"Built {db_path}")
 
 
@@ -241,6 +241,7 @@ def make_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("build", help="validate and build data/catalog.db")
     p.add_argument("--raw", help="raw folder to use (default: newest in data/raw/)")
+    p.add_argument("--allow-shrink", action="store_true", help="accept a catalog much smaller than the current one")
 
     sub.add_parser("index", help="download missing card images and update the search index")
 
@@ -253,6 +254,7 @@ def make_parser() -> argparse.ArgumentParser:
         "--catalog-only", action="store_true",
         help="skip image download and indexing (needed for a fully offline run)",
     )
+    p.add_argument("--allow-shrink", action="store_true", help="accept a catalog much smaller than the current one")
 
     p = sub.add_parser("evaluate", help="measure detection and identification accuracy on simulated photos")
     p.add_argument("--samples", type=int, default=300, help="number of simulated photos (default: 300)")

@@ -129,6 +129,8 @@ def build_index(
     up-to-date run doesn't spend ~10 s loading the model. Tests pass a fake.
     """
     entries = catalog_entries(catalog_db)
+    if not entries:
+        raise PipelineError("The card catalog is empty, so there is nothing to index.", UPDATE_FIX)
     missing = [entry.image for entry in entries if not (image_dir / entry.image).is_file()]
     if missing:
         raise PipelineError(

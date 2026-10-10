@@ -128,6 +128,19 @@ def check_totals(raw: JsonObject, file_name: str, problems: list[Problem]) -> No
         )
 
 
+def check_not_empty(raw: JsonObject, file_name: str, problems: list[Problem]) -> None:
+    """An empty list is never a real catalog: the API was probably down or under maintenance."""
+    if len(raw["items"]) == 0:
+        problems.append(
+            Problem(
+                "error",
+                file_name,
+                "contains no items (the API may be down or under maintenance)",
+                "Try `uv run riftbound-card-db update` again later, or use `--source snapshot`.",
+            )
+        )
+
+
 def drop_stale_duplicates(cards: list[Card], problems: list[Problem]) -> list[Card]:
     """Remove stale copies of a card that the API lists twice.
 
@@ -201,6 +214,8 @@ def validate_raw(raw_dir: Path) -> Catalog:
     raw_cards, raw_sets, raw_hash = load_raw(raw_dir)
     problems: list[Problem] = []
 
+    check_not_empty(raw_cards, "cards.json", problems)
+    check_not_empty(raw_sets, "sets.json", problems)
     check_totals(raw_cards, "cards.json", problems)
     check_totals(raw_sets, "sets.json", problems)
     cards = parse_records(raw_cards, Card, "cards.json", problems)

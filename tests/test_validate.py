@@ -120,3 +120,13 @@ def test_malformed_manifest_gives_clear_error(valid_raw: Path) -> None:
     (valid_raw / "manifest.json").write_text("{}", encoding="utf-8")
     with pytest.raises(PipelineError, match="missing the key"):
         validate_raw(valid_raw)
+
+
+def test_empty_download_is_an_error(tmp_path: Path) -> None:
+    message = errors_for(tmp_path, [])
+    assert "cards.json: contains no items" in message
+
+
+def test_download_without_sets_is_an_error(tmp_path: Path) -> None:
+    message = errors_for(tmp_path, [make_card(1)], sets=[])
+    assert "sets.json: contains no items" in message

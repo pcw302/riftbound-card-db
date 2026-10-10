@@ -11,7 +11,7 @@ from PIL import Image
 
 from conftest import make_card, write_raw
 from riftbound_card_db.catalog.build import build_db
-from riftbound_card_db.catalog.checks import validate_raw
+from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.images import download_images, image_file_name
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.embed import pad_to_square
@@ -152,3 +152,11 @@ def test_pad_to_square_keeps_whole_card() -> None:
     assert padded.size == (520, 520)
     assert padded.getpixel((0, 0)) == (0, 0, 0)  # black padding at the side
     assert padded.getpixel((260, 0)) == (255, 255, 255)  # the card's top edge, not cut off
+
+
+def test_empty_catalog_gives_clear_error(tmp_path: Path) -> None:
+    db = tmp_path / "catalog.db"
+    empty = Catalog(cards=[], sets=[], raw_dir=tmp_path, raw_sha256="none")  # can't pass validation, built directly
+    build_db(empty, db)
+    with pytest.raises(PipelineError, match="catalog is empty"):
+        build_index(db, tmp_path / "images", tmp_path / "index", FakeEmbedder)
