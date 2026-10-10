@@ -62,6 +62,12 @@ class ScannedCard:
     def needs_confirmation(self) -> bool:
         return self.identification.needs_confirmation
 
+    @property
+    def several_printings(self) -> bool:
+        """True if the best-matching image is used by more than one printing (e.g. a card and
+        its "(Metal)" version). They look the same, so only a person can say which one it is."""
+        return len(self.identification.best.entry.card_ids) > 1
+
 
 def scan_photo(
     photo: Image.Image, index: Index, embedder: ImageEmbedder, catalog_db: Path, detector: CardDetector
@@ -103,11 +109,14 @@ Decisions = list[str | None]
 
 
 def review_automatically(cards: list[ScannedCard]) -> Decisions:
-    """Accept confident matches, skip the ones that need confirmation. For scripts and tests."""
+    """Accept confident matches; skip unsure ones and ones where the printing can't be told apart.
+
+    For scripts and tests. Skipped cards can be added later with an interactive scan.
+    """
     decisions: Decisions = []
     for card in cards:
-        if card.needs_confirmation or not card.candidates:
-            decisions.append(None)  # unsure: skip it
+        if card.needs_confirmation or card.several_printings or not card.candidates:
+            decisions.append(None)  # a person has to decide: skip it
         else:
             decisions.append(card.candidates[0].card.id)
     return decisions

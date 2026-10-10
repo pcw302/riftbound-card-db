@@ -120,6 +120,17 @@ def test_automatic_review_skips_unsure_cards(scanned: list[ScannedCard]) -> None
     assert decisions[0] is None and None not in decisions[1:]
 
 
+def test_automatic_review_skips_cards_with_several_printings(scanned: list[ScannedCard]) -> None:
+    # Pretend the second card's picture is shared by two printings (like a normal and a Metal card).
+    shared_image = scanned[1].identification.best.entry
+    shared_image.card_ids = [shared_image.card_ids[0], "c9"]
+    assert scanned[1].several_printings
+    decisions = review_automatically(scanned)
+    assert decisions[1] is None
+    assert decisions[0] is not None
+    assert decisions[2] is not None
+
+
 def test_saving_keeps_photo_once_and_fills_collection(scanned: list[ScannedCard], tmp_path: Path) -> None:
     con = db.connect(tmp_path / "collection.db")
     me = db.user_id(con, "me")

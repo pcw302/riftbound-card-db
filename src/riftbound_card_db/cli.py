@@ -142,6 +142,13 @@ def cmd_scan(args: argparse.Namespace) -> None:
     print(f"Found {len(cards)} card(s).")
     if args.auto:
         decisions = review_automatically(cards)
+        unsure = sum(1 for card in cards if card.needs_confirmation)
+        printings = sum(1 for card in cards if card.several_printings and not card.needs_confirmation)
+        if unsure:
+            print(f"Skipped {unsure} card(s) the app wasn't sure about.")
+        if printings:
+            print(f"Skipped {printings} card(s) that exist in several printings with the same picture "
+                  "(e.g. normal and Metal). Scan without --auto to choose the printing.")
     else:
         def search(text: str) -> list[CardInfo]:
             return search_by_name(catalog_db, text)
