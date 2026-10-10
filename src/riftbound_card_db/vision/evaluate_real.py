@@ -1,0 +1,128 @@
+"""Measure accuracy on REAL photos (`uv run riftbound-card-db evaluate-real`).
+
+The simulated benchmark (evaluate.py) can only test what the simulator imitates.
+This one uses real photos with the correct answers written down by hand:
+
+  data/real_photos/            (gitignored: photos found online are not ours to publish)
+    IMG_9360.jpeg
+    ...
+    labels.json   {"IMG_9360.jpeg": {"cards": ["Treasure Hunter", ...],
+                                     "unlabelled_cards": 0, "source": "..."}}
+
+"cards" lists the card names in the photo, without printing suffixes like
+"(Metal)": a printing often can't be told from a photo, so the name is what is
+scored. "unlabelled_cards" counts cards in the photo whose name isn't known;
+they count for "cards found" but not for "names right".
+
+Scoring ignores order: for each name, the photo gets as many points as the
+smaller of "times labelled" and "times predicted".
+"""
+
+import json
+import time
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+from riftbound_card_db.collection.scan import load_photo, scan_photo
+from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.files import JsonObject
+from riftbound_card_db.vision.detect import CardDetector
+from riftbound_card_db.vision.embed import ImageEmbedder
+from riftbound_card_db.vision.evaluate import base_name
+from riftbound_card_db.vision.index import Index
+
+LABELS_FIX = (
+    "Put photos in data/real_photos/ and list their cards in data/real_photos/labels.json "
+    '(see the docstring of vision/evaluate_real.py for the format).'
+)
+
+
+@dataclass
+class PhotoResult:
+    photo: str
+    expected_cards: int  # labelled + unlabelled
+    found_cards: int  # how many cards the detector found
+    labelled: int
+    names_right: int
+    wrong: list[str]  # labelled names that were not predicted
+    seconds: float
+
+
+def read_labels(photo_dir: Path) -> dict[str, JsonObject]:
+    labels_file = photo_dir / "labels.json"
+    if not labels_file.is_file():
+        raise PipelineError(f"No {labels_file}.", LABELS_FIX)
+    try:
+        labels: dict[str, JsonObject] = json.loads(labels_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise PipelineError(f"{labels_file} is not valid JSON: {e}", LABELS_FIX) from e
+    for photo, info in labels.items():
+        if not (photo_dir / photo).is_file():
+            raise PipelineError(f"{labels_file} lists {photo}, but that photo isn't in {photo_dir}.", LABELS_FIX)
+        if not isinstance(info, dict) or not isinstance(info.get("cards"), list):
+            raise PipelineError(f"{labels_file}: {photo} needs a \"cards\" list.", LABELS_FIX)
+    return labels
+
+
+def score_names(labelled: list[str], predicted: list[str]) -> tuple[int, list[str]]:
+    """How many labelled names were predicted (order ignored), and which ones were missed."""
+    predicted_counts = Counter(predicted)
+    right = 0
+    missed = []
+    for name, times in Counter(labelled).items():
+        hits = min(times, predicted_counts[name])
+        right += hits
+        missed.extend([name] * (times - hits))
+    return right, missed
+
+
+def run_real_benchmark(
+    photo_dir: Path, index: Index, embedder: ImageEmbedder, catalog_db: Path, detector: CardDetector
+) -> list[PhotoResult]:
+    results = []
+    for photo_name, info in read_labels(photo_dir).items():
+        photo, _ = load_photo(photo_dir / photo_name)
+        start = time.perf_counter()
+        try:
+            cards = scan_photo(photo, index, embedder, catalog_db, detector)
+        except PipelineError:
+            cards = []  # no cards found: everything counts as missed
+        seconds = time.perf_counter() - start
+
+        predicted = []
+        for card in cards:
+            if card.candidates:
+                predicted.append(base_name(card.candidates[0].card.name))
+        labelled = [str(name) for name in info["cards"]]
+        right, missed = score_names(labelled, predicted)
+        results.append(
+            PhotoResult(
+                photo=photo_name,
+                expected_cards=len(labelled) + int(info.get("unlabelled_cards", 0)),
+                found_cards=len(cards),
+                labelled=len(labelled),
+                names_right=right,
+                wrong=missed,
+                seconds=seconds,
+            )
+        )
+    return results
+
+
+def format_real_report(results: list[PhotoResult]) -> str:
+    lines = ["Real-photo benchmark (data/real_photos/)"]
+    for r in results:
+        lines.append(
+            f"  {r.photo:30} cards found {r.found_cards:>2}/{r.expected_cards:<2}  "
+            f"names right {r.names_right:>2}/{r.labelled:<2}  ({r.seconds:.1f} s)"
+        )
+        if r.wrong:
+            lines.append(f"      missed: {', '.join(r.wrong)}")
+    found = sum(r.found_cards for r in results)
+    expected = sum(r.expected_cards for r in results)
+    right = sum(r.names_right for r in results)
+    labelled = sum(r.labelled for r in results)
+    if labelled:
+        lines.append(f"  TOTAL  cards found {found}/{expected}   names right {right}/{labelled} = {right / labelled:.0%}")
+    return "\n".join(lines)

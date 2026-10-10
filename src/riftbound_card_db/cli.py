@@ -127,6 +127,16 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
     print(f"\nSaved to {saved_to}")
 
 
+def cmd_evaluate_real(args: argparse.Namespace) -> None:
+    from riftbound_card_db.vision.evaluate_real import format_real_report, run_real_benchmark  # imports scan_photo
+
+    catalog_db = args.data_dir / "catalog.db"
+    index = load_index(catalog_db, args.data_dir / "index")
+    print("Identifying the cards in every labelled real photo...")
+    results = run_real_benchmark(args.data_dir / "real_photos", index, Embedder(), catalog_db, make_detector(args.detector))
+    print(format_real_report(results))
+
+
 def make_detector(name: str) -> CardDetector:
     if name == "ai":
         from riftbound_card_db.vision.ai_detect import AIDetector  # slow import, see the note at the top
@@ -369,6 +379,9 @@ def make_parser() -> argparse.ArgumentParser:
 
     # --user is "who is using the program". Until there are logins it's chosen
     # on the command line; --owner picks someone else's collection to act on.
+    p = sub.add_parser("evaluate-real", help="measure accuracy on labelled real photos in data/real_photos/")
+    p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+
     p = sub.add_parser("scan", help="find and identify the cards in a photo and add them to a collection")
     p.add_argument("photo", help="photo file (JPG, PNG or HEIC)")
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is scanning (default: {db.DEFAULT_USER})")
@@ -418,6 +431,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "index": cmd_index,
     "update": cmd_update,
     "evaluate": cmd_evaluate,
+    "evaluate-real": cmd_evaluate_real,
     "scan": cmd_scan,
     "identify": cmd_identify,
     "collection": cmd_collection,
