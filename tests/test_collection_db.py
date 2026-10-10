@@ -137,3 +137,27 @@ def test_remove_needs_a_positive_count(con: sqlite3.Connection, small_catalog_db
     with pytest.raises(PipelineError, match="Can't remove -2 copies"):
         db.remove_card(con, me, me, "c1", count=-2)
     assert db.collection(con, me, me) == {"c1": 1}  # unchanged
+
+
+
+def test_version_1_database_is_upgraded_and_keeps_its_data(tmp_path: Path) -> None:
+    # Make a database exactly as version 1 of the program did, with one old scan in it.
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(db.SCHEMA_V1)
+    old.execute("PRAGMA user_version = 1")
+    old.execute("INSERT INTO users (name, created_at) VALUES ('me', 'then')")
+    old.execute("INSERT INTO scans (user_id, photo_file, scanned_at) VALUES (1, 'old.jpg', 'then')")
+    old.commit()
+    old.close()
+
+    con = db.connect(path)  # opening it runs the missing upgrade steps
+    assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    assert con.execute("SELECT photo_file, scanned_by FROM scans").fetchall() == [("old.jpg", None)]
+
+
+def test_scan_records_who_scanned(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me, alex = db.user_id(con, "me"), db.add_user(con, "alex")
+    db.share(con, me, alex, "edit")
+    db.save_scan(con, alex, me, "a.jpg", [db.ScanCardRecord("[]", "c1", 0.9, "c1")], small_catalog_db)
+    assert con.execute("SELECT user_id, scanned_by FROM scans").fetchone() == (me, alex)

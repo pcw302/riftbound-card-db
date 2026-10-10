@@ -67,9 +67,18 @@ CREATE TABLE scan_cards (
 );
 """
 
+# Version 2: record WHO made a scan, not only whose collection it went into.
+# With 'edit' sharing someone else can add cards to your collection, so this
+# matters. Scans saved before version 2 keep scanned_by empty (NULL): unknown.
+SCHEMA_V2 = """
+ALTER TABLE scans ADD COLUMN scanned_by INTEGER REFERENCES users(id);
+"""
+
 # MIGRATIONS[i] is the SQL that upgrades a database from version i to i + 1.
+# Never edit an existing step (databases out there already ran it); add a new one.
 MIGRATIONS: list[str] = [
     SCHEMA_V1,  # 0 -> 1: empty file to first schema
+    SCHEMA_V2,  # 1 -> 2: scans.scanned_by
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -278,7 +287,8 @@ def save_scan(
     check_card_ids(catalog_db, chosen_ids)
     with con:
         cursor = con.execute(
-            "INSERT INTO scans (user_id, photo_file, scanned_at) VALUES (?, ?, ?)", (owner_id, photo_file, now())
+            "INSERT INTO scans (user_id, scanned_by, photo_file, scanned_at) VALUES (?, ?, ?, ?)",
+            (owner_id, viewer_id, photo_file, now()),  # user_id = whose collection, scanned_by = who did it
         )
         scan_id = cursor.lastrowid
         assert scan_id is not None
