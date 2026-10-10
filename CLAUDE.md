@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a class project: a phone-friendly app where the user photographs several Riftbound cards. The app identifies each card and adds it to their personal collection. The course rules are in `~/CLAUDE.md`: uv only, one or two commands that run the whole workflow, loud validation with a suggested fix, reproducibility, and every decision must be explainable.
 
-The approved design is in `README.md` § Roadmap: Streamlit web app, OpenCV card detection, and CLIP image-embedding nearest-neighbour against official card images. There's a single user for now, with a `user_id` column kept for later. **Steps 1–2 are built:** the catalog pipeline, plus card images and the CLIP search index.
+The approved design is in `README.md` § Roadmap: Streamlit web app, OpenCV card detection, and CLIP image-embedding nearest-neighbour against official card images. There's a single user for now, with a `user_id` column kept for later. **Steps 1–3 are built:** the catalog pipeline, card images and the CLIP search index, single-card identification, and a synthetic accuracy benchmark.
 
 ## Commands
 
@@ -16,6 +16,7 @@ uv run riftbound-card-db update                # fetch -> validate -> build cata
 uv run riftbound-card-db update --source snapshot --catalog-only   # fully offline
 uv run pytest                                  # all tests (no network or model needed)
 uv run mypy                                    # type-check src/ and tests/
+uv run riftbound-card-db evaluate              # accuracy benchmark (~1 min, needs the index)
 uv run pytest tests/test_validate.py::test_missing_field   # a single test
 ```
 
@@ -48,7 +49,13 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - `embeddings.npy` (n×512, unit rows), `entries.json` (image to `card_ids`) and `manifest.json` (model, `catalog_sha256`, checksum).
   - `build_index()` reuses vectors for images it has already seen.
   - `load_index()` refuses an index that is stale, damaged or from another model.
-  - `Index.nearest()` performs the cosine-similarity search.
+  - `Index.nearest()` performs the cosine-similarity search. Pass `landscape=True/False` to restrict it to one card shape.
+  - Each entry has a `landscape` flag taken from the catalog's `orientation`.
+- `vision/identify.py`: `identify(crops, index, embedder)` handles rotation.
+  - It first stands each crop upright, then embeds it at 0/90/180/270°. The 0/180° views are searched among portrait cards and the 90/270° views among landscape cards, and the best score wins.
+  - `CONFIRM_BELOW = 0.80` sets when a match is flagged for confirmation.
+- `vision/synthetic.py`: `simulate_photo(card, rng)` makes seeded, realistic "phone photo" crops for the benchmark.
+- `vision/evaluate.py` and `cli evaluate`: the benchmark. It reports exact-printing top-1/top-3, same-name top-1, time per card, and a threshold table. Results are saved in `data/benchmarks/` (gitignored). **Re-run it after any change to the model, preprocessing or `identify` logic.**
 - The planned `collection.db` (user data) must stay a **separate** file, so rebuilding the catalog can never wipe a user's collection.
 
 ## Data facts (verified against the API, 2026-10)
@@ -57,5 +64,6 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - `classification.domain` is a list.
 - `riftbound_id` is **not** unique. Only `id` is unique.
 - 71 cards are `landscape` (battlefields).
+- The last benchmark (seed 0, 300 photos) gave 96.3% top-1, 98.7% top-3 and 98.3% same-name. Most misses are the right card in another printing (Signature vs Overnumbered share the same art). "Nasus, Ascended" attracts several wrong matches, a known CLIP weakness; if accuracy needs to improve, try DINOv2 embeddings.
 - Different card records can share the same image (1,172 distinct images), so image matching can't tell those apart. The UI must let the user choose between them.
 - `tests/conftest.py` has `make_card(n, **{"dotted.key": value})` and `write_raw()` for building test fixtures.

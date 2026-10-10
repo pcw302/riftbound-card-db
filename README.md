@@ -2,7 +2,7 @@
 
 Photograph your Riftbound cards and the app identifies each one and adds it to your personal collection.
 
-**Status:** steps 1–2 of 7 are done. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, and builds the image-search index used to recognise cards. Photo scanning and the app come next (see [Roadmap](#roadmap)).
+**Status:** steps 1–3 of 7 are done. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, and builds the image-search index used to recognise cards. A single card photo can be identified and the accuracy is measured (`evaluate`). Finding several cards in one photo, and the app, come next (see [Roadmap](#roadmap)).
 
 ## Quickstart
 
@@ -36,6 +36,7 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `validate [--raw DIR]` | Checks a download (default: the newest one) and prints every problem it finds. |
 | `build [--raw DIR]` | Validates, then rebuilds `data/catalog.db` from scratch. |
 | `index` | Downloads missing card images into `data/images/` and updates the search index in `data/index/`. |
+| `evaluate [--samples N] [--seed S]` | Measures identification accuracy on simulated photos (about 1 minute for 300). Results are saved in `data/benchmarks/`. |
 
 ## How the data is validated
 
@@ -57,7 +58,33 @@ A pretrained AI image model, [CLIP](https://github.com/mlfoundations/open_clip) 
 - **Shared images:** some card records share one image, such as a card and its "(Metal)" printing. The index stores each image once, together with every card id that uses it.
 - **Out-of-date index:** the index records which catalog it was built from. If the catalog changes, the index is refused until `update` rebuilds it.
 
-**Early check:** 200 card images were blurred, darkened, tilted, cropped and re-compressed. The right card ranked first 95% of the time and in the top 3 98% of the time. Step 3 turns this into a repeatable benchmark.
+**Rotation:** the app can't know which way up a card was photographed. Each crop is compared at 0°, 90°, 180° and 270°, and the best match wins. Upright and upside-down views are only compared with portrait cards, and sideways views only with landscape battlefields. The benchmark showed this rule was needed.
+
+## Accuracy
+
+We don't have labelled photos of real cards yet, so `evaluate` creates them. Each official image is distorted the way a phone photo would be:
+- perspective, as if the phone isn't held flat;
+- slightly wrong corners, as a card detector would produce;
+- upside-down cards, and battlefields turned on their side;
+- dim or coloured light and shadows;
+- glare, blur and noise;
+- low resolution and JPEG compression.
+
+All randomness comes from one seed, so the same seed gives identical images and identical results.
+
+Result for `uv run riftbound-card-db evaluate` (300 photos, seed 0):
+
+| Measure | Result | Target |
+|---|---|---|
+| Right printing ranked 1st | 96.3% | ≥ 90% ✅ |
+| Right printing in the top 3 | 98.7% | ≥ 98% ✅ |
+| Right card name ranked 1st | 98.3% | — |
+| Time per card (CPU) | 0.14 s | ≤ 1 s ✅ |
+| Wrong-name matches flagged for confirmation | 100% | — |
+
+Most mistakes pick the right card but the wrong printing, such as Signature vs Overnumbered, which share the same artwork.
+
+**Confirmation threshold:** matches scoring below **0.80** are flagged ("please confirm"). In the benchmark, every match with the wrong card name scored below 0.80, at the cost of also flagging 24% of correct matches. The full threshold table is printed by `evaluate`.
 
 ## Reproducibility
 
@@ -67,7 +94,7 @@ Raw downloads are never modified, and `build` reads only from them. Building twi
 
 1. ~~Card catalog pipeline~~
 2. ~~Download card images and build an image-embedding index (CLIP)~~
-3. Identify a single cropped card photo, plus an automated accuracy benchmark
+3. ~~Identify a single cropped card photo, plus an automated accuracy benchmark~~
 4. Find several cards in one photo (OpenCV)
 5. Personal collection database and a `scan` command
 6. Streamlit web app: take a photo, confirm the matches, browse your collection
