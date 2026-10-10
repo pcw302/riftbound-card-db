@@ -8,3 +8,8 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Project data (rebuilt by `update`); data/snapshot/ is committed
+data/raw/
+data/*.db
+data/*.db.tmp

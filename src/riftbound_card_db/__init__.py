@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from riftbound-card-db!")
+"""Riftbound card scanner and collection app."""
