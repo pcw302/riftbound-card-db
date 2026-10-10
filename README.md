@@ -2,7 +2,7 @@
 
 Photograph your Riftbound cards and the app identifies each one and adds it to your personal collection.
 
-**Status:** steps 1–3 of 7 are done. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, and builds the image-search index used to recognise cards. A single card photo can be identified and the accuracy is measured (`evaluate`). Finding several cards in one photo, and the app, come next (see [Roadmap](#roadmap)).
+**Status:** steps 1–4 of 7 are done. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, and builds the image-search index used to recognise cards. It can find every card in a photo of several cards and identify each one, and `evaluate` measures how accurately. The personal collection and the app come next (see [Roadmap](#roadmap)).
 
 ## Quickstart
 
@@ -36,7 +36,7 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `validate [--raw DIR]` | Checks a download (default: the newest one) and prints every problem it finds. |
 | `build [--raw DIR]` | Validates, then rebuilds `data/catalog.db` from scratch. |
 | `index` | Downloads missing card images into `data/images/` and updates the search index in `data/index/`. |
-| `evaluate [--samples N] [--seed S]` | Measures identification accuracy on simulated photos (about 1 minute for 300). Results are saved in `data/benchmarks/`. |
+| `evaluate [--samples N] [--photos N] [--seed S]` | Measures accuracy on simulated photos (about 1.5 minutes). Results are saved in `data/benchmarks/`. |
 
 ## How the data is validated
 
@@ -48,6 +48,26 @@ Every run checks the data. If there's an error, it prints **all** the problems, 
 - **Warnings** don't stop the build: a set's listed card count that doesn't match, or stale duplicates being removed (see below).
 
 **Documented data choice:** the API lists some cards twice under the same `riftbound_id`. When one copy has a TCGplayer id and the other doesn't, the copy without one is a stale duplicate and is dropped (131 Vendetta cards as of 2026-10). Pairs that both have TCGplayer ids are real separate products, such as a normal and a "(Metal)" printing, and are both kept.
+
+## How cards are found in a photo
+
+Finding cards uses classic computer vision (OpenCV), not AI. A card is a large four-cornered shape with a card's proportions (63 × 88 mm).
+
+1. Shrink the photo to 1600 px.
+2. Mark possible card areas in two ways:
+   - **edges:** sharp changes in brightness;
+   - **table difference:** colours unlike the table, whose colour is estimated from the photo's border.
+3. Keep only outlines that look like a card:
+   - big enough;
+   - every corner 90° ± 25°;
+   - long and short sides in a card's ratio.
+
+   If one outline sits inside a bigger one (for example, a card's inner artwork), only the bigger one is kept.
+4. Flatten each card with a perspective warp into an upright 372×520 image.
+
+The two methods fail in different situations. Edges can lose part of a card's outline when the card blends into the table. Table difference struggles on dark tables, where black card borders look like the table. Using both finds more cards than either one alone.
+
+**Photo tips:** keep cards apart (not overlapping or touching), leave some table visible around them, and avoid strong glare.
 
 ## How cards are recognised
 
@@ -84,6 +104,17 @@ Result for `uv run riftbound-card-db evaluate` (300 photos, seed 0):
 
 Most mistakes pick the right card but the wrong printing, such as Signature vs Overnumbered, which share the same artwork.
 
+**Whole photos** (detection + identification, 3–6 cards per photo, half on light tables and half on dark). A card only counts as found if the detected outline overlaps the real card by at least 70% (IoU ≥ 0.7), so cutting out only the artwork doesn't count:
+
+| Measure | Seed 0 (40 photos, 170 cards) | Seeds 0–2 (120 photos, 540 cards) | Target |
+|---|---|---|---|
+| Cards found | 95.9% | 95.2% | ≥ 95% ✅ |
+| Cards found and identified as the exact printing | 95.9% | — | — |
+| False detections | 2 | 7 | — |
+| Time per photo (CPU) | 0.67 s | — | ≤ 5 s ✅ |
+
+**Known weakness:** most missed cards are borderless full-art printings with soft edges on a table of similar colour. The app will show what it found, so the user can retake the photo. A small trained detector (e.g. YOLO trained on the simulated photos) is the upgrade path if real photos show this matters.
+
 **Confirmation threshold:** matches scoring below **0.80** are flagged ("please confirm"). In the benchmark, every match with the wrong card name scored below 0.80, at the cost of also flagging 24% of correct matches. The full threshold table is printed by `evaluate`.
 
 ## Reproducibility
@@ -95,7 +126,7 @@ Raw downloads are never modified, and `build` reads only from them. Building twi
 1. ~~Card catalog pipeline~~
 2. ~~Download card images and build an image-embedding index (CLIP)~~
 3. ~~Identify a single cropped card photo, plus an automated accuracy benchmark~~
-4. Find several cards in one photo (OpenCV)
+4. ~~Find several cards in one photo (OpenCV)~~
 5. Personal collection database and a `scan` command
 6. Streamlit web app: take a photo, confirm the matches, browse your collection
 7. Benchmark on real photos
