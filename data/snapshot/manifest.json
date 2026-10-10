@@ -1,0 +1,8 @@
+{
+ "source": "https://api.riftcodex.com",
+ "fetched_at": "2026-10-10T18:27:41.019509+00:00",
+ "files": {
+  "cards.json": "55765ffbb4edaa7add16ff2ae23d0b1457a9713fbfe507f137368edec54e9677",
+  "sets.json": "cb7a8e415d6a1779b13eeef21d90db433078f3ee0c2f7eb8cc00f1ace5f1c2e5"
+ }
+}
