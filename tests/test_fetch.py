@@ -1,0 +1,60 @@
+"""Fetch tests use httpx.MockTransport, so they never touch the network."""
+
+import json
+
+import httpx
+import pytest
+
+from conftest import BASE_SET, make_card
+from riftbound_card_db.catalog.checks import validate_raw
+from riftbound_card_db.catalog.fetch import API_URL, fetch_catalog
+from riftbound_card_db.errors import PipelineError
+
+
+def fake_api(cards: list[dict], page_size: int = 2):
+    """A tiny fake of the Riftcodex API that pages results like the real one."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        items = cards if request.url.path == "/cards" else [BASE_SET]
+        page = int(request.url.params["page"])
+        pages = max(1, -(-len(items) // page_size))
+        chunk = items[(page - 1) * page_size: page * page_size]
+        return httpx.Response(200, json={"items": chunk, "total": len(items), "page": page, "size": page_size, "pages": pages})
+
+    return handler
+
+
+def client_for(handler) -> httpx.Client:
+    return httpx.Client(base_url=API_URL, transport=httpx.MockTransport(handler))
+
+
+def test_fetch_collects_every_page(tmp_path):
+    cards = [make_card(n) for n in range(1, 6)]  # 5 cards over 3 pages of 2
+    raw = fetch_catalog(tmp_path, client_for(fake_api(cards)))
+    saved = json.loads((raw / "cards.json").read_text())
+    assert [c["id"] for c in saved["items"]] == ["c1", "c2", "c3", "c4", "c5"]
+    # The saved folder passes validation, so the manifest checksums are right.
+    # (5 cards vs the set's card_count of 3 is only a warning.)
+    assert len(validate_raw(raw).cards) == 5
+
+
+def test_http_error_suggests_snapshot(tmp_path):
+    client = client_for(lambda request: httpx.Response(500))
+    with pytest.raises(PipelineError) as exc:
+        fetch_catalog(tmp_path, client)
+    assert "HTTP 500" in str(exc.value) and "--source snapshot" in str(exc.value)
+    assert list(tmp_path.iterdir()) == []  # nothing half-saved
+
+
+def test_unreachable_api_suggests_snapshot(tmp_path):
+    def handler(request):
+        raise httpx.ConnectError("no network")
+
+    with pytest.raises(PipelineError, match="--source snapshot"):
+        fetch_catalog(tmp_path, client_for(handler))
+
+
+def test_unexpected_response_shape(tmp_path):
+    client = client_for(lambda request: httpx.Response(200, json={"cards": []}))
+    with pytest.raises(PipelineError, match="Unexpected response shape"):
+        fetch_catalog(tmp_path, client)
