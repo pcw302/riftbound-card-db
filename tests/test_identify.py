@@ -14,7 +14,8 @@ from PIL import Image
 from riftbound_card_db.vision.evaluate import format_report, run_benchmark
 from riftbound_card_db.vision.identify import CONFIRM_BELOW, Identification, Match, identify
 from riftbound_card_db.vision.index import Entry, Index
-from riftbound_card_db.vision.synthetic import OUTPUT_SIZE, simulate_photo
+from riftbound_card_db.vision.detect import OUTPUT_SIZE
+from riftbound_card_db.vision.synthetic import simulate_photo
 
 RED, BLUE, GREEN, YELLOW, PURPLE = (220, 30, 30), (30, 30, 220), (30, 200, 30), (230, 220, 40), (140, 40, 160)
 

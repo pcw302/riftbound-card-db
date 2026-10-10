@@ -1,4 +1,7 @@
-"""Measure identification accuracy on simulated photos (`uv run riftbound-card-db evaluate`).
+"""Measure accuracy on simulated photos (`uv run riftbound-card-db evaluate`).
+
+Two benchmarks: single cards (identification only, below) and whole photos
+with several cards (detection + identification, further down).
 
 For a seeded random sample of official images, make one simulated photo each
 (vision/synthetic.py), identify it, and compare with the right answer.
@@ -21,13 +24,15 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image
 
+from riftbound_card_db.vision.detect import detect_cards
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.identify import CONFIRM_BELOW, identify
 from riftbound_card_db.vision.index import Index
-from riftbound_card_db.vision.synthetic import simulate_photo
+from riftbound_card_db.vision.synthetic import simulate_photo, simulate_scene
 
 # Success criteria from the project plan, for identifying single cards.
 TARGET_TOP1 = 0.90
@@ -152,10 +157,118 @@ def format_report(result: BenchmarkResult) -> str:
     return "\n".join(lines)
 
 
-def save_result(result: BenchmarkResult, out_dir: Path) -> Path:
+# --- Whole-photo benchmark: detection + identification -----------------------
+
+TARGET_DETECTION_RECALL = 0.95
+TARGET_SECONDS_PER_PHOTO = 5.0
+
+
+@dataclass
+class SceneResult:
+    seed: int
+    photos: int
+    cards: int
+    detection_recall: float  # share of cards that were found
+    false_detections: int  # things detected that aren't a card
+    end_to_end_top1: float  # share of cards found AND identified as the exact printing
+    recall_light_table: float
+    recall_dark_table: float
+    seconds_per_photo: float
+
+    def passed(self) -> bool:
+        return self.detection_recall >= TARGET_DETECTION_RECALL and self.seconds_per_photo <= TARGET_SECONDS_PER_PHOTO
+
+
+MIN_IOU = 0.7  # a detection counts as finding a card if their outlines overlap this much
+
+
+def iou(a: np.ndarray, b: np.ndarray) -> float:
+    """Intersection over union of two convex 4-corner outlines: 1 = identical, 0 = no overlap."""
+    intersection, _ = cv2.intersectConvexConvex(a.astype(np.float32), b.astype(np.float32))
+    union = float(cv2.contourArea(a)) + float(cv2.contourArea(b)) - intersection
+    return float(intersection / union) if union > 0 else 0.0
+
+
+def matching_truth(corners: np.ndarray, truths: list[np.ndarray]) -> int | None:
+    """Index of the true card this detection outlines, or None if it overlaps no card well enough.
+
+    Overlap rather than "centre inside the card", so that cutting out only part
+    of a card (e.g. just its artwork) doesn't count as finding it.
+    """
+    overlaps = [iou(corners, truth) for truth in truths]
+    best = int(np.argmax(overlaps))
+    return best if overlaps[best] >= MIN_IOU else None
+
+
+def run_scene_benchmark(image_dir: Path, index: Index, embedder: ImageEmbedder, photos: int, seed: int) -> SceneResult:
+    rng = np.random.default_rng(seed)
+    found_light: list[bool] = []
+    found_dark: list[bool] = []
+    correct: list[bool] = []
+    false_detections = 0
+    seconds = 0.0
+    for p in range(photos):
+        light = p % 2 == 0  # half the photos on a light table, half on a dark one
+        chosen = rng.choice(len(index.entries), size=int(rng.integers(3, 7)), replace=False)
+        truths_entries = [index.entries[int(i)] for i in chosen]
+        cards = []
+        for entry in truths_entries:
+            with Image.open(image_dir / entry.image) as card:
+                cards.append(card.convert("RGB"))
+        scene, true_corners = simulate_scene(cards, rng, light_table=light)
+
+        start = time.perf_counter()
+        detections = detect_cards(scene)
+        results = identify([d.crop for d in detections], index, embedder)
+        seconds += time.perf_counter() - start
+
+        found = [False] * len(cards)
+        right = [False] * len(cards)
+        for detection, result in zip(detections, results):
+            i = matching_truth(detection.corners, true_corners)
+            if i is None or found[i]:
+                false_detections += 1
+                continue
+            found[i] = True
+            right[i] = result.best.entry.image == truths_entries[i].image
+        (found_light if light else found_dark).extend(found)
+        correct.extend(right)
+
+    return SceneResult(
+        seed=seed,
+        photos=photos,
+        cards=len(correct),
+        detection_recall=share(found_light + found_dark),
+        false_detections=false_detections,
+        end_to_end_top1=share(correct),
+        recall_light_table=share(found_light),
+        recall_dark_table=share(found_dark),
+        seconds_per_photo=seconds / photos,
+    )
+
+
+def format_scene_report(result: SceneResult) -> str:
+    def mark(ok: bool) -> str:
+        return "PASS" if ok else "FAIL"
+
+    return "\n".join([
+        f"Whole-photo benchmark: {result.photos} simulated photos with {result.cards} cards, seed {result.seed}",
+        f"  cards found            {result.detection_recall:6.1%}   target >= {TARGET_DETECTION_RECALL:.0%}  "
+        f"{mark(result.detection_recall >= TARGET_DETECTION_RECALL)}",
+        f"    on a light table     {result.recall_light_table:6.1%}",
+        f"    on a dark table      {result.recall_dark_table:6.1%}",
+        f"  false detections       {result.false_detections}",
+        f"  found and identified   {result.end_to_end_top1:6.1%}  (exact printing, top-1)",
+        f"  time per photo         {result.seconds_per_photo:6.2f} s  target <= {TARGET_SECONDS_PER_PHOTO:.0f} s  "
+        f"{mark(result.seconds_per_photo <= TARGET_SECONDS_PER_PHOTO)}",
+        f"Overall: {mark(result.passed())}",
+    ])
+
+
+def save_results(single: BenchmarkResult, scenes: SceneResult, out_dir: Path) -> Path:
     """Keep every run's numbers, so changes to the model or settings can be compared."""
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    path = out_dir / f"{stamp}-seed{result.seed}.json"
-    path.write_text(json.dumps(asdict(result), indent=1), encoding="utf-8")
+    path = out_dir / f"{stamp}-seed{single.seed}.json"
+    path.write_text(json.dumps({"single_cards": asdict(single), "photos": asdict(scenes)}, indent=1), encoding="utf-8")
     return path

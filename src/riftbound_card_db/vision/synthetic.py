@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-OUTPUT_SIZE = (372, 520)  # width, height: what the card detector will produce (portrait)
+from riftbound_card_db.vision.detect import OUTPUT_SIZE
 
 
 def perspective(card: np.ndarray, rng: np.random.Generator, corner_jitter: float) -> np.ndarray:
@@ -95,3 +95,79 @@ def simulate_photo(card: Image.Image, rng: np.random.Generator, corner_jitter: f
         img = glare(img, rng)
     img = blur_and_noise(img, rng)
     return low_resolution_jpeg(img, rng)
+
+
+# --- Whole photos with several cards, for benchmarking detection -------------
+
+SCENE_SIZE = (1600, 1200)  # width, height: a 4:3 phone photo, already shrunk
+
+
+def table(rng: np.random.Generator, light: bool) -> np.ndarray:
+    """A plain table surface: one colour, a gentle gradient and some texture."""
+    w, h = SCENE_SIZE
+    base = rng.uniform(170, 235, size=3) if light else rng.uniform(15, 70, size=3)
+    ys, xs = np.mgrid[0:h, 0:w]
+    gradient = 1 + rng.uniform(-0.15, 0.15) * (xs / w - 0.5) + rng.uniform(-0.15, 0.15) * (ys / h - 0.5)
+    texture = cv2.GaussianBlur(rng.normal(0, 8, size=(h, w)).astype(np.float32), (0, 0), 3)
+    surface: np.ndarray = np.clip(base[None, None, :] * gradient[..., None] + texture[..., None], 0, 255)
+    return surface.astype(np.uint8)
+
+
+def place_card(scene: np.ndarray, card: np.ndarray, corners: np.ndarray) -> None:
+    """Draw `card` onto `scene` so its corners land on `corners` (clockwise from top-left)."""
+    h, w = card.shape[:2]
+    src = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
+    matrix = cv2.getPerspectiveTransform(src, corners.astype(np.float32))
+    size = (scene.shape[1], scene.shape[0])
+    warped = cv2.warpPerspective(card, matrix, size)
+    mask = cv2.warpPerspective(np.full((h, w), 255, np.uint8), matrix, size)
+    scene[mask > 0] = warped[mask > 0]
+
+
+def card_corners(rng: np.random.Generator, cell: tuple[float, float, float, float], card_hw: tuple[int, int]) -> np.ndarray:
+    """Corners of one card placed inside a grid cell (x, y, width, height): random size, angle and offset."""
+    x, y, cw, ch = cell
+    h, w = card_hw
+    angle = rng.uniform(-25, 25) + (90 if rng.random() < 0.15 else 0)  # some cards lie sideways
+    theta = np.radians(angle)
+    # Largest scale at which the rotated card still fits in the cell, then a bit smaller.
+    fit_w = abs(w * np.cos(theta)) + abs(h * np.sin(theta))
+    fit_h = abs(w * np.sin(theta)) + abs(h * np.cos(theta))
+    scale = min(cw / fit_w, ch / fit_h) * rng.uniform(0.7, 0.92)
+    centre = np.array([x + cw / 2, y + ch / 2]) + rng.uniform(-0.05, 0.05, size=2) * [cw, ch]
+    half = np.array([[-w, -h], [w, -h], [w, h], [-w, h]], dtype=np.float64) / 2 * scale
+    rotation = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
+    corners: np.ndarray = half @ rotation.T + centre
+    return corners.astype(np.float32)
+
+
+def simulate_scene(
+    cards: list[Image.Image], rng: np.random.Generator, light_table: bool
+) -> tuple[Image.Image, list[np.ndarray]]:
+    """A photo of up to 6 cards on a table, plus each card's true corners in the photo.
+
+    Cards are placed in separate cells of a 3x2 grid, so they never overlap
+    (the app will ask users not to overlap cards).
+    """
+    if len(cards) > 6:
+        raise ValueError("at most 6 cards per scene")
+    w, h = SCENE_SIZE
+    scene = table(rng, light_table)
+    cells = [(col * w / 3, row * h / 2, w / 3, h / 2) for row in range(2) for col in range(3)]
+    chosen = rng.choice(len(cells), size=len(cards), replace=False)
+    truth = []
+    for card, cell_index in zip(cards, chosen):
+        img = np.asarray(card.convert("RGB"))
+        if rng.random() < 0.25:
+            img = np.ascontiguousarray(np.rot90(img, k=2))  # upside down
+        corners = card_corners(rng, cells[int(cell_index)], img.shape[:2])
+        place_card(scene, img, corners)
+        truth.append(corners)
+    scene = lighting(scene, rng)
+    if rng.random() < 0.5:
+        scene = glare(scene, rng)
+    scene = blur_and_noise(scene, rng)
+    buffer = io.BytesIO()
+    Image.fromarray(scene).save(buffer, "JPEG", quality=int(rng.integers(60, 91)))
+    buffer.seek(0)
+    return Image.open(buffer).convert("RGB"), truth

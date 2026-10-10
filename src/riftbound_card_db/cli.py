@@ -12,7 +12,13 @@ from riftbound_card_db.catalog.fetch import fetch_catalog
 from riftbound_card_db.catalog.images import download_images
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.embed import Embedder
-from riftbound_card_db.vision.evaluate import format_report, run_benchmark, save_result
+from riftbound_card_db.vision.evaluate import (
+    format_report,
+    format_scene_report,
+    run_benchmark,
+    run_scene_benchmark,
+    save_results,
+)
 from riftbound_card_db.vision.index import build_index, load_index
 
 
@@ -83,10 +89,14 @@ def cmd_update(args: argparse.Namespace) -> None:
 def cmd_evaluate(args: argparse.Namespace) -> None:
     catalog_db = args.data_dir / "catalog.db"
     index = load_index(catalog_db, args.data_dir / "index")
-    print(f"Simulating {args.samples} card photos (seed {args.seed}) and identifying them...")
-    result = run_benchmark(catalog_db, args.data_dir / "images", index, Embedder(), args.samples, args.seed)
-    print(format_report(result))
-    print(f"Saved to {save_result(result, args.data_dir / 'benchmarks')}")
+    embedder = Embedder()
+    print(f"Simulating {args.samples} single-card photos (seed {args.seed}) and identifying them...")
+    single = run_benchmark(catalog_db, args.data_dir / "images", index, embedder, args.samples, args.seed)
+    print(format_report(single))
+    print(f"\nSimulating {args.photos} photos of several cards (seed {args.seed}), detecting and identifying...")
+    scenes = run_scene_benchmark(args.data_dir / "images", index, embedder, args.photos, args.seed)
+    print(format_scene_report(scenes))
+    print(f"\nSaved to {save_results(single, scenes, args.data_dir / 'benchmarks')}")
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -108,8 +118,9 @@ def make_parser() -> argparse.ArgumentParser:
         "--catalog-only", action="store_true",
         help="skip image download and indexing (needed for a fully offline run)",
     )
-    p = sub.add_parser("evaluate", help="measure identification accuracy on simulated photos")
+    p = sub.add_parser("evaluate", help="measure detection and identification accuracy on simulated photos")
     p.add_argument("--samples", type=int, default=300, help="number of simulated photos (default: 300)")
+    p.add_argument("--photos", type=int, default=40, help="number of simulated multi-card photos (default: 40)")
     p.add_argument("--seed", type=int, default=0, help="random seed; the same seed gives the same photos")
     return parser
 
