@@ -49,12 +49,22 @@ class Index:
 
         landscape=True/False only considers landscape/portrait entries; None considers all.
         """
-        scores = vectors @ self.embeddings.T  # dot product of unit vectors = cosine similarity
+        # One matrix multiply compares every query with every card at once:
+        # scores[i, j] = query i . entry j, and a dot product of unit vectors = cosine similarity.
+        scores = vectors @ self.embeddings.T
         if landscape is not None:
             other_shape = np.array([e.landscape != landscape for e in self.entries])
             scores[:, other_shape] = -np.inf  # never chosen
+        # argsort sorts ascending, so sort the negated scores to get the highest first,
+        # then keep the first k columns: the k best entries for each query.
         top = np.argsort(-scores, axis=1)[:, :k]
-        return [[(self.entries[j], float(scores[i, j])) for j in row] for i, row in enumerate(top)]
+        results = []
+        for query_number, best_columns in enumerate(top):
+            best = []
+            for column in best_columns:
+                best.append((self.entries[column], float(scores[query_number, column])))
+            results.append(best)
+        return results
 
 
 def catalog_sha256(catalog_db: Path) -> str:
@@ -79,8 +89,10 @@ def catalog_entries(catalog_db: Path) -> list[Entry]:
     by_image: dict[str, list[str]] = defaultdict(list)
     landscape: dict[str, bool] = {}
     for card_id, url, orientation in rows:
-        by_image[image_file_name(url)].append(card_id)
-        landscape[image_file_name(url)] = orientation == "landscape"
+        image = image_file_name(url)
+        by_image[image].append(card_id)
+        landscape[image] = orientation == "landscape"
+    # Sorted by image file name.
     return [Entry(image, card_ids, landscape[image]) for image, card_ids in sorted(by_image.items())]
 
 
@@ -117,7 +129,7 @@ def build_index(
     up-to-date run doesn't spend ~10 s loading the model. Tests pass a fake.
     """
     entries = catalog_entries(catalog_db)
-    missing = [e.image for e in entries if not (image_dir / e.image).is_file()]
+    missing = [entry.image for entry in entries if not (image_dir / entry.image).is_file()]
     if missing:
         raise PipelineError(
             f"{len(missing)} card image(s) are missing from {image_dir}, e.g. {missing[0]}.",
@@ -125,22 +137,23 @@ def build_index(
         )
 
     known = previous_vectors(index_dir)
-    new = [e for e in entries if e.image not in known]
+    new = [entry for entry in entries if entry.image not in known]
     if new:
         embedder = make_embedder()
         images = []
-        for e in new:
-            with Image.open(image_dir / e.image) as im:
-                images.append(im.convert("RGB"))
-        for e, vector in zip(new, embedder.embed(images)):
-            known[e.image] = vector
-    embeddings = np.stack([known[e.image] for e in entries]).astype(np.float32)
+        for entry in new:
+            with Image.open(image_dir / entry.image) as image:
+                images.append(image.convert("RGB"))
+        for entry, vector in zip(new, embedder.embed(images)):
+            known[entry.image] = vector
+    embeddings = np.stack([known[entry.image] for entry in entries]).astype(np.float32)
 
     index_dir.mkdir(parents=True, exist_ok=True)
     np.save(index_dir / "embeddings.npy", embeddings)
-    (index_dir / "entries.json").write_text(
-        json.dumps([{"image": e.image, "card_ids": e.card_ids, "landscape": e.landscape} for e in entries], indent=1), encoding="utf-8"
-    )
+    entries_json = []
+    for entry in entries:
+        entries_json.append({"image": entry.image, "card_ids": entry.card_ids, "landscape": entry.landscape})
+    (index_dir / "entries.json").write_text(json.dumps(entries_json, indent=1), encoding="utf-8")
     manifest = {
         "model": MODEL_NAME,
         "pretrained": PRETRAINED,
@@ -173,6 +186,7 @@ def load_index(catalog_db: Path, index_dir: Path) -> Index:
 
     embeddings = np.load(index_dir / "embeddings.npy")
     try:
+        # Each JSON object's keys are Entry's field names, so ** passes them as arguments.
         entries = [Entry(**e) for e in json.loads((index_dir / "entries.json").read_text(encoding="utf-8"))]
     except (OSError, ValueError, TypeError) as e:  # missing file, bad JSON, or entries of the wrong shape
         raise PipelineError(f"The search index's entries.json is unreadable ({e}).", UPDATE_FIX) from e

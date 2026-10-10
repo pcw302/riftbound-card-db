@@ -55,10 +55,16 @@ class Embedder:
         """Return an (n, 512) float32 array of unit-length vectors, one row per image."""
         vectors = []
         for start in range(0, len(images), BATCH_SIZE):
-            batch = torch.stack([self.preprocess(pad_to_square(im)) for im in images[start:start + BATCH_SIZE]])
+            batch_images = images[start:start + BATCH_SIZE]
+            # CLIP's own preprocessing: resize to 224x224 and turn into a normalised tensor.
+            tensors = [self.preprocess(pad_to_square(image)) for image in batch_images]
+            batch = torch.stack(tensors)  # one (batch size, 3, 224, 224) tensor
             with torch.no_grad():  # no gradients needed when we aren't training: faster, less memory
                 features = self.model.encode_image(batch)
             # Unit length means a dot product between two vectors is their cosine similarity.
+            # keepdim keeps the shape (n, 1), so each row is divided by its own length.
             features = features / features.norm(dim=-1, keepdim=True)
             vectors.append(features.numpy().astype(np.float32))
-        return np.concatenate(vectors) if vectors else np.zeros((0, 512), dtype=np.float32)
+        if not vectors:
+            return np.zeros((0, 512), dtype=np.float32)  # no images: an empty (0, 512) array
+        return np.concatenate(vectors)

@@ -53,20 +53,38 @@ def identify(crops: list[Image.Image], index: Index, embedder: ImageEmbedder) ->
     if not crops:
         return []
     # Stand every crop on its short side first, so 0/180 really means "portrait".
-    crops = [crop.rotate(90, expand=True) if crop.width > crop.height else crop for crop in crops]
-    # One batch with every rotation of every crop: [crop0@0, crop0@90, ..., crop1@0, ...]
-    rotated = [crop.rotate(angle, expand=True) for crop in crops for angle in ROTATIONS]
+    upright = []
+    for crop in crops:
+        if crop.width > crop.height:
+            crop = crop.rotate(90, expand=True)
+        upright.append(crop)
+
+    # Embed every rotation of every crop in ONE batch (much faster than one call per image).
+    # The batch is ordered crop by crop: [crop0 @ 0, crop0 @ 90, crop0 @ 180, crop0 @ 270, crop1 @ 0, ...]
+    rotated = []
+    for crop in upright:
+        for angle in ROTATIONS:
+            rotated.append(crop.rotate(angle, expand=True))
     vectors = embedder.embed(rotated)
-    n = len(ROTATIONS)
-    # Results per rotation, each searched among cards of the matching shape.
-    by_rotation = {
-        r: index.nearest(vectors[r::n], k=TOP_K, landscape=ROTATIONS[r] in (90, 270)) for r in range(n)
-    }
+
+    # So the vectors for rotation number r are rows r, r + 4, r + 8, ...: that is vectors[r::4].
+    # Each rotation is searched separately: 90/270 among landscape cards, 0/180 among portrait cards.
+    rotation_count = len(ROTATIONS)
+    results_per_rotation = []  # results_per_rotation[r][crop_number] = top-k list of (entry, score)
+    for r, angle in enumerate(ROTATIONS):
+        vectors_at_angle = vectors[r::rotation_count]
+        sideways = angle in (90, 270)
+        results_per_rotation.append(index.nearest(vectors_at_angle, k=TOP_K, landscape=sideways))
 
     identifications = []
-    for i in range(len(crops)):
-        per_rotation = [by_rotation[r][i] for r in range(n)]
-        best_r = max(range(n), key=lambda r: per_rotation[r][0][1])
-        matches = [Match(entry, score) for entry, score in per_rotation[best_r]]
+    for crop_number in range(len(upright)):
+        # Pick the rotation whose best match scores highest (the first one wins a tie).
+        best_r = 0
+        for r in range(1, rotation_count):
+            best_score_here = results_per_rotation[r][crop_number][0][1]
+            best_score_so_far = results_per_rotation[best_r][crop_number][0][1]
+            if best_score_here > best_score_so_far:
+                best_r = r
+        matches = [Match(entry, score) for entry, score in results_per_rotation[best_r][crop_number]]
         identifications.append(Identification(matches=matches, rotation=ROTATIONS[best_r]))
     return identifications
