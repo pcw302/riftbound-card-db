@@ -11,7 +11,7 @@ from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.fetch import fetch_catalog
 from riftbound_card_db.catalog.images import download_images
-from riftbound_card_db.catalog.lookup import card_details, search_by_name
+from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import (
     load_photo,
@@ -37,7 +37,10 @@ from riftbound_card_db.vision.train_detector import train, write_dataset
 
 def latest_raw_dir(data_dir: Path) -> Path:
     raw_root = data_dir / "raw"
-    folders = sorted(p for p in raw_root.glob("*") if p.is_dir()) if raw_root.is_dir() else []
+    if raw_root.is_dir():
+        folders = sorted(path for path in raw_root.glob("*") if path.is_dir())
+    else:
+        folders = []
     if not folders:
         raise PipelineError(
             f"No downloaded data found in {raw_root}.",
@@ -110,20 +113,25 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
     scenes = []
     for detector in detectors:
         print(f"\nSimulating {args.photos} photos of several cards (seed {args.seed}), {detector.name} detector...")
-        scenes.append(run_scene_benchmark(args.data_dir / "images", index, embedder, detector, args.photos, args.seed))
+        result = run_scene_benchmark(args.data_dir / "images", index, embedder, detector, args.photos, args.seed)
+        scenes.append(result)
     print(format_scene_report(scenes))
-    print(f"\nSaved to {save_results(single, scenes, args.data_dir / 'benchmarks')}")
+    saved_to = save_results(single, scenes, args.data_dir / "benchmarks")
+    print(f"\nSaved to {saved_to}")
 
 
 def make_detector(name: str) -> CardDetector:
-    return AIDetector() if name == "ai" else ClassicDetector()
+    if name == "ai":
+        return AIDetector()
+    return ClassicDetector()
 
 
 def cmd_scan(args: argparse.Namespace) -> None:
     catalog_db = args.data_dir / "catalog.db"
     con = db.connect(args.data_dir / "collection.db")
+    owner_name = args.owner or args.user  # your own collection unless --owner is given
     viewer = db.user_id(con, args.user)
-    owner = db.user_id(con, args.owner or args.user)
+    owner = db.user_id(con, owner_name)
     db.require(db.can_edit(con, viewer, owner), "change this collection")  # check before the slow part
     index = load_index(catalog_db, args.data_dir / "index")
     photo_path = Path(args.photo)
@@ -135,17 +143,36 @@ def cmd_scan(args: argparse.Namespace) -> None:
     if args.auto:
         decisions = review_automatically(cards)
     else:
+        def search(text: str) -> list[CardInfo]:
+            return search_by_name(catalog_db, text)
+
         try:
-            decisions = review_interactively(cards, input, print, lambda text: search_by_name(catalog_db, text))
+            # input() asks the user, print() shows text: the terminal versions of ask/show.
+            decisions = review_interactively(cards, input, print, search)
         except (EOFError, KeyboardInterrupt) as e:  # Ctrl+D / Ctrl+C while answering
             raise PipelineError("Scan cancelled; nothing was saved.", "Run the scan again when you're ready.") from e
-    save_reviewed_scan(con, viewer, owner, photo_bytes, photo_path.suffix or ".jpg", args.data_dir / "scans", cards, decisions)
+    save_reviewed_scan(
+        con,
+        viewer_id=viewer,
+        owner_id=owner,
+        photo_bytes=photo_bytes,
+        photo_suffix=photo_path.suffix or ".jpg",
+        scans_dir=args.data_dir / "scans",
+        cards=cards,
+        decisions=decisions,
+    )
 
-    added = [d for d in decisions if d is not None]
-    details = card_details(catalog_db, added)
-    print(f"\nAdded {len(added)} card(s) to the collection of {args.owner or args.user!r}; skipped {len(decisions) - len(added)}.")
-    for card_id in added:
+    added_ids = [card_id for card_id in decisions if card_id is not None]
+    details = card_details(catalog_db, added_ids)
+    skipped = len(decisions) - len(added_ids)
+    print(f"\nAdded {len(added_ids)} card(s) to the collection of {owner_name!r}; skipped {skipped}.")
+    for card_id in added_ids:
         print(f"  + {details[card_id].label()}")
+
+
+def catalog_order(info: CardInfo) -> tuple[str, int, str]:
+    """Sort like a binder: by set, then collector number, then name."""
+    return info.set_id, info.collector_number, info.name
 
 
 def cmd_collection(args: argparse.Namespace) -> None:
@@ -156,12 +183,13 @@ def cmd_collection(args: argparse.Namespace) -> None:
         print(f"The collection of {owner_name!r} is empty. Add cards with `scan photo.jpg`.")
         return
     details = card_details(args.data_dir / "catalog.db", list(cards))
-    known = sorted((details[c] for c in cards if c in details), key=lambda d: (d.set_id, d.collector_number, d.name))
+    known = [details[card_id] for card_id in cards if card_id in details]
+    known.sort(key=catalog_order)
     print(f"Collection of {owner_name!r}: {sum(cards.values())} cards, {len(cards)} different\n")
     print(f"{'Qty':>3}  {'Set':<4} {'#':>4}  {'Rarity':<9} Name")
     for info in known:
         print(f"{cards[info.id]:>3}  {info.set_id:<4} {info.collector_number:>4}  {info.rarity:<9} {info.name}")
-    unknown = [c for c in cards if c not in details]
+    unknown = [card_id for card_id in cards if card_id not in details]
     if unknown:
         # A card can disappear from the catalog if the API removes it; keep it, but say so.
         print(f"\n{len(unknown)} card id(s) are no longer in the catalog: {', '.join(unknown)}")
@@ -205,11 +233,17 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", type=Path, default=Path("data"), help="where data is stored (default: data/)")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    # `p` is the parser of the sub-command being set up; each block below starts a new one.
     sub.add_parser("fetch", help="download the card catalog into data/raw/<timestamp>/")
-    for name, help_text in (("validate", "check a downloaded catalog"), ("build", "validate and build data/catalog.db")):
-        p = sub.add_parser(name, help=help_text)
-        p.add_argument("--raw", help="raw folder to use (default: newest in data/raw/)")
+
+    p = sub.add_parser("validate", help="check a downloaded catalog")
+    p.add_argument("--raw", help="raw folder to use (default: newest in data/raw/)")
+
+    p = sub.add_parser("build", help="validate and build data/catalog.db")
+    p.add_argument("--raw", help="raw folder to use (default: newest in data/raw/)")
+
     sub.add_parser("index", help="download missing card images and update the search index")
+
     p = sub.add_parser("update", help="fetch, build the catalog, and update the search index in one step")
     p.add_argument(
         "--source", choices=["api", "snapshot"], default="api",
@@ -219,6 +253,7 @@ def make_parser() -> argparse.ArgumentParser:
         "--catalog-only", action="store_true",
         help="skip image download and indexing (needed for a fully offline run)",
     )
+
     p = sub.add_parser("evaluate", help="measure detection and identification accuracy on simulated photos")
     p.add_argument("--samples", type=int, default=300, help="number of simulated photos (default: 300)")
     p.add_argument("--photos", type=int, default=40, help="number of simulated multi-card photos (default: 40)")
@@ -232,17 +267,21 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--owner", help="add to this user's collection instead (needs 'edit' permission)")
     p.add_argument("--auto", action="store_true", help="don't ask: add confident matches, skip unsure ones")
     p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+
     p = sub.add_parser("collection", help="list the cards in a collection")
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
     p.add_argument("--owner", help="show this user's collection instead (needs permission)")
+
     p = sub.add_parser("user", help="list users, or add one")
     p.add_argument("action", choices=["list", "add"])
     p.add_argument("name", nargs="?", help="name of the user to add")
+
     p = sub.add_parser("train-detector", help="train the AI card detector on simulated photos (about 2 hours)")
     p.add_argument("--photos", type=int, default=1200, help="training photos to render (default: 1200)")
     p.add_argument("--val-photos", type=int, default=200, help="validation photos (default: 200)")
     p.add_argument("--epochs", type=int, default=30, help="passes over the training photos (default: 30)")
     p.add_argument("--seed", type=int, default=0, help="random seed for photos and training")
+
     p = sub.add_parser("share", help="let another user see or edit your collection")
     p.add_argument("viewer", help="the user to share with")
     p.add_argument("--level", choices=["view", "edit", "none"], default="view", help="'none' removes access")
@@ -250,6 +289,8 @@ def make_parser() -> argparse.ArgumentParser:
     return parser
 
 
+# The value type is `object` because some commands return something (fetch returns
+# the new folder, for update to use); main() ignores it.
 COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "fetch": cmd_fetch,
     "validate": cmd_validate,
