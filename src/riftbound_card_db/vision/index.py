@@ -25,9 +25,20 @@ from PIL import Image
 from riftbound_card_db.catalog.images import image_file_name
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import JsonObject, read_json_object, sha256_of
+from riftbound_card_db.paths import MODELS_DIR
 from riftbound_card_db.vision.embed import MODEL_NAME, PRETRAINED, Embedder, ImageEmbedder
 
 UPDATE_FIX = "Run `uv run riftbound-card-db update` to rebuild the index."
+# The trained identification layer (see train_identifier.py). Used when the file exists.
+HEAD_PATH = MODELS_DIR / "identify_head.npy"
+
+
+def project(vectors: np.ndarray, head: np.ndarray) -> np.ndarray:
+    """Apply the identification layer: multiply by W, then scale each row back to length 1."""
+    projected: np.ndarray = vectors @ head.T
+    lengths: np.ndarray = np.linalg.norm(projected, axis=1, keepdims=True)
+    normalised: np.ndarray = projected / lengths
+    return normalised
 
 
 @dataclass
@@ -39,8 +50,21 @@ class Entry:
 
 @dataclass
 class Index:
-    embeddings: np.ndarray  # (n, 512), unit-length rows
+    embeddings: np.ndarray  # (n, 512), unit-length rows: what photos are compared with
     entries: list[Entry]
+    # With a trained identification layer: `embeddings` are the re-mapped vectors,
+    # raw_embeddings the plain CLIP ones (training needs those), head the layer itself.
+    raw_embeddings: np.ndarray | None = None
+    head: np.ndarray | None = None
+
+    def project(self, vectors: np.ndarray) -> np.ndarray:
+        """Re-map photo vectors the same way as the official ones (unchanged without a layer)."""
+        if self.head is None:
+            return vectors
+        return project(vectors, self.head)
+
+    def plain_clip_embeddings(self) -> np.ndarray:
+        return self.raw_embeddings if self.raw_embeddings is not None else self.embeddings
 
     def card_scores(self, vector: np.ndarray, card_ids: list[str]) -> dict[str, float]:
         """How similar `vector` is to the official picture of each of card_ids (missing cards are left out)."""
@@ -210,4 +234,12 @@ def load_index(catalog_db: Path, index_dir: Path) -> Index:
         raise PipelineError(f"The search index's entries.json is unreadable ({e}).", UPDATE_FIX) from e
     if embeddings.shape != (manifest["count"], 512) or len(entries) != manifest["count"]:
         raise PipelineError("The search index files don't agree on the number of cards.", UPDATE_FIX)
-    return Index(embeddings=embeddings, entries=entries)
+    if not HEAD_PATH.is_file():
+        return Index(embeddings=embeddings, entries=entries)
+    head = np.load(HEAD_PATH)
+    if head.shape != (512, 512):
+        raise PipelineError(
+            f"{HEAD_PATH} is not a 512 x 512 identification layer.",
+            "Get it again with `git pull`, or retrain it with `uv run riftbound-card-db train-identifier --install`.",
+        )
+    return Index(embeddings=project(embeddings, head), entries=entries, raw_embeddings=embeddings, head=head)

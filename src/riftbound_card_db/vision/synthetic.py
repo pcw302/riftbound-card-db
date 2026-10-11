@@ -38,6 +38,8 @@ def perspective(card: np.ndarray, rng: np.random.Generator, corner_jitter: float
     """Warp the card as if seen at a slight angle, with imperfect detected corners."""
     h, w = card.shape[:2]
     out_w, out_h = OUTPUT_SIZE
+    if w > h:  # a landscape card (only when kept landscape): keep its shape
+        out_w, out_h = out_h, out_w
     src = rectangle_corners(w, h)
     dst = rectangle_corners(out_w, out_h)
     # Move each corner by up to corner_jitter (a share of the card's width/height) in x and y.
@@ -120,16 +122,78 @@ def low_resolution_jpeg(img: np.ndarray, rng: np.random.Generator) -> Image.Imag
     return jpeg_round_trip(small, quality)
 
 
-def simulate_photo(card: Image.Image, rng: np.random.Generator, corner_jitter: float = 0.04) -> Image.Image:
-    """One realistic crop of `card`, as the card detector would hand it to identify()."""
+def simulate_photo(
+    card: Image.Image,
+    rng: np.random.Generator,
+    corner_jitter: float = 0.04,
+    turn_like_detector: bool = True,
+) -> Image.Image:
+    """One realistic crop of `card`, as the card detector would hand it to identify().
+
+    turn_like_detector=False keeps the card the right way up (and landscape cards
+    landscape): that's how identify() ends up looking at it after trying all four
+    rotations, so it's what the identification layer trains on. (False skips two
+    random draws, but True, the default, draws exactly as before.)
+    """
     img = np.asarray(card.convert("RGB"))
-    if img.shape[1] > img.shape[0]:  # landscape card: the detector stands it on its side
-        img = np.rot90(img, k=int(rng.choice([1, 3])))  # turned 90 degrees one way or the other
-    if rng.random() < 0.25:  # a quarter of cards are photographed upside down
-        img = np.rot90(img, k=2)
+    if turn_like_detector:
+        if img.shape[1] > img.shape[0]:  # landscape card: the detector stands it on its side
+            img = np.rot90(img, k=int(rng.choice([1, 3])))  # turned 90 degrees one way or the other
+        if rng.random() < 0.25:  # a quarter of cards are photographed upside down
+            img = np.rot90(img, k=2)
     img = perspective(np.ascontiguousarray(img), rng, corner_jitter)
     img = camera_effects(img, rng)
     return low_resolution_jpeg(img, rng)
+
+
+# --- Tough single-card photos: foil cards and tiny cards ----------------------
+# The first image found online (18 foil cards at about 190 px tall each) showed two
+# things simulate_photo() doesn't imitate: the rainbow shine of foil cards, and cards
+# that are tiny in the photo. These are used to train the identification layer
+# (train_identifier.py). simulate_photo() itself is unchanged, so the existing
+# benchmark photos stay exactly the same.
+
+
+def foil(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """A holographic rainbow shine across the card, in diagonal bands."""
+    h, w = img.shape[:2]
+    angle = rng.uniform(0, np.pi)
+    ys, xs = np.mgrid[0:h, 0:w]
+    # Distance along the band direction, as a fraction of the card size.
+    position = (xs * np.cos(angle) + ys * np.sin(angle)) / max(h, w)
+    band_count = rng.uniform(1.5, 4.0)
+    colour_position = (position * band_count + rng.uniform(0, 1)) % 1.0  # 0..1, repeating
+    hue = (colour_position * 180).astype(np.uint8)  # OpenCV's hue goes from 0 to 179
+    saturation = np.full_like(hue, 200)
+    value = np.full_like(hue, 255)
+    rainbow_hsv = np.stack([hue, saturation, value], axis=-1)
+    rainbow: np.ndarray = cv2.cvtColor(rainbow_hsv, cv2.COLOR_HSV2RGB).astype(np.float32)
+    strength = rng.uniform(0.15, 0.45)  # how strong the shine is
+    blended: np.ndarray = np.clip(img * (1 - strength) + rainbow * strength, 0, 255)
+    return blended.astype(np.uint8)
+
+
+def simulate_tough_photo(card: Image.Image, rng: np.random.Generator, turn_like_detector: bool = True) -> Image.Image:
+    """Like simulate_photo, but often foil, and with the card only 110-260 px tall in the photo."""
+    img = np.asarray(card.convert("RGB"))
+    if turn_like_detector:
+        if img.shape[1] > img.shape[0]:  # landscape card: the detector stands it on its side
+            img = np.rot90(img, k=int(rng.choice([1, 3])))
+        if rng.random() < 0.25:  # a quarter of cards are photographed upside down
+            img = np.rot90(img, k=2)
+    img = perspective(np.ascontiguousarray(img), rng, corner_jitter=0.04)
+    if rng.random() < 0.6:  # most cards in such photos are foil
+        img = foil(img, rng)
+    img = camera_effects(img, rng)
+    # The card is tiny in the photo, and the photo is JPEG-compressed...
+    height = int(rng.uniform(110, 260))
+    width = int(height * img.shape[1] / img.shape[0])
+    tiny = cv2.resize(img, (width, height), interpolation=cv2.INTER_AREA)
+    blurry = jpeg_round_trip(tiny, int(rng.integers(40, 86)))
+    # ...and the card detector's flattening step enlarges it back to the normal crop size.
+    if blurry.width > blurry.height:  # a landscape card kept landscape
+        return blurry.resize((OUTPUT_SIZE[1], OUTPUT_SIZE[0]), Image.Resampling.BICUBIC)
+    return blurry.resize(OUTPUT_SIZE, Image.Resampling.BICUBIC)
 
 
 # --- Whole photos with several cards, for benchmarking detection -------------

@@ -14,7 +14,7 @@ Two kinds of "right":
              error, and the user will be shown the top-3 to correct it.
 
 The report also says which confirmation threshold would catch how many wrong
-matches, which is how CONFIRM_BELOW in identify.py was chosen.
+matches, which is how the thresholds in identify.py were chosen.
 """
 
 import json
@@ -30,7 +30,7 @@ from PIL import Image
 
 from riftbound_card_db.vision.detect import CardDetector, Detection
 from riftbound_card_db.vision.embed import ImageEmbedder
-from riftbound_card_db.vision.identify import CONFIRM_BELOW, Identification, identify
+from riftbound_card_db.vision.identify import Identification, confirm_threshold, identify
 from riftbound_card_db.vision.index import Entry, Index
 from riftbound_card_db.vision.synthetic import simulate_photo, simulate_realistic_scene
 
@@ -142,14 +142,15 @@ def run_benchmark(
             wrong_name_scores.append(score)
 
     threshold_table = []
-    # Thresholds 0.70, 0.72, ..., 0.90 (arange stops *before* its end value, hence 0.905).
-    for threshold in np.arange(0.70, 0.905, 0.02):
+    # Thresholds 0.40, 0.45, ..., 0.90 (arange stops *before* its end value, hence 0.905).
+    for threshold in np.arange(0.40, 0.905, 0.05):
         right_flagged = share_below(right_scores, threshold)
         wrong_flagged = share_below(wrong_scores, threshold)
         threshold_table.append((round(threshold, 2), right_flagged, wrong_flagged))
 
+    confirm_below = confirm_threshold(index)
     if wrong_name_scores:
-        wrong_name_flagged = share_below(wrong_name_scores, CONFIRM_BELOW)
+        wrong_name_flagged = share_below(wrong_name_scores, confirm_below)
     else:
         wrong_name_flagged = 1.0  # no answers with the wrong name at all: nothing slipped through
 
@@ -160,9 +161,9 @@ def run_benchmark(
         top3=share(in_top3),
         same_name_top1=share(right_name),
         seconds_per_card=seconds_per_card,
-        confirm_below=CONFIRM_BELOW,
-        correct_flagged=share_below(right_scores, CONFIRM_BELOW),
-        wrong_flagged=share_below(wrong_scores, CONFIRM_BELOW),
+        confirm_below=confirm_below,
+        correct_flagged=share_below(right_scores, confirm_below),
+        wrong_flagged=share_below(wrong_scores, confirm_below),
         wrong_name_flagged=wrong_name_flagged,
         threshold_table=threshold_table,
         misses=misses,

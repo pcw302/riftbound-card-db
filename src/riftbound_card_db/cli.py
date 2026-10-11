@@ -334,6 +334,28 @@ def cmd_share(args: argparse.Namespace) -> None:
         print(f"{args.viewer!r} can now {args.level} the collection of {args.user!r}.")
 
 
+def cmd_train_identifier(args: argparse.Namespace) -> None:
+    from riftbound_card_db.vision.train_identifier import (  # slow import (PyTorch), see the note at the top
+        HEAD_PATH,
+        format_training_report,
+        install_head,
+        train_identifier,
+    )
+
+    catalog_db = args.data_dir / "catalog.db"
+    index = load_index(catalog_db, args.data_dir / "index")
+    run_dir = args.data_dir / "identifier_runs" / f"seed{args.seed}"
+    new_head, report = train_identifier(
+        index, args.data_dir / "images", Embedder(), run_dir, args.photos_per_card, args.epochs, args.seed
+    )
+    print(format_training_report(report))
+    if args.install:
+        print(f"Installed the new identification layer as {install_head(new_head)}")
+    else:
+        print(f"Trained layer saved to {new_head} (the layer in use was NOT changed).")
+        print(f"To use it: cp {new_head} {HEAD_PATH}  (or train with --install)")
+
+
 def cmd_train_detector(args: argparse.Namespace) -> None:
     from riftbound_card_db.vision.train_detector import (  # slow import, see the note at the top
         DETECTOR_PATH,
@@ -442,6 +464,12 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=0, help="random seed for photos and training")
     p.add_argument("--install", action="store_true", help="replace the detector in use with the newly trained one")
 
+    p = sub.add_parser("train-identifier", help="train the identification layer on simulated photos (~15 min)")
+    p.add_argument("--photos-per-card", type=positive_int, default=6, help="simulated photos per card (default: 6)")
+    p.add_argument("--epochs", type=positive_int, default=30, help="passes over the photos (default: 30)")
+    p.add_argument("--seed", type=int, default=0, help="random seed for photos and training")
+    p.add_argument("--install", action="store_true", help="use the newly trained layer from now on")
+
     p = sub.add_parser("share", help="let another user see or edit your collection")
     p.add_argument("viewer", help="the user to share with")
     p.add_argument("--level", choices=["view", "edit", "none"], default="view", help="'none' removes access")
@@ -466,6 +494,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "user": cmd_user,
     "share": cmd_share,
     "train-detector": cmd_train_detector,
+    "train-identifier": cmd_train_identifier,
 }
 
 

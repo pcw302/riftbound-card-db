@@ -13,7 +13,14 @@ from PIL import Image
 
 from conftest import HalvesEmbedder
 from riftbound_card_db.vision.evaluate import format_report, run_benchmark
-from riftbound_card_db.vision.identify import CONFIRM_BELOW, Identification, Match, identify
+from riftbound_card_db.vision.identify import (
+    CONFIRM_BELOW,
+    CONFIRM_BELOW_WITH_LAYER,
+    Identification,
+    Match,
+    confirm_threshold,
+    identify,
+)
 from riftbound_card_db.vision.index import Entry, Index
 from riftbound_card_db.vision.detect import OUTPUT_SIZE
 from riftbound_card_db.vision.synthetic import simulate_photo
@@ -125,3 +132,13 @@ def test_benchmark_runs_end_to_end(tmp_path: Path) -> None:
     assert result.samples == 3
     assert 0 <= result.top1 <= result.top3 <= 1
     assert "Identification benchmark: 3 simulated photos, seed 0" in format_report(result)
+
+
+
+def test_threshold_follows_the_identification_layer() -> None:
+    plain = make_index(CARDS)
+    with_layer = Index(embeddings=plain.embeddings, entries=plain.entries, head=np.eye(512, dtype=np.float32))
+    assert confirm_threshold(plain) == CONFIRM_BELOW
+    assert confirm_threshold(with_layer) == CONFIRM_BELOW_WITH_LAYER
+    [result] = identify([CARDS["red_blue"]], with_layer, HalvesEmbedder())
+    assert result.confirm_below == CONFIRM_BELOW_WITH_LAYER

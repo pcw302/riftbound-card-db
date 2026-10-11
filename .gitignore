@@ -24,3 +24,4 @@ data/detector_runs/
 data/detector_smoke/
 data/*.log
 data/real_photos/
+data/identifier_runs/
