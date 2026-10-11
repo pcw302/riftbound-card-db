@@ -80,6 +80,12 @@ class ScannedCard:
     def needs_confirmation(self) -> bool:
         return not self.confident
 
+    @property
+    def show_scores(self) -> bool:
+        """Show picture-similarity scores only when the picture decided. When the printed
+        code or name decided, a picture score says nothing about how sure the reading is."""
+        return self.source == FROM_IMAGE
+
 
 def scan_photo(
     photo: Image.Image,
@@ -246,9 +252,10 @@ def review_interactively(
         show(title)
         while True:
             for option_number, option in enumerate(options, start=1):
-                # Search results have no score of their own, so only the model's guesses show one.
+                # Only the picture match's guesses get a score: search results have none, and when
+                # the printed code or name decided the card, a picture score would only confuse.
                 is_model_guess = option in card.candidates
-                if is_model_guess:
+                if is_model_guess and card.show_scores:
                     score = f"  {option.score:.2f}"
                 else:
                     score = ""

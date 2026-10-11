@@ -234,7 +234,10 @@ def cmd_identify(args: argparse.Namespace) -> None:
         status = "NOT SURE, please check" if card.needs_confirmation else "confident"
         print(f"\nCard {number} ({status}, {how_identified(card)}):")
         for guess_number, candidate in enumerate(card.candidates[:3], 1):
-            print(f"   {guess_number}. {candidate.card.label()}   score {candidate.score:.2f}")
+            if card.show_scores:
+                print(f"   {guess_number}. {candidate.card.label()}   score {candidate.score:.2f}")
+            else:
+                print(f"   {guess_number}. {candidate.card.label()}")
         if card.several_printings:
             print("   (this picture is used by several printings; only you can tell which one)")
 

@@ -137,3 +137,12 @@ def test_nothing_readable_keeps_the_picture_match(one_card_photo: Image.Image, i
     [card] = scan_with(one_card_photo, index, catalog_db, text)
     assert card.source == FROM_IMAGE
     assert card.candidates[0].card.id == "c3"
+
+
+
+def test_scores_only_shown_for_picture_matches(one_card_photo: Image.Image, index: Index, catalog_db: Path) -> None:
+    [by_picture] = scan_with(one_card_photo, index, catalog_db, None)
+    assert by_picture.show_scores
+    text = CardText(code_card_ids=[], name_card_ids=["c3"], code_text="", name_text="Anivia", name_similarity=1.0)
+    [by_name] = scan_with(one_card_photo, index, catalog_db, text)
+    assert not by_name.show_scores
