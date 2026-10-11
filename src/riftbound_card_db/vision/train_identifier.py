@@ -134,7 +134,7 @@ def train_head(train: PhotoVectors, official: np.ndarray, epochs: int, seed: int
             optimiser.zero_grad()
             loss.backward()
             optimiser.step()
-            total_loss += float(loss) * len(batch)
+            total_loss += float(loss.detach()) * len(batch)  # detach: just the number, for printing
         if epoch == 1 or epoch % 5 == 0 or epoch == epochs:
             print(f"  epoch {epoch}/{epochs}: loss {total_loss / len(photos):.3f}")
     return head.detach().numpy().astype(np.float32)

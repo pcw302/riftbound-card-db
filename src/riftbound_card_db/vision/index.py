@@ -234,12 +234,20 @@ def load_index(catalog_db: Path, index_dir: Path) -> Index:
         raise PipelineError(f"The search index's entries.json is unreadable ({e}).", UPDATE_FIX) from e
     if embeddings.shape != (manifest["count"], 512) or len(entries) != manifest["count"]:
         raise PipelineError("The search index files don't agree on the number of cards.", UPDATE_FIX)
-    if not HEAD_PATH.is_file():
+    head = load_head(HEAD_PATH)
+    if head is None:
         return Index(embeddings=embeddings, entries=entries)
-    head = np.load(HEAD_PATH)
+    return Index(embeddings=project(embeddings, head), entries=entries, raw_embeddings=embeddings, head=head)
+
+
+def load_head(path: Path) -> np.ndarray | None:
+    """The trained identification layer, or None if there isn't one (then plain CLIP is used)."""
+    if not path.is_file():
+        return None
+    head: np.ndarray = np.load(path)
     if head.shape != (512, 512):
         raise PipelineError(
-            f"{HEAD_PATH} is not a 512 x 512 identification layer.",
+            f"{path} is not a 512 x 512 identification layer.",
             "Get it again with `git pull`, or retrain it with `uv run riftbound-card-db train-identifier --install`.",
         )
-    return Index(embeddings=project(embeddings, head), entries=entries, raw_embeddings=embeddings, head=head)
+    return head
