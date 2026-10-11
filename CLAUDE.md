@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a class project: a phone-friendly app where the user photographs several Riftbound cards. The app identifies each card and adds it to their personal collection. The course rules are in `~/CLAUDE.md`: uv only, one or two commands that run the whole workflow, loud validation with a suggested fix, reproducibility, and every decision must be explainable.
 
-The approved design is in `README.md` § Roadmap: Streamlit web app, OpenCV card detection, and CLIP image-embedding nearest-neighbour against official card images. **Steps 1–5 are built, plus an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, and the collection database with the `scan` command.
+The design is in `README.md`. The web app (step 6) is planned as FastAPI + Jinja2 templates + CSS, with no Streamlit (plan: `~/.claude/plans/web-app-plan.md`). **Steps 1–5 are built, plus an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo, and identification by printed code → printed name → CLIP picture with a trained layer:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, and the collection database with the `scan` command.
 
 **Product requirement: multiple users who can see each other's collections with permission.** Only one local user exists so far, but every design choice must keep this possible. Collections and scans belong to a `user_id`, and every collection read or write goes through `collection/db.py` permission checks (`can_view` / `can_edit` via `collection_shares`). Never query `collection_entries` directly from the CLI or app.
 
@@ -19,7 +19,8 @@ uv run riftbound-card-db update --source snapshot --catalog-only   # fully offli
 uv run pytest                                  # all tests (no network or model needed)
 uv run mypy                                    # type-check src/ and tests/
 uv run riftbound-card-db evaluate              # accuracy benchmark (~1.5 min, needs the index)
-uv run riftbound-card-db identify PHOTO         # test recognition on a photo; saves nothing
+uv run riftbound-card-db identify PHOTO         # test recognition on a photo; saves nothing (--no-text: picture only)
+uv run riftbound-card-db evaluate-real          # accuracy on labelled real photos in data/real_photos/
 uv run riftbound-card-db scan PHOTO [--auto]    # detect + identify + review + add to collection
 uv run riftbound-card-db remove NAME_OR_ID      # remove copies of a card from a collection
 uv run riftbound-card-db collection             # list a collection (--user/--owner for other users)
@@ -59,9 +60,25 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - `load_index()` refuses an index that is stale, damaged or from another model.
   - `Index.nearest()` performs the cosine-similarity search. Pass `landscape=True/False` to restrict it to one card shape.
   - Each entry has a `landscape` flag taken from the catalog's `orientation`.
+- **Identification order (decided with the user): printed code → printed name → CLIP picture.** It's implemented in `collection/scan.py`: `scan_photo(..., reader)` calls `identify_by_picture`, then `use_printed_text`.
+  - `ScannedCard.source` is `FROM_CODE`, `FROM_NAME` or `FROM_IMAGE`; `confident` and `several_printings` are set when the card is scanned.
+  - A code is always confident. A name is confident at similarity ≥ 0.9. The code is only read when the card is ≥ 500 px tall in the photo, from a 3× flatten.
+- `vision/read_text.py`: `CardTextReader` (RapidOCR with `log_level` error; the models ship with the package, so it works offline) and `CatalogText`.
+  - **Codes:** `CODE_PATTERN` parses the code; zero-padding gives `riftbound_id`; the total is checked through catalog existence; a `P` marker puts promo (`opp-`/`pr-`) printings first.
+  - **Names:** `name_keys` gives the full name, the champion part and the subtitle; matching uses `difflib` ≥ 0.8; text under 6 letters must match exactly.
+  - `read()` stops at the first success. Text detection on the middle band falls back to recognising fixed title strips directly.
+  - Tests use a fake reader that follows the `CardReader` protocol.
 - `vision/identify.py`: `identify(crops, index, embedder)` handles rotation.
-  - It first stands each crop upright, then embeds it at 0/90/180/270°. The 0/180° views are searched among portrait cards and the 90/270° views among landscape cards, and the best score wins.
-  - `CONFIRM_BELOW = 0.80` sets when a match is flagged for confirmation.
+  - It first stands each crop upright, then embeds it at 0/90/180/270°. The 0/180° views are searched among portrait cards and the 90/270° views among landscape cards, and the best score wins. Rotations with no possible match are skipped.
+  - Photo vectors go through `index.project()` (the identification layer), and `Identification.vector` keeps the best one so `Index.card_scores` can rank name candidates.
+  - `confirm_threshold(index)` gives `CONFIRM_BELOW = 0.80` for plain CLIP and `CONFIRM_BELOW_WITH_LAYER = 0.50` with the layer. Both were chosen from the `evaluate` threshold table. **Recalibrate them after retraining the layer.**
+- `vision/train_identifier.py` (`cli train-identifier`, about 7 minutes):
+  - It trains a 512×512 matrix that starts as the identity, on frozen CLIP vectors of simulated photos (half `simulate_photo`, half `simulate_tough_photo` with foil and tiny cards, both `turn_like_detector=False`).
+  - The loss is cross-entropy over all official pictures (temperature 0.05), plus a stay-close-to-identity penalty.
+  - 15% of cards are held out to measure new-set performance.
+  - It saves to `data/identifier_runs/` and only installs to `models/identify_head.npy` (committed, 1 MB) with `--install`.
+  - `vision/index.py::load_head`/`project` apply it with NumPy at load time, and `Index.raw_embeddings` keeps the plain CLIP vectors.
+- `vision/evaluate_real.py` (`cli evaluate-real`) scores real photos in `data/real_photos/` (gitignored) against `labels.json` names, ignoring order. **Judge identification changes on this first**, because the simulated benchmarks flatter anything trained on the simulator.
 - **Two detectors share the `CardDetector` protocol** (`name` plus `detect(photo) -> list[Detection]`). Callers (`scan_photo`, `run_scene_benchmark`) take a detector argument, and the CLI's `make_detector` picks one (`--detector ai|classic`, default `ai`).
 - `vision/ai_detect.py`: `AIDetector` runs the trained YOLO11n-OBB model (`models/card_detector.pt`, committed, about 5.6 MB) with confidence ≥ 0.5 at 640 px, then reuses `order_corners`/`flatten`/`reading_order` from `detect.py`. If the weights are missing, it raises a `PipelineError`.
 - `vision/train_detector.py`, run with `cli train-detector`:
@@ -103,7 +120,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - `classification.domain` is a list.
 - `riftbound_id` is **not** unique. Only `id` is unique.
 - 71 cards are `landscape` (battlefields).
-- The last benchmark (seed 0, 300 photos) gave 96.3% top-1, 98.7% top-3 and 98.3% same-name. Most misses are the right card in another printing (Signature vs Overnumbered share the same art). "Nasus, Ascended" attracts several wrong matches, a known CLIP weakness; if accuracy needs to improve, try DINOv2 embeddings.
+- The last benchmark, with the identification layer (seed 0, 300 photos), gave 98.0% top-1, 100% top-3 and 99.7% same-name; real photos gave 22/22 with code → name → picture. Before the layer: 96.3% top-1, 98.7% top-3 and 98.3% same-name. Most misses are the right card in another printing (Signature vs Overnumbered share the same art). "Nasus, Ascended" attracts several wrong matches, a known CLIP weakness; if accuracy needs to improve, try DINOv2 embeddings.
 - Detection: about 95% recall over seeds 0–2. Most misses are borderless full-art cards with soft edges on a similar-coloured table. Table difference was first limited to light tables, but once the corner-angle check existed it helped on every table, so that rule was removed.
 - Different card records can share the same image (1,172 distinct images), so image matching can't tell those apart. The UI must let the user choose between them.
 - `tests/conftest.py` has:

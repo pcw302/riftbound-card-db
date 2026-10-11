@@ -2,7 +2,7 @@
 
 Photograph your Riftbound cards and the app identifies each one and adds it to your personal collection.
 
-**Status:** steps 1–5 of 7 are done. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, and builds the image-search index used to recognise cards. `scan` finds and identifies every card in a photo, lets you confirm each one, and adds them to your personal collection. `evaluate` measures how accurately it works. The web app comes next (see [Roadmap](#roadmap)).
+**Status:** steps 1–5 of 7 are done. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, and builds the image-search index used to recognise cards. `scan` finds every card in a photo, identifies it (from its printed code, its printed name, or its picture), lets you confirm each one, and adds them to your personal collection. `evaluate` measures how accurately it works. The web app comes next (see [Roadmap](#roadmap)).
 
 ## Quickstart
 
@@ -44,13 +44,15 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `build [--raw DIR]` | Validates, then rebuilds `data/catalog.db` from scratch. |
 | `index` | Downloads missing card images into `data/images/` and updates the search index in `data/index/`. |
 | `scan PHOTO [--auto] [--detector ai\|classic] [--user U] [--owner O]` | Finds and identifies the cards in a JPG, PNG or HEIC photo, asks you to confirm each one, and adds them to a collection. With `--auto`, confident matches are added and unsure ones skipped. |
-| `identify PHOTO [--detector ai\|classic] [--output FILE]` | Tests the recognition on a photo: lists the top 3 guesses for every card found and saves the photo with numbered outlines (`data/identify_result.jpg`). Adds nothing to a collection. |
+| `identify PHOTO [--detector ai\|classic] [--no-text] [--output FILE]` | Tests the recognition on a photo: lists the top 3 guesses for every card found, says how each was identified, and saves the photo with numbered outlines (`data/identify_result.jpg`). Adds nothing to a collection. `--no-text` uses the picture only. |
 | `collection [--user U] [--owner O]` | Lists a collection. |
 | `remove CARD [--count N] [--user U] [--owner O]` | Removes copies of a card, e.g. one added by mistake. `CARD` is part of its name or its card id. |
 | `user list` / `user add NAME` | Lists users, or adds one. |
 | `share VIEWER [--level view\|edit\|none] [--user OWNER]` | Lets another user see or edit your collection; `none` removes access. |
 | `evaluate [--samples N] [--photos N] [--seed S]` | Measures accuracy on simulated photos, for both detectors (about 2 minutes). Results are saved in `data/benchmarks/`. |
-| `train-detector [--photos N] [--epochs N] [--seed S]` | Re-trains the AI card detector from simulated photos (about 2 hours on CPU). Only needed if you change the simulator. |
+| `evaluate-real [--no-text]` | Measures accuracy on real photos with known answers, in `data/real_photos/` (gitignored; see `vision/evaluate_real.py` for the `labels.json` format). |
+| `train-detector [--photos N] [--epochs N] [--seed S] [--install]` | Re-trains the AI card detector from simulated photos (about 2 hours on CPU). It only replaces the detector in use with `--install`. |
+| `train-identifier [--photos-per-card N] [--epochs N] [--seed S] [--install]` | Re-trains the identification layer on top of CLIP (about 7 minutes). It only replaces the layer in use with `--install`. |
 
 ## How the data is validated
 
@@ -85,14 +87,33 @@ The original outline detector is still available with `scan --detector classic`,
 
 ## How cards are recognised
 
-A pretrained AI image model, [CLIP](https://github.com/mlfoundations/open_clip) (ViT-B-32), turns each official card image into a list of 512 numbers (an *embedding*). Cards that look alike get similar embeddings. To identify a photographed card, we embed the photo the same way and pick the official image whose embedding is closest (highest cosine similarity).
+Each card found in the photo is identified from three sources of evidence, tried in this order. The order was agreed on purpose: the most reliable comes first.
 
-- **No training is needed.** A new set only requires embedding its new images, which `update` does automatically.
-- **Whole card, not the middle:** images are padded to a square before embedding. CLIP's standard preprocessing would otherwise crop the middle square and cut off the card's name and text.
-- **Shared images:** some card records share one image, such as a card and its "(Metal)" printing. The index stores each image once, together with every card id that uses it.
-- **Out-of-date index:** the index records which catalog it was built from. If the catalog changes, the index is refused until `update` rebuilds it.
+1. **Its printed code.** Every card prints a collector code in its bottom-left corner, for example `UNL · 125/219` (set, number, cards in the set).
+   - It equals the catalog's `riftbound_id` (`unl-125-219`), so reading it identifies the card exactly.
+   - The `/219` doubles as a check, because a misread code almost never exists.
+   - A `P` after the code marks a promo printing, which is then offered first.
+   - The text is read by [RapidOCR](https://github.com/RapidAI/RapidOCR), which installs with uv, works offline and runs on CPU, from a sharper 3× crop of the card.
+   - The code is tiny, so it's only tried when the card is at least 500 px tall in the photo, as in a phone photo of a few cards.
+2. **Its printed name,** which is much bigger than the code, so it can still be read on blurry or low-resolution photos.
+   - The text is matched forgivingly to catalog names: "Ava Achjever" still matches "Ava Achiever".
+   - Short fragments must match a name exactly, so a scrap like "hunr" can't match "Hunter" by accident.
+   - When several printings share the name, the picture match decides their order.
+3. **Its picture.** A pretrained AI image model, [CLIP](https://github.com/mlfoundations/open_clip) (ViT-B-32), turns the card into 512 numbers (an *embedding*). The official picture with the closest numbers wins.
+   - A small **identification layer**, trained by us, re-maps CLIP's numbers to suit card photos. See below.
+   - Images are padded to a square first, because CLIP would otherwise crop off the card's name and text.
+   - Each crop is compared at 0°, 90°, 180° and 270°. Upright views are only compared with normal cards and sideways views only with battlefields.
+   - Some card records share one picture, such as a normal and a "(Metal)" printing. The index stores each picture once with every card id that uses it, and the app lets you choose between them.
+   - The index records which catalog it was built from, and is refused if that catalog changes.
 
-**Rotation:** the app can't know which way up a card was photographed. Each crop is compared at 0°, 90°, 180° and 270°, and the best match wins. Upright and upside-down views are only compared with portrait cards, and sideways views only with landscape battlefields. The benchmark showed this rule was needed.
+`identify` and `scan` say which source decided each card. `--no-text` switches the first two off.
+
+### The identification layer
+CLIP was trained on general internet images, and on blurry or foil cards its numbers drift toward a few "average-looking" cards. The layer is a 512 × 512 matrix applied to CLIP's numbers. CLIP itself is unchanged.
+- **Starting point:** the layer starts as "change nothing", then is trained (`train-identifier`, about 7 minutes) so that a simulated photo of a card lands next to that card's official picture, among all 1,171.
+- **Training photos:** normal, foil-shine and tiny, blurry ones, so the layer learns from the kinds of photo where CLIP struggled.
+- **Held-out cards:** 15% of cards are never trained on, to check that the layer also works on cards it hasn't seen, as with a new set. On those cards, the right picture ranked first goes from **78.6% to 90.0%**, and on foil or tiny photos from **60.6% to 82.9%**.
+- **The file:** `models/identify_head.npy` (1 MB), applied with NumPy, so using it doesn't need PyTorch. Without the file, plain CLIP is used.
 
 ## Accuracy
 
@@ -110,11 +131,13 @@ Result for `uv run riftbound-card-db evaluate` (300 photos, seed 0):
 
 | Measure | Result | Target |
 |---|---|---|
-| Right printing ranked 1st | 96.3% | ≥ 90% ✅ |
-| Right printing in the top 3 | 98.7% | ≥ 98% ✅ |
-| Right card name ranked 1st | 98.3% | — |
-| Time per card (CPU) | 0.14 s | ≤ 1 s ✅ |
+| Right printing ranked 1st | 96.3% → **98.0%** | ≥ 90% ✅ |
+| Right printing in the top 3 | 98.7% → **100%** | ≥ 98% ✅ |
+| Right card name ranked 1st | 98.3% → **99.7%** | — |
+| Time per card (CPU) | 0.15 s | ≤ 1 s ✅ |
 | Wrong-name matches flagged for confirmation | 100% | — |
+
+(Before → after the identification layer. These simulated crops are judged on the picture alone; the printed code and name are only read in whole-photo scans.)
 
 Most mistakes pick the right card but the wrong printing, such as Signature vs Overnumbered, which share the same artwork.
 
@@ -125,16 +148,32 @@ Most mistakes pick the right card but the wrong printing, such as Signature vs O
 | Cards found | 25.5% | 100% | ≥ 95% |
 | Cards touching another card that were found | 3.6% | 100% | — |
 | False detections | 19 | 0 | — |
-| Cards found and identified as the exact printing | 25.0% | 98.4% | — |
+| Cards found and identified as the exact printing | 25.0% | 99.0% | — |
 | Time per photo (CPU) | 0.34 s | 0.66 s | ≤ 5 s |
 
 **How to read this:**
 - **The AI numbers are optimistic:** these photos come from the same simulator the AI detector was trained on, just with a different seed.
 - **The classic detector's collapse is real:** it scored about 95% on the earlier, simpler simulated photos, which had no playmats, clutter or touching cards.
-- **Real photos are the true test:** on the first one (`IMG_9360`: 5 cards, two of them touching, with a mouse and wood at the edges), the AI detector found and correctly identified all 5, each scoring 0.90 or higher. The classic detector found 3.
-- **Next:** step 7 measures accuracy on more real photos.
+- **Real photos are the true test** (see below).
 
-**Confirmation threshold:** matches scoring below **0.80** are flagged ("please confirm"). In the benchmark, every match with the wrong card name scored below 0.80, at the cost of also flagging 24% of correct matches. The full threshold table is printed by `evaluate`.
+**Real photos** (`evaluate-real`): 2 photos with 22 named cards in `data/real_photos/`.
+- `IMG_9360`: a phone photo of 5 cards, two of them touching, with a mouse and wood at the edges.
+- An image found online: 18 foil cards, each only about 190 px tall.
+
+| | Cards found | Names right |
+|---|---|---|
+| CLIP picture only (before) | 23/23 | 14/22 (64%) |
+| + reading the printed code and name | 23/23 | 18/22 (82%) |
+| + identification layer, picture only | 23/23 | 20/22 (91%) |
+| **Code → name → picture with the layer (the default)** | **23/23** | **22/22 (100%)** |
+
+**On the phone photo, every card was identified from its printed code.** Twenty-two cards in two photos is still a small test, and the online image helped shape the foil and tiny-card training, so it flatters the result somewhat. Step 7 adds more real photos.
+
+**Confirmation threshold:** a picture match below the threshold is flagged "please check". The layer changes the scale of the scores, so there are two values:
+- with the layer: **0.50**, which flags every wrong-name match in the benchmark and 4% of correct ones;
+- plain CLIP: 0.80.
+
+A card identified from its code is always confident. A card identified from its name is confident when the name was read well (similarity ≥ 0.9). The full threshold table is printed by `evaluate`.
 
 ## Your collection
 

@@ -1,4 +1,4 @@
-# Code guide: every module, and the two AI models
+# Code guide: every module, and the AI models
 
 This is a high-level tour of the code, module by module. It goes into detail only where you need it to understand *why* the code works the way it does. Read it with the code open beside it. Written 2026-10-10, at commit `8ea6bf4`.
 
@@ -84,15 +84,17 @@ Problems are either `error` (stop) or `warning` (print and continue).
 
 ## `vision/`: where the AI is
 
-### The two AI models in one table
+### The AI models in one table
 
-| | **YOLO11n-OBB** (finds cards) | **CLIP ViT-B/32** (identifies cards) |
-|---|---|---|
-| Question | *Where* are the cards in the photo? | *Which* card is this? |
-| Output | A tilted rectangle and a confidence for each card | 512 numbers describing what the image looks like |
-| Did we train it? | **Yes,** fine-tuned on simulated photos (about 2 hours on CPU) | **No,** used exactly as downloaded |
-| File | `models/card_detector.pt` (5.6 MB, committed) | Downloaded on first use (about 580 MB, in `~/.cache`) |
-| Code | `ai_detect.py`, `train_detector.py` | `embed.py`, `index.py`, `identify.py` |
+| | **YOLO11n-OBB** (finds cards) | **RapidOCR** (reads text) | **CLIP ViT-B/32 + our layer** (recognises the picture) |
+|---|---|---|---|
+| Question | *Where* are the cards? | What do the code and name say? | Which official picture is this? |
+| Output | A tilted rectangle per card | Text lines | 512 numbers per image |
+| Did we train it? | **Yes,** fine-tuned on simulated photos (about 2 hours) | No, used as shipped | CLIP: no. **The 512×512 layer on top: yes** (about 7 minutes) |
+| File | `models/card_detector.pt` (5.6 MB) | Inside the `rapidocr` package | CLIP: downloaded once (580 MB, `~/.cache`); layer: `models/identify_head.npy` (1 MB) |
+| Code | `ai_detect.py`, `train_detector.py` | `read_text.py` | `embed.py`, `index.py`, `identify.py`, `train_identifier.py` |
+
+**Order for identifying a card** (agreed with the user): printed code → printed name → picture. See `collection/scan.py` below.
 
 ### `embed.py`: CLIP, image → 512 numbers
 - **What CLIP is:** a neural network trained by others on hundreds of millions of image–caption pairs. Similar-looking images get similar numbers (an *embedding*).
@@ -111,7 +113,25 @@ Problems are either `error` (stop) or `warning` (print and continue).
 - **Why rotations:** we don't know which way up a card was photographed, and battlefield cards are wider than tall. So each crop is tried at 0°, 90°, 180° and 270°.
 - **Matching shape to shape:** upright and upside-down views are only compared with portrait cards, and sideways views only with landscape ones. The benchmark showed that sideways views of normal cards sometimes matched an unrelated card by accident.
 - **One batch:** every rotation of every crop is embedded in a single call, which is much faster. The comments explain how the results are then sorted back per crop.
-- **`CONFIRM_BELOW = 0.80`:** a best score under this is flagged "please confirm". In the benchmark, every wrong-*name* match scored below 0.80.
+- **The identification layer:** photo vectors pass through `index.project()`, so they're re-mapped the same way as the official ones.
+- **The "please confirm" threshold** depends on the layer, because it changes the scale of the scores: 0.80 for plain CLIP, 0.50 with the layer. Both come from the `evaluate` threshold table, where they flag every wrong-*name* match and few correct ones (24% and 4%).
+
+### `read_text.py`: reading the printed code and name
+- **The code** in the bottom-left corner (for example `UNL · 125/219`) equals the catalog's `riftbound_id`, so reading it is exact.
+  - A regular expression finds it in noisy OCR text, and the number is zero-padded (`7a` → `007a`).
+  - It only counts if that code exists in the catalog, which is how the `/219` total works as a check.
+  - A `P` after it puts the promo printing first.
+- **The name** is matched to every way a catalog name is printed: the full name, the champion part ("Anivia"), or the subtitle. The matching uses `difflib` similarity ≥ 0.8.
+  - Text shorter than 6 letters must match exactly, because "hunr" once matched "Hunter".
+  - On blurry photos, finding the text often fails, so fixed strips where the title usually sits are read directly.
+- **`read()` follows the agreed order:** the code first (only if the card is big enough), then the name, stopping at the first success. The `CardReader` protocol lets tests use a fake.
+
+### `train_identifier.py`: the identification layer
+- **Why:** CLIP was never trained on cards. On blurry or foil cards, it drifts toward a few "average-looking" cards.
+- **What:** a 512×512 matrix W applied to CLIP's numbers. It starts as the identity matrix ("change nothing"), and CLIP itself stays frozen.
+- **Data:** simulated photos of every card (normal, plus "tough" ones with foil shine and tiny blurry cards), each paired with its official picture. No hand-labelling is needed.
+- **Loss:** for each photo, "which of all 1,171 official pictures is yours?" That's cross-entropy over similarities, plus a small penalty for moving far from "change nothing".
+- **Honest test:** 15% of cards are never trained on. On them, top-1 goes from 78.6% to 90.0% (foil/tiny photos: 60.6% to 82.9%), so it should also work for new sets.
 
 ### `detect.py`: the classic (non-AI) card finder, plus shared pieces
 - **Shared by both detectors:** `Detection` (a flattened card image plus its corners in the photo), the `CardDetector` protocol, `order_corners`, `flatten` (the perspective warp that "un-tilts" a card into a 372×520 image) and `reading_order`.
@@ -147,6 +167,11 @@ Problems are either `error` (stop) or `warning` (print and continue).
   - rounded card corners.
 - **Seeded:** every random choice comes from one seeded generator, so the same seed gives byte-identical photos. **Never reorder the random calls:** that would silently change the training data and the benchmark.
 
+### `evaluate_real.py`: accuracy on real photos (`evaluate-real`)
+- **Input:** real photos in `data/real_photos/` (gitignored), with the correct card names in `labels.json`.
+- **Scoring:** names right, ignoring order, using the same `scan_photo` as `scan`.
+- **Why it matters:** this is the benchmark to trust first, because the simulated ones flatter anything trained on the simulator.
+
 ### `evaluate.py`: the benchmark (`evaluate`)
 - **Single cards:** simulated photos of one card each, scoring top-1 and top-3 exact printing, top-1 right name, time per card, and a table of confirmation thresholds.
 - **Whole photos:** realistic simulated photos, run through **both** detectors and then identification. A card counts as "found" only if the detected outline overlaps it by at least 70% (`iou`). Touching cards are reported separately.
@@ -174,7 +199,10 @@ Problems are either `error` (stop) or `warning` (print and continue).
 ### `scan.py`: from photo to saved cards
 The steps are separate functions so the CLI (now) and the web app (next) can share them:
 1. **`load_photo`:** reads JPG, PNG or HEIC (iPhone photos) and applies the phone's "rotate me" note (EXIF).
-2. **`scan_photo`:** detector → `identify` → a list of `ScannedCard`, each with its candidate printings. It raises a `PipelineError` with photo tips if nothing is found.
+2. **`scan_photo`:** detector → `identify` → a list of `ScannedCard`. It raises a `PipelineError` with photo tips if nothing is found. Each card is decided in the agreed order:
+   - **`identify_by_picture`:** the CLIP match is always made first, as the fallback.
+   - **`use_printed_text`:** a sharper 3× crop is read. A read **code** decides the card (confident). Otherwise a read **name** limits the choice to cards with that name, ranked by the picture (confident if read well). Otherwise the picture match stands.
+   - `ScannedCard.source` says which one decided (`code`, `name` or `image`), and `identify` prints it.
 3. **Review:**
    - `review_interactively` asks about each card: Enter to accept, a number to pick another guess, `s` to skip, or text to search by name.
    - `review_automatically` (`--auto`) accepts confident matches only. It skips unsure cards and cards whose picture is shared by several printings, because only a person can tell those apart.
@@ -197,7 +225,7 @@ The steps are separate functions so the CLI (now) and the web app (next) can sha
 
 ---
 
-## Tests (`tests/`, 93 tests, about 20 seconds)
+## Tests (`tests/`, 136 tests, about 30 seconds)
 - **No internet, no real CLIP model:** fake HTTP (`httpx.MockTransport`), fake embedders, and generated card images.
 - **`conftest.py`** holds the shared helpers:
   - `make_card` (a valid card with one deliberate fault);

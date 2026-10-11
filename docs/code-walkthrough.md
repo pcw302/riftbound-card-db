@@ -14,10 +14,11 @@ Updated 2026-10-11. This document follows the program **command by command**: wh
 | 4. Finding several cards in one photo | ✅ done, now with a trained AI detector (YOLO) |
 | 5. Personal collection, multiple users, sharing, `scan` | ✅ done |
 | Code review fixes | ✅ all must-fix and should-fix items done |
+| Identification upgrade | ✅ reads the printed code and name, plus a trained layer on top of CLIP |
 | 6. Web app (FastAPI + HTML) and phone access | ⏳ next (plan ready) |
 | 7. Real-photo benchmark | ⏳ after the app |
 
-There are 114 tests (about 25 seconds), and `mypy` checks every type hint.
+There are 136 tests (about 30 seconds), and `mypy` checks every type hint.
 
 ---
 
@@ -31,7 +32,7 @@ There are 114 tests (about 25 seconds), and `mypy` checks every type hint.
    uv run riftbound-card-db identify /mnt/c/Users/pw192/Downloads/IMG_1234.jpg
    ```
    Your Windows `C:` drive is `/mnt/c/` inside WSL. Use `ls /mnt/c/Users/pw192/Downloads/` to find the file name.
-4. **Read the result.** For each card found, it lists the top 3 guesses with scores and says if it's *not sure*. It also saves the photo with numbered outlines (green = confident, orange = not sure). Open it with:
+4. **Read the result.** For each card found, it lists the top 3 guesses with scores, says if it's *not sure*, and says **how** it was identified: "read the printed code 'UNL·125/219'", "read the printed name 'Lunar Boon'", or "matched by its picture". It also saves the photo with numbered outlines (green = confident, orange = not sure). Open it with:
    ```bash
    explorer.exe "$(wslpath -w data/identify_result.jpg)"
    ```
@@ -70,7 +71,7 @@ If anything goes wrong, you get `ERROR: …` plus a `Suggested fix: …`, and th
 ## What happens when you run `identify` or `scan`
 
 ```
-photo ─► load_photo ─► AI detector ─► one flat image per card ─► identify (CLIP) ─► top-3 guesses
+photo ─► load_photo ─► AI detector ─► one flat image per card ─► code? ─► name? ─► picture (CLIP + layer)
                                                                                        │
             identify: print guesses + save outlined photo  ◄───────────────────────────┤
             scan:     you confirm each card ─► save to your collection  ◄──────────────┘
@@ -80,11 +81,14 @@ photo ─► load_photo ─► AI detector ─► one flat image per card ─►
 2. **Find the cards** (`vision/ai_detect.py`)
    - The trained **YOLO** model looks at the photo, shrunk to 640 px, and draws a tilted rectangle around each card it's at least 50% sure about.
    - Each rectangle is then "un-tilted" (`flatten` in `vision/detect.py`) into an upright 372 × 520 picture of the card.
-3. **Identify each card** (`vision/identify.py`)
-   - Each card picture is tried four ways round (0°, 90°, 180°, 270°), because you might have photographed it upside down, and battlefields are sideways.
-   - CLIP turns each version into 512 numbers, and the index finds the official pictures with the most similar numbers.
-   - Upright views are only compared with normal cards, and sideways views only with battlefields. The best rotation wins.
-   - A best score below **0.80** means "not sure, please check".
+3. **Identify each card,** in the agreed order (`collection/scan.py`):
+   1. **The printed code** (`vision/read_text.py`). If the card is big enough in the photo, a sharp 3× crop of its bottom-left corner is read with OCR. A code like `UNL·125/219` names the card exactly. On your phone photo, all 5 cards were identified this way.
+   2. **The printed name.** If the code can't be read (blurry, or too small), the title is read and matched forgivingly to catalog names. Only cards with that name stay as candidates.
+   3. **The picture** (`vision/identify.py`). This is always computed: as the fallback, and to rank printings that share a code or name.
+      - Each card is tried four ways round.
+      - CLIP turns it into 512 numbers, and the trained identification layer re-maps them.
+      - The official picture with the closest numbers wins.
+      - A best score below **0.50** means "not sure, please check". (That's 0.80 without the layer, because the layer changes the scale.)
 4. **`identify` stops here:** it prints the top 3 guesses and saves the outlined photo. **`scan` continues:**
 5. **Review** (`review_interactively`). For each card you press:
    - **Enter** to accept the best guess,
@@ -112,7 +116,9 @@ photo ─► load_photo ─► AI detector ─► one flat image per card ─►
 | `user list` / `user add NAME` | Lists users, or adds one. |
 | `share NAME --level view\|edit\|none` | Lets someone see or change your collection, or removes their access. |
 | `evaluate` | The accuracy benchmark on simulated photos, for both detectors (about 2 minutes). |
+| `evaluate-real` | Accuracy on real photos with known answers (`data/real_photos/`). |
 | `train-detector [--install]` | Re-trains the YOLO card finder (about 2 hours). It only replaces the model in use with `--install`. |
+| `train-identifier [--install]` | Re-trains the identification layer on top of CLIP (about 7 minutes). Same `--install` rule. |
 
 **Multiple users** are built in from the start:
 - every collection belongs to a user;
@@ -127,14 +133,15 @@ There are no passwords yet: `--user` says who you are, until the web app adds lo
 
 | | Result |
 |---|---|
-| Your real photo `IMG_9360.jpeg` (5 cards, two touching, a mouse and wood at the edges) | **5 of 5 found and identified correctly,** scores 0.90–0.95 |
-| Single simulated cards: right printing ranked first | 96.3% (target ≥ 90%) |
-| Single simulated cards: right card name ranked first | 98.3% |
-| Realistic simulated photos, AI detector: cards found / found and identified | 100% / 98.4% |
+| Real photos (`evaluate-real`): your phone photo + an online image of 18 foil cards | **22/22 names right** (was 14/22 before reading text and the layer) |
+| Your phone photo `IMG_9360.jpeg` | 5/5, every card read from its printed code |
+| Single simulated cards: right printing ranked first | 98.0% (was 96.3%; target ≥ 90%) |
+| Single simulated cards: right card name ranked first | 99.7% |
+| Realistic simulated photos, AI detector: cards found / found and identified | 100% / 99.0% |
 | Same photos, old classic detector | 25.5% found |
 | Time per photo on CPU | about 0.7 s once the models are loaded |
 
-The simulated numbers flatter the AI detector, because it trained on photos from the same simulator. Real photos are the true test, which is why step 7 adds a benchmark of about 20 real photos.
+The simulated numbers flatter both trained models, because they learned from the same simulator. The real-photo set is still small (22 cards), and the online image helped shape the foil and tiny-card training. Step 7 adds more real photos for a fairer number.
 
 ---
 
@@ -145,3 +152,4 @@ The simulated numbers flatter the AI detector, because it trained on photos from
 - **The code was rewritten for readability** with no change in behaviour, checked byte for byte. Dense one-liners became step-by-step code with comments.
 - **An independent code review** found 1 must-fix and 7 should-fix issues, all now fixed and tested. Most important: an empty download from the API could have replaced your whole catalog, and now it can't.
 - **The collection database** reached schema version 2 (it records who made each scan), through the first real migration.
+- **Identification got three layers of evidence.** An online image of 18 small foil cards got only 9/17 names right. Now cards are identified from their printed code first, then their printed name (both read by OCR), then their picture. A small layer trained on top of CLIP, with simulated foil and tiny cards, fixed most of the picture-only misses. Real photos went from 14/22 to 22/22.
