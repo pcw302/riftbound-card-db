@@ -33,7 +33,8 @@ NAME_AREA = (0.0, 0.42, 1.0, 0.72)  # the middle band, where the title bar is on
 # If no text is found in NAME_AREA (text *detection* fails on blurry photos), read these thin
 # strips directly instead: the title sits in one of them on most card types.
 NAME_STRIPS = [(0.05, 0.52, 0.8, 0.59), (0.05, 0.55, 0.8, 0.62), (0.05, 0.58, 0.8, 0.65)]
-MIN_NAME_SIMILARITY = 0.8  # how close OCR text must be to a catalog name (1.0 = identical)
+DETECT_MIN_SIDE = 160  # the OCR text finder only enlarges areas whose short side is below this (px)
+MIN_NAME_SIMILARITY = 0.8 # how close OCR text must be to a catalog name (1.0 = identical)
 MIN_NAME_LENGTH = 4  # shorter text (e.g. "A") matches too many things to be useful
 # Short OCR fragments match names by accident ("hunr" is 0.8 similar to "Hunter"), so
 # text with fewer letters than this must match a name exactly.
@@ -146,7 +147,12 @@ class CardTextReader:
 
         # Only real errors: by default it logs every model it loads, and a warning for every
         # area where it finds no text (which is normal here).
-        self.engine = RapidOCR(params={"Global.log_level": "error"})
+        # Det.limit_*: by default the text finder enlarges every image until its SHORT side is
+        # 736 px, so the 94 px-tall code strip became ~4370x736 and took ~1.1 s per card. Only
+        # enlarging below 160 px read the same codes ~4x faster (measured on real phone photos).
+        self.engine = RapidOCR(
+            params={"Global.log_level": "error", "Det.limit_type": "min", "Det.limit_side_len": DETECT_MIN_SIDE}
+        )
         self.catalog = CatalogText(catalog_db)
 
     def ocr_lines(self, image: Image.Image, find_text_first: bool = True) -> list[str]:
