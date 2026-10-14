@@ -25,3 +25,6 @@ data/detector_smoke/
 data/*.log
 data/real_photos/
 data/identifier_runs/
+
+# Card images copied for the design mockup (not ours to publish, like data/images/)
+design/img/

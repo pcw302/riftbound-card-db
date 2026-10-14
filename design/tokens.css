@@ -1,0 +1,67 @@
+/* Design tokens: every colour, size and font the site uses, in one place.
+   Change a value here and the whole mockup follows. */
+:root {
+  /* Dark layers: page -> panel -> raised (inputs, hover) */
+  --bg: #0f1117;
+  --surface-1: #161a23;
+  --surface-2: #1e2330;
+  --border: #2b3243;
+  --text: #e8ebf2;
+  --text-muted: #9aa3b5;
+
+  /* The one UI accent: buttons, links, the active tab */
+  --accent: #8b7cf6;
+  --accent-hover: #a295ff;
+  --accent-ink: #14101f; /* text on top of --accent */
+
+  /* Status colours: they always mean something */
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+
+  /* Domain colours: only for the thin strip on a card and the filter chips */
+  --fury: #ef5350;
+  --calm: #4fc38a;
+  --mind: #4aa3f0;
+  --body: #f59a3d;
+  --chaos: #b36bf0;
+  --order: #e8c547;
+  --colorless: #8a93a6;
+
+  /* Fonts */
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Cinzel", Georgia, serif; /* page titles only; set to var(--font-ui) for Inter everywhere */
+
+  /* Type scale (base 16 px, ratio ~1.2) */
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.5rem;
+  --fs-2xl: 2rem;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Corners */
+  --radius-sm: 6px;  /* chips, inputs */
+  --radius-md: 10px; /* buttons, card tiles */
+  --radius-lg: 16px; /* panels */
+
+  /* Card grid: smallest tile width (3 columns on a ~360 px phone) */
+  --tile-min: 104px;
+  --grid-gap: var(--space-2);
+}
+
+@media (min-width: 600px) {
+  :root { --tile-min: 140px; --grid-gap: var(--space-4); }
+}
+@media (min-width: 1024px) {
+  :root { --tile-min: 170px; }
+}

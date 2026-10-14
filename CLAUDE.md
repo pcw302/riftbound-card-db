@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a class project: a phone-friendly app where the user photographs several Riftbound cards. The app identifies each card and adds it to their personal collection. The course rules are in `~/CLAUDE.md`: uv only, one or two commands that run the whole workflow, loud validation with a suggested fix, reproducibility, and every decision must be explainable.
 
-The design is in `README.md`. The web app (step 6) is planned as FastAPI + Jinja2 templates + CSS, with no Streamlit (plan: `~/.claude/plans/web-app-plan.md`). **Steps 1–5 are built, plus an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo, and identification by printed code → printed name → CLIP picture with a trained layer:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, and the collection database with the `scan` command.
+The design is in `README.md`. The web app (step 6) is planned as FastAPI + Jinja2 templates + CSS, with no Streamlit. **The design is chosen: `docs/web-design-plan.md`, with a clickable mockup in `design/` (dark theme, `design/tokens.css` holds every colour and size, and the user likes it). Build the real pages to match it.** **Steps 1–5 are built, plus an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo, and identification by printed code → printed name → CLIP picture with a trained layer:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, and the collection database with the `scan` command.
 
 **Product requirement: multiple users who can see each other's collections with permission.** Only one local user exists so far, but every design choice must keep this possible. Collections and scans belong to a `user_id`, and every collection read or write goes through `collection/db.py` permission checks (`can_view` / `can_edit` via `collection_shares`). Never query `collection_entries` directly from the CLI or app.
 
@@ -24,6 +24,7 @@ uv run riftbound-card-db evaluate-real          # accuracy on labelled real phot
 uv run riftbound-card-db scan PHOTO [--auto]    # detect + identify + review + add to collection
 uv run riftbound-card-db remove NAME_OR_ID      # remove copies of a card from a collection
 uv run riftbound-card-db collection             # list a collection (--user/--owner for other users)
+uv run python design/copy_images.py && uv run python -m http.server 8765 --bind 127.0.0.1 --directory design   # web design mockup
 uv run pytest tests/test_validate.py::test_missing_field   # a single test
 ```
 
@@ -64,6 +65,8 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - `ScannedCard.source` is `FROM_CODE`, `FROM_NAME` or `FROM_IMAGE`; `confident` and `several_printings` are set when the card is scanned.
   - A code is always confident. A name is confident at similarity ≥ 0.9. The code is only read when the card is ≥ 500 px tall in the photo, from a 3× flatten.
 - `vision/read_text.py`: `CardTextReader` (RapidOCR with `log_level` error; the models ship with the package, so it works offline) and `CatalogText`.
+  - **Speed:** `DETECT_MIN_SIDE = 160` stops RapidOCR's text finder from enlarging every area to a 736 px short side. Before this, OCR was about 80% of scan time (about 1.1 s per card); scans became about 3× faster with the same answers (on the 2 phone photos, 9/9). Text reading is still the slowest stage, at about 0.3 s per card.
+  - Model loading takes about 4 s (2.5 s of it CLIP), so the web app should load the models once at start-up.
   - **Codes:** `CODE_PATTERN` parses the code; zero-padding gives `riftbound_id`; the total is checked through catalog existence; a `P` marker puts promo (`opp-`/`pr-`) printings first.
   - **Names:** `name_keys` gives the full name, the champion part and the subtitle; matching uses `difflib` ≥ 0.8; text under 6 letters must match exactly.
   - `read()` stops at the first success. Text detection on the middle band falls back to recognising fixed title strips directly.
@@ -120,7 +123,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - `classification.domain` is a list.
 - `riftbound_id` is **not** unique. Only `id` is unique.
 - 71 cards are `landscape` (battlefields).
-- The last benchmark, with the identification layer (seed 0, 300 photos), gave 98.0% top-1, 100% top-3 and 99.7% same-name; real photos gave 22/22 with code → name → picture. Before the layer: 96.3% top-1, 98.7% top-3 and 98.3% same-name. Most misses are the right card in another printing (Signature vs Overnumbered share the same art). "Nasus, Ascended" attracts several wrong matches, a known CLIP weakness; if accuracy needs to improve, try DINOv2 embeddings.
+- The last benchmark, with the identification layer (seed 0, 300 photos), gave 98.0% top-1, 100% top-3 and 99.7% same-name; real photos gave 22/22 with code → name → picture (on the old photo set; `data/real_photos/` is per machine and gitignored. On 2026-10-14 the 2 phone photos `IMG_9360`/`IMG_9361` gave 9/9 names, with their labels written by reading the cards). Before the layer: 96.3% top-1, 98.7% top-3 and 98.3% same-name. Most misses are the right card in another printing (Signature vs Overnumbered share the same art). "Nasus, Ascended" attracts several wrong matches, a known CLIP weakness; if accuracy needs to improve, try DINOv2 embeddings.
 - Detection: about 95% recall over seeds 0–2. Most misses are borderless full-art cards with soft edges on a similar-coloured table. Table difference was first limited to light tables, but once the corner-angle check existed it helped on every table, so that rule was removed.
 - Different card records can share the same image (1,172 distinct images), so image matching can't tell those apart. The UI must let the user choose between them.
 - `tests/conftest.py` has:

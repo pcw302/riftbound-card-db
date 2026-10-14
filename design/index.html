@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Riftbound Collection – design mockup</title>
+  <!-- Fonts (both SIL Open Font License). The real app will self-host these. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<nav class="nav" aria-label="Main">
+  <div class="brand">Rift<span>dex</span></div>
+  <a href="#scan" data-page="scan">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 8V6a2 2 0 0 1 2-2h2M17 4h2a2 2 0 0 1 2 2v2M21 16v2a2 2 0 0 1-2 2h-2M7 20H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.5"/></svg>
+    Scan</a>
+  <a href="#collection" data-page="collection">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="9" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/></svg>
+    Collection</a>
+  <a href="#shared" data-page="shared">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.5a5 5 0 0 1 5.5 5"/></svg>
+    Shared</a>
+  <a href="#settings" data-page="settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    Settings</a>
+  <a href="#styles" data-page="styles">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c1 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.8-1.7 1.7-1.7h2a5.6 5.6 0 0 0 5.6-5.6C22 6 17.5 2 12 2z"/></svg>
+    Styles</a>
+</nav>
+
+<!-- ======================= SCAN ======================= -->
+<main class="container page" id="page-scan">
+  <h1>Scan cards</h1>
+  <p class="muted">Photograph several cards at once. Each one is found, identified and waits for your OK.</p>
+  <div class="stack">
+    <div class="dropzone">
+      <label class="btn primary big" for="photo">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/></svg>
+        Take a photo
+      </label>
+      <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+      <p class="small muted" style="margin:var(--space-3) 0 0">or <a href="#review">choose a photo from your files</a> · JPG, PNG or HEIC</p>
+    </div>
+    <ul class="tips">
+      <li>Lay the cards flat with some table showing around them</li>
+      <li>Avoid strong glare and don't stack cards</li>
+      <li>Get close: big cards are read from their printed code</li>
+    </ul>
+    <h2>Your collection</h2>
+    <div class="stats">
+      <div class="stat"><b id="stat-total">0</b><span>cards</span></div>
+      <div class="stat"><b id="stat-unique">0</b><span>unique</span></div>
+      <div class="stat"><b>2</b><span>scans</span></div>
+    </div>
+    <h2>Last scan</h2>
+    <a class="row" href="#review" style="text-decoration:none;color:inherit">
+      <img src="img/scan-photo.jpg" onerror="this.style.visibility='hidden'" alt="" width="56" height="74" style="border-radius:var(--radius-sm);object-fit:cover">
+      <div class="grow"><b>5 cards found</b><div class="small muted">Today, 14:02 · 5 added</div></div>
+      <span class="badge ok">Done</span>
+    </a>
+  </div>
+</main>
+
+<!-- ======================= REVIEW ======================= -->
+<main class="container page" id="page-review">
+  <h1>Review scan</h1>
+  <p class="muted"><span id="review-ok"></span> Check the cards marked in amber, then add them.</p>
+  <div class="stack review-list" id="review-list"></div>
+  <div class="sticky-bar">
+    <span class="small muted" id="review-count"></span>
+    <a class="btn primary" href="#collection">Add to collection</a>
+  </div>
+</main>
+
+<!-- ======================= COLLECTION ======================= -->
+<main class="container page" id="page-collection">
+  <div id="owner-banner"></div>
+  <h1 id="collection-title">My collection</h1>
+  <div class="toolbar">
+    <input type="search" id="search" placeholder="Search card names…" aria-label="Search card names">
+    <div class="chips" id="domain-chips" role="group" aria-label="Filter by domain"></div>
+    <div class="toolbar-row">
+      <select id="sort" aria-label="Sort by">
+        <option value="name">Sort: name</option>
+        <option value="set">Sort: set &amp; number</option>
+        <option value="rarity">Sort: rarity</option>
+        <option value="qty">Sort: quantity</option>
+      </select>
+      <select id="type" aria-label="Card type">
+        <option value="">All types</option>
+        <option>Unit</option><option>Spell</option><option>Gear</option><option>Battlefield</option>
+      </select>
+    </div>
+  </div>
+  <p class="summary" id="summary"></p>
+  <div class="grid" id="grid"></div>
+</main>
+
+<!-- ======================= SHARED ======================= -->
+<main class="container page" id="page-shared">
+  <h1>Shared with me</h1>
+  <p class="muted">Collections other players have opened to you.</p>
+  <div class="rows">
+    <a class="row" href="#collection/alex" style="text-decoration:none;color:inherit">
+      <div class="avatar" style="--avatar:var(--calm)">A</div>
+      <div class="grow"><b>alex</b><div class="small muted">412 cards · 280 unique</div></div>
+      <span class="badge view">View</span>
+    </a>
+    <a class="row" href="#collection/sam" style="text-decoration:none;color:inherit">
+      <div class="avatar" style="--avatar:var(--order)">S</div>
+      <div class="grow"><b>sam</b><div class="small muted">96 cards · 71 unique</div></div>
+      <span class="badge edit">Edit</span>
+    </a>
+  </div>
+</main>
+
+<!-- ======================= SETTINGS ======================= -->
+<main class="container page" id="page-settings">
+  <h1>Sharing</h1>
+  <p class="muted">Who can see or change your collection.</p>
+  <div class="stack">
+    <div class="rows">
+      <div class="row">
+        <div class="avatar" style="--avatar:var(--calm)">A</div>
+        <div class="grow"><b>alex</b></div>
+        <select aria-label="Access for alex"><option selected>View</option><option>Edit</option></select>
+        <button class="btn danger" type="button">Remove</button>
+      </div>
+      <div class="row">
+        <div class="avatar" style="--avatar:var(--order)">S</div>
+        <div class="grow"><b>sam</b></div>
+        <select aria-label="Access for sam"><option>View</option><option selected>Edit</option></select>
+        <button class="btn danger" type="button">Remove</button>
+      </div>
+    </div>
+    <form class="panel" onsubmit="return false">
+      <h2>Share with someone</h2>
+      <div class="form-grid">
+        <input type="text" placeholder="Username" aria-label="Username">
+        <select aria-label="Access"><option>View</option><option>Edit</option></select>
+        <button class="btn primary" type="submit">Share</button>
+      </div>
+    </form>
+    <div class="panel">
+      <h2>Account</h2>
+      <p class="muted small" style="margin:0">Signed in as <b style="color:var(--text)">me</b></p>
+    </div>
+  </div>
+</main>
+
+<!-- ======================= STYLE GUIDE ======================= -->
+<main class="container page" id="page-styles">
+  <h1>Style guide</h1>
+  <p class="muted">Every value lives in <code>tokens.css</code>. Edit it and reload.</p>
+  <div class="stack">
+    <h2>Surfaces &amp; text</h2>
+    <div class="swatches" id="sw-base"></div>
+    <h2>Accent &amp; status</h2>
+    <div class="swatches" id="sw-accent"></div>
+    <h2>Domains <span class="muted small">(used only as strips and chips)</span></h2>
+    <div class="swatches" id="sw-domain"></div>
+    <h2>Type</h2>
+    <div class="panel">
+      <h1 style="margin-bottom:var(--space-2)">Cinzel display title</h1>
+      <h2>Inter 600 section heading</h2>
+      <p>Inter 400 body text: 16 px with a line height of 1.5, readable on a phone without zooming.</p>
+      <p class="small muted" style="margin:0">Small muted text, for card codes and counts: OGN · 038/298</p>
+    </div>
+    <h2>Buttons &amp; chips</h2>
+    <div class="panel" style="display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center">
+      <button class="btn primary">Primary</button>
+      <button class="btn">Secondary</button>
+      <button class="btn danger">Remove</button>
+      <span class="badge ok">Confident</span>
+      <span class="badge warn">Check this one</span>
+      <span class="badge view">View</span>
+      <span class="badge edit">Edit</span>
+    </div>
+  </div>
+</main>
+
+<dialog id="detail" aria-label="Card details"></dialog>
+
+<script src="mockup.js"></script>
+</body>
+</html>
