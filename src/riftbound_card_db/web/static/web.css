@@ -1,0 +1,15 @@
+/* Additions for the real app that the mockup in design/ didn't need.
+   tokens.css and app.css stay copies of design/, so a design change can be copied over. */
+
+/* Sign-in page: one panel in the middle of the screen, no navigation */
+.signin { min-height: 100vh; display: grid; place-items: center; padding: var(--space-4); }
+.signin .panel { width: min(100%, 400px); text-align: center; }
+.signin h1 span { color: var(--accent); }
+.signin .btn { width: 100%; }
+
+/* A message with a suggested fix (PipelineError) */
+.error-box { border-left: 4px solid var(--danger); }
+.error-box .fix { margin: 0; color: var(--text-muted); }
+
+/* A form that is only a button (e.g. Sign out), laid out like the button */
+.inline-form { display: inline; margin: 0; }

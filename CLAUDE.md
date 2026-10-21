@@ -8,7 +8,7 @@ This is a class project: a phone-friendly app where the user photographs several
 
 The design is in `README.md`. The web app (step 6) is planned as FastAPI + Jinja2 templates + CSS, with no Streamlit. **The design is chosen: `docs/web-design-plan.md`, with a clickable mockup in `design/` (dark theme, `design/tokens.css` holds every colour and size, and the user likes it). Build the real pages to match it.** **Steps 1–5 are built, plus an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo, and identification by printed code → printed name → CLIP picture with a trained layer:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, and the collection database with the `scan` command.
 
-**Product requirement: multiple users who can see each other's collections with permission.** Only one local user exists so far, but every design choice must keep this possible. Collections and scans belong to a `user_id`, and every collection read or write goes through `collection/db.py` permission checks (`can_view` / `can_edit` via `collection_shares`). Never query `collection_entries` directly from the CLI or app.
+**Product requirement: multiple users who can see each other's collections with permission.** The web app signs people in with Google (OAuth2); the CLI picks a user with `--user`. Collections and scans belong to a `user_id`, and every collection read or write goes through `collection/db.py` permission checks (`can_view` / `can_edit` via `collection_shares`). Never query `collection_entries` directly from the CLI or app.
 
 ## Commands
 
@@ -24,6 +24,8 @@ uv run riftbound-card-db evaluate-real          # accuracy on labelled real phot
 uv run riftbound-card-db scan PHOTO [--auto]    # detect + identify + review + add to collection
 uv run riftbound-card-db remove NAME_OR_ID      # remove copies of a card from a collection
 uv run riftbound-card-db collection             # list a collection (--user/--owner for other users)
+uv run riftbound-card-db web                    # web app on http://localhost:8000 (needs .env: docs/google-login.md)
+uv run riftbound-card-db user email me you@gmail.com   # let a Google account sign in as an existing user
 uv run python design/copy_images.py && uv run python -m http.server 8765 --bind 127.0.0.1 --directory design   # web design mockup
 uv run pytest tests/test_validate.py::test_missing_field   # a single test
 ```
@@ -109,10 +111,17 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - `collection/db.py`: `data/collection.db`, which holds user data. It must stay a **separate** file from `catalog.db` and is never rebuilt.
   - Tables: `users`, `collection_entries` (user, card, quantity), `collection_shares` (owner, viewer, `view`/`edit`), `scans` and `scan_cards` (the prediction and the user's choice, per detected card).
   - `connect()` sets `PRAGMA foreign_keys=ON`, applies `MIGRATIONS` according to `PRAGMA user_version`, and creates the default user `me`.
-  - **To change the schema, append an SQL string to `MIGRATIONS`. Never edit an existing step (`SCHEMA_V1`, `SCHEMA_V2` …), because existing databases already ran it.** The current version is 2, which added `scans.scanned_by`.
+  - **To change the schema, append an SQL string to `MIGRATIONS`. Never edit an existing step (`SCHEMA_V1`, `SCHEMA_V2` …), because existing databases already ran it.** Version 2 added `scans.scanned_by`; version 3 added `users.google_sub` and `users.email`.
   - `add_cards(..., catalog_db)` and `save_scan(..., catalog_db)` check card ids against the catalog with `check_card_ids`. `_add_cards_sql` is internal: it checks nothing, so only use it inside an already-checked transaction.
   - `remove_card` refuses a count below 1.
+  - `user_for_google_account(subject, email, email_verified)` maps a Google sign-in to a user: by `google_sub`, else claims an unlinked user with the same **verified** email (set with `user email`), else creates a user named from the email.
   - Card ids refer to `catalog.db`, which can't be enforced with a foreign key across two files. They're valid because they come from the catalog, and `collection` reports any id that's no longer in it.
+- `web/` (step 6, FastAPI + Jinja2): `app.py::create_app(config, login=None)` builds the app.
+  - **Sign-in is Google OAuth2 / OpenID Connect (chosen by the user)** through Authlib (`web/auth.py::GoogleLogin`, scope `openid email`). The app talks to a `LoginProvider` protocol, so tests use `FakeGoogle` in `tests/test_web.py`.
+  - `web/config.py::load_config` reads `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PUBLIC_URL` from `.env` (gitignored; `.env.example` is committed), with environment variables winning. Google only redirects to localhost or `https://`, so a LAN address is refused; phones need an HTTPS tunnel. The session-cookie key is made once in `data/session_secret`.
+  - The session cookie holds only `user_id`. Pages take `user: SignedIn` (the `current_user` dependency), which redirects to `/login` when nobody is signed in. Sign-in clears the session first (no session fixation), and `safe_next` only allows same-site paths.
+  - `get_db` opens one `db.connect(..., any_thread=True)` per request, because FastAPI may run one request's steps on different threads.
+  - `web/static/tokens.css` and `app.css` are copies of `design/`; additions go in `web.css`.
 - `collection/scan.py`: `load_photo` (JPG, PNG or HEIC, with EXIF rotation applied) → `scan_photo` → `review_interactively` / `review_automatically` → `save_reviewed_scan`.
   - Saving stores the photo once (named by its sha256) and writes the scan and the chosen cards in one transaction.
   - The review functions take `ask`/`show`/`search` callables, so the web app can reuse them and tests can fake them.

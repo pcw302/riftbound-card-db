@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Settings · Riftdex{% endblock %}
+{% block body %}
+<main class="container">
+  <h1>Settings</h1>
+  <div class="stack">
+    {# Sharing (who can see or change your collection) is added in step 4. #}
+    <div class="panel">
+      <h2>Account</h2>
+      <p class="muted small">Signed in with Google as <b style="color:var(--text)">{{ user.name }}</b></p>
+      <form class="inline-form" method="post" action="/logout">
+        <button class="btn" type="submit">Sign out</button>
+      </form>
+    </div>
+  </div>
+</main>
+{% endblock %}

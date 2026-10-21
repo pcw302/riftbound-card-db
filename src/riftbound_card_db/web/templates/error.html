@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Something went wrong · Riftdex{% endblock %}
+{% block body %}
+<main class="container">
+  <h1>Something went wrong</h1>
+  <div class="panel error-box" role="alert">
+    <p>{{ message }}</p>
+    <p class="fix small">Suggested fix: {{ fix }}</p>
+  </div>
+  <p style="margin-top:var(--space-4)"><a href="/">Back to the app</a></p>
+</main>
+{% endblock %}

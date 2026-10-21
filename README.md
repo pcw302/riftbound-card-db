@@ -47,7 +47,8 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `identify PHOTO [--detector ai\|classic] [--no-text] [--output FILE]` | Tests the recognition on a photo: lists the top 3 guesses for every card found, says how each was identified, and saves the photo with numbered outlines (`data/identify_result.jpg`). Adds nothing to a collection. `--no-text` uses the picture only. |
 | `collection [--user U] [--owner O]` | Lists a collection. |
 | `remove CARD [--count N] [--user U] [--owner O]` | Removes copies of a card, e.g. one added by mistake. `CARD` is part of its name or its card id. |
-| `user list` / `user add NAME` | Lists users, or adds one. |
+| `user list` / `user add NAME` / `user email NAME EMAIL` | Lists users, adds one, or lets the Google account with that email sign in to the web app as `NAME` (e.g. `user email me you@gmail.com` keeps your existing collection). |
+| `web [--port N]` | Starts the web app at <http://localhost:8000>. People sign in with Google; set it up once with [docs/google-login.md](docs/google-login.md). |
 | `share VIEWER [--level view\|edit\|none] [--user OWNER]` | Lets another user see or edit your collection; `none` removes access. |
 | `evaluate [--samples N] [--photos N] [--seed S]` | Measures accuracy on simulated photos, for both detectors (about 2 minutes). Results are saved in `data/benchmarks/`. |
 | `evaluate-real [--no-text]` | Measures accuracy on real photos with known answers, in `data/real_photos/` (gitignored; see `vision/evaluate_real.py` for the `labels.json` format). |
@@ -185,7 +186,7 @@ A card identified from its code is always confident. A card identified from its 
 - **Built for several users:**
   - Every collection belongs to a user; the first user, `me`, is created automatically.
   - Collections are private unless the owner shares them with another user, as `view` or `edit`.
-  - Until there are logins, `--user` says who is using the program.
+  - In the web app, people sign in with their Google account (OAuth2 / OpenID Connect), so the app never handles passwords. On the command line, `--user` says who is using the program.
 - **Schema versions:** the database records its schema version. Future changes add an upgrade step, so existing collections are kept.
 
 ## Reproducibility
@@ -199,5 +200,5 @@ Raw downloads are never modified, and `build` reads only from them. Building twi
 3. ~~Identify a single cropped card photo, plus an automated accuracy benchmark~~
 4. ~~Find several cards in one photo (OpenCV)~~
 5. ~~Personal collection database and a `scan` command~~
-6. Streamlit web app: take a photo, confirm the matches, browse your collection
+6. Web app (FastAPI + Jinja2, sign in with Google): take a photo, confirm the matches, browse your collection. Step 6.1 (pages, navigation, sign-in) is done; see [docs/web-design-plan.md](docs/web-design-plan.md)
 7. Benchmark on real photos

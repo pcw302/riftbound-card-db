@@ -321,9 +321,27 @@ def cmd_user(args: argparse.Namespace) -> None:
             raise PipelineError("`user add` needs a name.", "Example: `uv run riftbound-card-db user add alex`.")
         db.add_user(con, args.name)
         print(f"Added user {args.name!r}.")
+    elif args.action == "email":
+        if not (args.name and args.email):
+            raise PipelineError("`user email` needs a user and an email.", "Example: `uv run riftbound-card-db user email me you@gmail.com`.")
+        db.set_email(con, args.name, args.email)
+        print(f"The Google account {args.email!r} will sign in to the web app as {args.name!r}.")
     else:
-        for name in db.user_names(con):
-            print(name)
+        for name, email in db.users_with_emails(con):
+            print(name if email is None else f"{name}  <{email}>")
+
+
+def cmd_web(args: argparse.Namespace) -> None:
+    # Imported here: the web app pulls in FastAPI, uvicorn and Authlib, which the
+    # other commands don't need.
+    import uvicorn
+
+    from riftbound_card_db.web.app import create_app
+    from riftbound_card_db.web.config import load_config
+
+    config = load_config(data_dir=args.data_dir)
+    print(f"Open {config.public_url} (Ctrl+C to stop).")
+    uvicorn.run(create_app(config), host=args.host, port=args.port, log_level="warning")
 
 
 def cmd_share(args: argparse.Namespace) -> None:
@@ -456,9 +474,17 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is removing (default: {db.DEFAULT_USER})")
     p.add_argument("--owner", help="remove from this user's collection instead (needs 'edit' permission)")
 
-    p = sub.add_parser("user", help="list users, or add one")
-    p.add_argument("action", choices=["list", "add"])
-    p.add_argument("name", nargs="?", help="name of the user to add")
+    p = sub.add_parser("user", help="list users, add one, or set the Google email that signs in as one")
+    p.add_argument("action", choices=["list", "add", "email"])
+    p.add_argument("name", nargs="?", help="name of the user to add or change")
+    p.add_argument("email", nargs="?", help="for `email`: the Google account's email address")
+
+    p = sub.add_parser("web", help="start the web app (sign in with Google; see docs/google-login.md)")
+    # 127.0.0.1 = only this computer can connect. Phones reach it through an HTTPS
+    # tunnel (see docs/google-login.md), because Google only signs people in to
+    # localhost or https:// addresses.
+    p.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
+    p.add_argument("--port", type=positive_int, default=8000, help="port (default: 8000)")
 
     p = sub.add_parser("train-detector", help="train the AI card detector on simulated photos (about 2 hours)")
     p.add_argument("--photos", type=positive_int, default=1200, help="training photos to render (default: 1200)")
@@ -496,6 +522,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "remove": cmd_remove,
     "user": cmd_user,
     "share": cmd_share,
+    "web": cmd_web,
     "train-detector": cmd_train_detector,
     "train-identifier": cmd_train_identifier,
 }

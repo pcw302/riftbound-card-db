@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Riftdex{% endblock %}
+{% block body %}
+<main class="signin">
+  <div class="panel stack">
+    <h1>Rift<span>dex</span></h1>
+    <p class="muted">Photograph your Riftbound cards and keep track of your collection.</p>
+    {% if error %}
+    <div class="panel error-box" role="alert">
+      <p><b>Signing in didn't work.</b> {{ error }}</p>
+      <p class="fix small">Try again; if it keeps failing, check the keys in .env (docs/google-login.md).</p>
+    </div>
+    {% endif %}
+    <a class="btn primary big" href="/login/google">Sign in with Google</a>
+    <p class="small muted">We only ask Google for your email address. Your password stays with Google.</p>
+  </div>
+</main>
+{% endblock %}

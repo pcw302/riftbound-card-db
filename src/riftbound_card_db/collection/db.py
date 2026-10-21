@@ -6,17 +6,19 @@ Collections refer to catalog cards by card id; SQLite can't enforce a foreign
 key across two database files, so add_cards() and save_scan() check every id
 against catalog.db themselves (check_card_ids) before saving anything.
 
-Built for several users from the start, although the app has one ("me") for now:
+Built for several users:
   - every collection row and scan belongs to a user_id
   - collection_shares says who may see whose collection ('view') or also change
     it ('edit'); every read and write goes through can_view()/can_edit()
-So adding accounts later means adding a login, not changing the data.
+  - the web app signs people in with Google; user_for_google_account() turns a
+    Google account into a user id. The command line still picks a user with --user.
 
 The schema has a version number (SQLite's built-in `user_version`). When the
 schema changes, add a step to MIGRATIONS that upgrades existing databases, so
 nobody's collection has to be thrown away.
 """
 
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -74,11 +76,25 @@ SCHEMA_V2 = """
 ALTER TABLE scans ADD COLUMN scanned_by INTEGER REFERENCES users(id);
 """
 
+# Version 3: sign in with Google (OAuth2 / OpenID Connect). google_sub is Google's
+# permanent id for an account ("subject"); it never changes, unlike a name or email.
+# email is only stored once Google says it's verified, and lets an existing user
+# (such as 'me', made by the command line) be claimed by a Google account.
+# Both are NULL for users who have never signed in. The indexes are partial
+# (WHERE ... IS NOT NULL) so many users can have no account yet, but no two the same one.
+SCHEMA_V3 = """
+ALTER TABLE users ADD COLUMN google_sub TEXT;
+ALTER TABLE users ADD COLUMN email TEXT;
+CREATE UNIQUE INDEX users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
+CREATE UNIQUE INDEX users_email ON users(email) WHERE email IS NOT NULL;
+"""
+
 # MIGRATIONS[i] is the SQL that upgrades a database from version i to i + 1.
 # Never edit an existing step (databases out there already ran it); add a new one.
 MIGRATIONS: list[str] = [
     SCHEMA_V1,  # 0 -> 1: empty file to first schema
     SCHEMA_V2,  # 1 -> 2: scans.scanned_by
+    SCHEMA_V3,  # 2 -> 3: users.google_sub and users.email, for signing in with Google
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -87,10 +103,16 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def connect(db_path: Path) -> sqlite3.Connection:
-    """Open (creating or upgrading if needed) the collection database."""
+def connect(db_path: Path, any_thread: bool = False) -> sqlite3.Connection:
+    """Open (creating or upgrading if needed) the collection database.
+
+    any_thread: the web app sets this. FastAPI may run the steps of one request
+    (sign-in check, then the page) on different threads, which sqlite3 refuses by
+    default. It's safe because each request has its own connection and uses it one
+    step at a time, never from two threads at once.
+    """
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(db_path)
+    con = sqlite3.connect(db_path, check_same_thread=not any_thread)
     con.execute("PRAGMA foreign_keys = ON")  # SQLite only enforces REFERENCES when asked to
     version: int = con.execute("PRAGMA user_version").fetchone()[0]
     if version > SCHEMA_VERSION:
@@ -144,6 +166,69 @@ def add_user(con: sqlite3.Connection, name: str) -> int:
 def user_names(con: sqlite3.Connection) -> list[str]:
     # Each row is a one-column tuple, so (name,) unpacks it.
     return [name for (name,) in con.execute("SELECT name FROM users ORDER BY id")]
+
+
+def user_name(con: sqlite3.Connection, user: int) -> str | None:
+    """The name of user id `user`, or None if there is no such user (e.g. deleted)."""
+    row = con.execute("SELECT name FROM users WHERE id = ?", (user,)).fetchone()
+    return None if row is None else str(row[0])
+
+
+def set_email(con: sqlite3.Connection, name: str, email: str) -> None:
+    """Let the Google account with this email sign in as user `name` (claims an existing user)."""
+    email = email.strip().lower()
+    if "@" not in email:
+        raise PipelineError(f"{email!r} doesn't look like an email address.", "Example: `user email me you@gmail.com`.")
+    user = user_id(con, name)
+    try:
+        with con:
+            con.execute("UPDATE users SET email = ? WHERE id = ?", (email, user))
+    except sqlite3.IntegrityError as e:
+        raise PipelineError(f"Another user already has the email {email!r}.", "Each email can belong to one user only.") from e
+
+
+def users_with_emails(con: sqlite3.Connection) -> list[tuple[str, str | None]]:
+    """(name, email) for every user, in the order they were added."""
+    return [(str(name), email) for name, email in con.execute("SELECT name, email FROM users ORDER BY id")]
+
+
+def _free_user_name(con: sqlite3.Connection, wanted: str) -> str:
+    """`wanted` made safe for the command line (`--user NAME`), with 2, 3... added if it's taken."""
+    base = re.sub(r"[^a-z0-9._-]", "", wanted.lower()) or "player"
+    name, n = base, 1
+    while con.execute("SELECT 1 FROM users WHERE name = ?", (name,)).fetchone():
+        n += 1
+        name = f"{base}{n}"
+    return name
+
+
+def user_for_google_account(con: sqlite3.Connection, subject: str, email: str, email_verified: bool) -> int:
+    """The user id a Google account signs in as, creating or linking the user on first sign-in.
+
+    1. An account seen before is found by its subject (Google's permanent id).
+    2. Otherwise, a user given this email with `user email` and not yet linked is claimed.
+       Only a *verified* email may do this, or anyone could claim a user by typing their address.
+    3. Otherwise a new user is created, named after the part of the email before the @.
+    """
+    row = con.execute("SELECT id FROM users WHERE google_sub = ?", (subject,)).fetchone()
+    if row is not None:
+        return int(row[0])
+    email = email.strip().lower()
+    with con:  # one transaction: two sign-ins at once can't both create a user
+        if email_verified:
+            row = con.execute("SELECT id FROM users WHERE email = ? AND google_sub IS NULL", (email,)).fetchone()
+            if row is not None:
+                con.execute("UPDATE users SET google_sub = ? WHERE id = ?", (subject, row[0]))
+                return int(row[0])
+        # The email is stored only if verified, and only if no other user has it already.
+        taken = con.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone()
+        stored_email = email if email_verified and not taken else None
+        cursor = con.execute(
+            "INSERT INTO users (name, created_at, google_sub, email) VALUES (?, ?, ?, ?)",
+            (_free_user_name(con, email.split("@")[0]), now(), subject, stored_email),
+        )
+    assert cursor.lastrowid is not None
+    return cursor.lastrowid
 
 
 # --- Permissions -----------------------------------------------------------------

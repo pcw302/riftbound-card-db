@@ -39,6 +39,16 @@ def test_user_add_and_list(data_dir: Path, capsys: pytest.CaptureFixture[str]) -
     assert capsys.readouterr().out.split() == ["Added", "user", "'sam'.", "me", "alex", "sam"]
 
 
+def test_user_email_lets_a_google_account_claim_a_user(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "user", "email", "me", "Me@Gmail.com") == 0
+    assert run(data_dir, "user", "list") == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == ["me  <me@gmail.com>", "alex"]
+    assert run(data_dir, "user", "email", "alex", "me@gmail.com") == 1  # one user per email
+    assert "already has the email" in capsys.readouterr().err
+    assert run(data_dir, "user", "email", "me") == 1
+    assert "needs a user and an email" in capsys.readouterr().err
+
+
 def test_user_add_needs_a_name(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(data_dir, "user", "add") == 1
     assert "needs a name" in capsys.readouterr().err

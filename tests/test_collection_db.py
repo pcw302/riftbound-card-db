@@ -161,3 +161,37 @@ def test_scan_records_who_scanned(con: sqlite3.Connection, small_catalog_db: Pat
     db.share(con, me, alex, "edit")
     db.save_scan(con, alex, me, "a.jpg", [db.ScanCardRecord("[]", "c1", 0.9, "c1")], small_catalog_db)
     assert con.execute("SELECT user_id, scanned_by FROM scans").fetchone() == (me, alex)
+
+
+def test_google_accounts_become_users(tmp_path: Path) -> None:
+    con = db.connect(tmp_path / "collection.db")
+    first = db.user_for_google_account(con, "sub-1", "Sam.Smith@gmail.com", email_verified=True)
+    assert db.user_name(con, first) == "sam.smith"
+    assert db.user_for_google_account(con, "sub-1", "new-address@gmail.com", email_verified=True) == first
+    # A different account with the same name before the @ gets a free name, and an
+    # email already used by another user isn't stored twice.
+    second = db.user_for_google_account(con, "sub-2", "sam.smith@gmail.com", email_verified=True)
+    assert db.user_name(con, second) == "sam.smith2"
+    assert db.users_with_emails(con)[-1] == ("sam.smith2", None)
+
+
+def test_odd_email_names_are_made_safe_for_the_command_line(tmp_path: Path) -> None:
+    con = db.connect(tmp_path / "collection.db")
+    user = db.user_for_google_account(con, "sub-1", "Zoë O'Neil+cards@x.com", email_verified=True)
+    assert db.user_name(con, user) == "zooneilcards"
+    user = db.user_for_google_account(con, "sub-2", "√@x.com", email_verified=True)
+    assert db.user_name(con, user) == "player"
+
+
+def test_a_claimed_user_cannot_be_claimed_again(tmp_path: Path) -> None:
+    con = db.connect(tmp_path / "collection.db")
+    db.set_email(con, "me", "me@gmail.com")
+    assert db.user_for_google_account(con, "sub-1", "me@gmail.com", email_verified=True) == db.user_id(con, "me")
+    other = db.user_for_google_account(con, "sub-2", "me@gmail.com", email_verified=True)
+    assert other != db.user_id(con, "me")
+
+
+def test_set_email_checks_the_address(tmp_path: Path) -> None:
+    con = db.connect(tmp_path / "collection.db")
+    with pytest.raises(PipelineError, match="doesn't look like an email"):
+        db.set_email(con, "me", "not-an-email")

@@ -103,6 +103,8 @@ erDiagram
         INTEGER id PK
         TEXT name UK "first user is 'me'"
         TEXT created_at
+        TEXT google_sub UK "Google's permanent account id; NULL = never signed in"
+        TEXT email UK "verified email; lets a Google account claim this user"
     }
     collection_entries {
         INTEGER user_id PK,FK
@@ -134,7 +136,7 @@ erDiagram
     }
 ```
 
-- **`users`:** everyone who can own a collection. There are no passwords yet; logins come with real accounts later.
+- **`users`:** everyone who can own a collection. The web app signs people in with Google, so there are no passwords here: `google_sub` links a user to a Google account, and `email` lets an existing user (like `me`) be claimed by the Google account with that verified email (`user email NAME EMAIL`). See [google-login.md](google-login.md).
 - **`collection_entries`:** one row per (user, card) with a quantity. Scanning the same card again adds 1, and removing the last copy deletes the row.
 - **`collection_shares`:** sharing permissions, and the part that makes multiple users possible.
   - A row means *viewer* may see (`view`) or also change (`edit`) *owner's* collection.
@@ -151,7 +153,7 @@ erDiagram
 
 ### Schema versions
 
-`PRAGMA user_version` stores the schema version (currently **2**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into). When the schema needs to change:
+`PRAGMA user_version` stores the schema version (currently **3**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google). When the schema needs to change:
 
 1. Append the SQL for the change to `MIGRATIONS` in `collection/db.py`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.
 2. `connect()` notices the older version and applies the new step, inside a transaction.
@@ -161,7 +163,7 @@ erDiagram
 
 These would be new migrations, and none needs the existing tables to change:
 
-- **accounts:** login fields on `users` (e.g. email, password hash);
+- **other sign-in services:** a `user_logins` table (provider, subject, user) if GitHub or Discord sign-in is added next to Google;
 - **decks:** `decks` and `deck_cards` tables that refer to `collection_entries`;
 - **trading or wishlists:** tables keyed by `user_id` and `card_id`, like `collection_entries`;
 - **prices:** a catalog table keyed by `tcgplayer_id`.

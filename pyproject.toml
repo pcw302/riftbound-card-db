@@ -5,7 +5,11 @@ description = "Scan photos of Riftbound cards and keep a personal collection."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "authlib>=1.9.1",
+    "fastapi>=0.143.2",
     "httpx>=0.28.1",
+    "itsdangerous>=2.2.0",
+    "jinja2>=3.1.6",
     "numpy>=2.5.3",
     "onnxruntime>=1.31.0",
     "open-clip-torch>=3.3.0",
@@ -13,10 +17,12 @@ dependencies = [
     "pillow>=12.3.0",
     "pillow-heif>=1.8.0",
     "pydantic>=2.14.0",
+    "python-dotenv>=1.2.4",
     "rapidocr>=3.10.0",
     "torch>=2.14.1",
     "torchvision>=0.29.1",
     "ultralytics>=8.4.175",
+    "uvicorn[standard]>=0.54.0",
 ]
 
 [project.scripts]
@@ -52,7 +58,7 @@ mypy_path = "tests"  # lets tests import their helpers from conftest.py
 
 [[tool.mypy.overrides]]
 # These libraries ship without type information.
-module = ["open_clip", "open_clip.*", "torchvision.*"]
+module = ["open_clip", "open_clip.*", "torchvision.*", "authlib.*"]
 ignore_missing_imports = true
 
 [tool.uv]
