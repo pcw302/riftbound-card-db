@@ -84,7 +84,7 @@ def test_edit_access_changes_the_owners_collection(alex: TestClient, sam: TestCl
     assert alex_cards(con) == {"c1": 2, "c2": 1}
     sam.post("/u/alex/cards/c2", data={"change": "remove"})
     page = sam.get("/u/alex/cards/c2").text  # still shown at 0, so "+" can undo a mistake
-    assert "<output aria-live=\"polite\">0</output>" in page and 'value="remove" aria-label="One fewer" disabled' in page
+    assert "<output aria-live=\"polite\">0</output>" in page and 'value="remove" aria-label="One fewer normal" disabled' in page
     assert alex_cards(con) == {"c1": 2}
 
 
@@ -140,3 +140,24 @@ def test_switching_user_needs_test_mode(alex: TestClient) -> None:
 def test_avatar_colours_are_stable() -> None:
     assert avatar_colour("alex") == avatar_colour("alex")
     assert avatar_colour("alex").startswith("var(--")
+
+
+def test_card_page_prices_and_a_stepper_per_finish(alex: TestClient, tmp_path: Path, con: sqlite3.Connection) -> None:
+    from riftbound_card_db.catalog.prices import build_prices, fetch_prices
+    from test_prices import fake_tcgcsv  # c1: normal $0.25 and foil $3.50; c2: foil only, $120
+
+    page = alex.get("/u/alex/cards/c1").text
+    assert "No prices downloaded yet" in page
+
+    build_prices(fetch_prices(tmp_path / "raw_prices", fake_tcgcsv()), tmp_path / "prices.db")
+    alex.post("/u/alex/cards/c1", data={"change": "add", "finish": "foil"})
+    page = alex.get("/u/alex/cards/c1").text
+    assert "× $0.25 = $0.50" in page and "× $3.50 = $3.50" in page  # 2 normal + 1 foil
+    assert "<b>$3.50</b> <span class=\"muted small\">market · $2.00–$9.00 listed" in page
+    assert 'href="https://www.tcgplayer.com/product/1001"' in page and "updated 21 Oct 2026" in page
+    alex_id = db.user_id(con, "alex")
+    assert db.collection_finishes(con, alex_id, alex_id)["c1"] == {"foil": 1, "normal": 2}
+
+    foil_only = alex.get("/u/alex/cards/c2").text
+    assert 'id="finish-foil"' in foil_only and 'id="finish-normal"' not in foil_only
+    assert "Only sold foil on TCGplayer." in foil_only

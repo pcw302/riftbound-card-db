@@ -306,15 +306,19 @@ def save_reviewed_scan(
     cards: list[ScannedCard],
     decisions: Decisions,
     catalog_db: Path,
+    finishes: list[str] | None = None,
 ) -> int:
-    """Keep a copy of the photo and record the scan; chosen cards are added to the collection."""
+    """Keep a copy of the photo and record the scan; chosen cards are added to the collection.
+    finishes: one per card, 'normal' or 'foil' (default: all normal)."""
     if len(decisions) != len(cards):
         raise ValueError("one decision per scanned card is required")
+    if finishes is None:
+        finishes = ["normal"] * len(cards)
     # Check permission before writing anything, so a refused scan leaves no stray photo behind.
     require(can_edit(con, viewer_id, owner_id), "change this collection")
     photo_file = store_photo(photo_bytes, photo_suffix, scans_dir)
     records = []
-    for card, decision in zip(cards, decisions):
+    for card, decision, finish in zip(cards, decisions, finishes):
         if card.candidates:
             predicted_id = card.candidates[0].card.id
         else:
@@ -325,6 +329,7 @@ def save_reviewed_scan(
                 predicted_id=predicted_id,
                 predicted_score=card.identification.best.score,
                 chosen_id=decision,
+                chosen_finish=finish,
             )
         )
     return save_scan(con, viewer_id, owner_id, photo_file, records, catalog_db)

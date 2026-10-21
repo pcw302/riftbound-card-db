@@ -53,3 +53,20 @@ a:focus-visible, button:focus-visible, .row:focus-visible {
 }
 .choice:has(input:focus-visible) { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
 .stepper button:disabled { opacity: .35; cursor: default; }
+.finish-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+
+/* Card page: a copies row per finish (Normal / Foil) */
+.finish-rows { display: grid; gap: var(--space-2); }
+.finish-row { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.finish-row .finish-name { min-width: 4.5em; font-weight: 600; }
+.finish-row .count { font-size: var(--fs-lg); }
+
+/* Collection value (est. value · cards · unique) and tile prices */
+.value-row { margin-bottom: var(--space-2); }
+.value-note { margin: 0 0 var(--space-4); }
+.tile .price { font-size: var(--fs-xs); font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .foil {
+  position: absolute; top: var(--space-2); left: var(--space-2);
+  background: rgba(10, 12, 18, .85); border: 1px solid var(--order); color: var(--order);
+  border-radius: var(--radius-sm); padding: 0 6px; font-size: var(--fs-xs); font-weight: 700;
+}

@@ -29,6 +29,7 @@ from riftbound_card_db.errors import PermissionDenied, PipelineError
 
 DEFAULT_USER = "me"
 PERMISSIONS = ("view", "edit")
+FINISHES = ("normal", "foil")  # how a copy is printed; TCGplayer prices each separately
 
 SCHEMA_V1 = """
 CREATE TABLE users (
@@ -89,12 +90,37 @@ CREATE UNIQUE INDEX users_google_sub ON users(google_sub) WHERE google_sub IS NO
 CREATE UNIQUE INDEX users_email ON users(email) WHERE email IS NOT NULL;
 """
 
+# Version 4: record whether each copy is Normal or Foil, because TCGplayer prices them
+# differently (docs/price-plan.md). One row per (user, card, finish), so 2 normal and
+# 1 foil copy of a card are two rows. SQLite can't change a primary key in place, so
+# the table is rebuilt: create the new one, copy every row, drop the old, rename.
+# Copies saved before version 4 become 'normal' (nothing better is known; prices fall
+# back to the foil price for cards that only exist in foil, see catalog/prices.py).
+# scan_cards.chosen_finish records the finish chosen when reviewing (NULL = skipped).
+SCHEMA_V4 = """
+CREATE TABLE collection_entries_v4 (
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    card_id    TEXT NOT NULL,                       -- cards.id in catalog.db
+    finish     TEXT NOT NULL CHECK (finish IN ('normal', 'foil')),
+    quantity   INTEGER NOT NULL CHECK (quantity > 0),
+    added_at   TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, card_id, finish)
+);
+INSERT INTO collection_entries_v4 (user_id, card_id, finish, quantity, added_at, updated_at)
+    SELECT user_id, card_id, 'normal', quantity, added_at, updated_at FROM collection_entries;
+DROP TABLE collection_entries;
+ALTER TABLE collection_entries_v4 RENAME TO collection_entries;
+ALTER TABLE scan_cards ADD COLUMN chosen_finish TEXT CHECK (chosen_finish IN ('normal', 'foil'));
+"""
+
 # MIGRATIONS[i] is the SQL that upgrades a database from version i to i + 1.
 # Never edit an existing step (databases out there already ran it); add a new one.
 MIGRATIONS: list[str] = [
     SCHEMA_V1,  # 0 -> 1: empty file to first schema
     SCHEMA_V2,  # 1 -> 2: scans.scanned_by
     SCHEMA_V3,  # 2 -> 3: users.google_sub and users.email, for signing in with Google
+    SCHEMA_V4,  # 3 -> 4: collection_entries.finish and scan_cards.chosen_finish (Normal / Foil)
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -317,10 +343,31 @@ def require(allowed: bool, action: str) -> None:
 
 
 def collection(con: sqlite3.Connection, viewer_id: int, owner_id: int) -> dict[str, int]:
-    """{card_id: quantity} of owner's collection, if viewer may see it."""
+    """{card_id: quantity} of owner's collection, if viewer may see it (normal and foil together)."""
     require(can_view(con, viewer_id, owner_id), "view this collection")
-    rows = con.execute("SELECT card_id, quantity FROM collection_entries WHERE user_id = ? ORDER BY card_id", (owner_id,))
+    rows = con.execute(
+        "SELECT card_id, SUM(quantity) FROM collection_entries WHERE user_id = ? GROUP BY card_id ORDER BY card_id",
+        (owner_id,),
+    )
     return {card_id: quantity for card_id, quantity in rows}
+
+
+def collection_finishes(con: sqlite3.Connection, viewer_id: int, owner_id: int) -> dict[str, dict[str, int]]:
+    """{card_id: {"normal": n, "foil": m}} (only finishes with copies), if viewer may see it."""
+    require(can_view(con, viewer_id, owner_id), "view this collection")
+    rows = con.execute(
+        "SELECT card_id, finish, quantity FROM collection_entries WHERE user_id = ? ORDER BY card_id, finish",
+        (owner_id,),
+    )
+    finishes: dict[str, dict[str, int]] = {}
+    for card_id, finish, quantity in rows:
+        finishes.setdefault(card_id, {})[finish] = quantity
+    return finishes
+
+
+def check_finish(finish: str) -> None:
+    if finish not in FINISHES:
+        raise PipelineError(f"Unknown finish {finish!r}.", f"Use one of: {', '.join(FINISHES)}.")
 
 
 def check_card_ids(catalog_db: Path, card_ids: list[str]) -> None:
@@ -334,8 +381,8 @@ def check_card_ids(catalog_db: Path, card_ids: list[str]) -> None:
         )
 
 
-def _add_cards_sql(con: sqlite3.Connection, owner_id: int, card_ids: list[str]) -> None:
-    """Add one copy per id (repeats add more copies).
+def _add_cards_sql(con: sqlite3.Connection, owner_id: int, card_ids: list[str], finish: str = "normal") -> None:
+    """Add one copy per id (repeats add more copies), all in `finish`.
 
     Internal (hence the underscore): it checks neither permissions nor card ids,
     so only call it inside a transaction whose caller has already checked both.
@@ -345,38 +392,48 @@ def _add_cards_sql(con: sqlite3.Connection, owner_id: int, card_ids: list[str]) 
         # "Upsert": add a row with quantity 1, or, if the user already has this card,
         # add 1 to its quantity and update updated_at (`excluded` is the row we tried to insert).
         con.execute(
-            "INSERT INTO collection_entries VALUES (?, ?, 1, ?, ?) "
-            "ON CONFLICT (user_id, card_id) DO UPDATE SET quantity = quantity + 1, updated_at = excluded.updated_at",
-            (owner_id, card_id, stamp, stamp),
+            "INSERT INTO collection_entries (user_id, card_id, finish, quantity, added_at, updated_at) "
+            "VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT (user_id, card_id, finish) "
+            "DO UPDATE SET quantity = quantity + 1, updated_at = excluded.updated_at",
+            (owner_id, card_id, finish, stamp, stamp),
         )
 
 
-def add_cards(con: sqlite3.Connection, viewer_id: int, owner_id: int, card_ids: list[str], catalog_db: Path) -> None:
-    """Add one copy of each card (repeats add more copies) to owner's collection."""
+def add_cards(
+    con: sqlite3.Connection, viewer_id: int, owner_id: int, card_ids: list[str], catalog_db: Path, finish: str = "normal"
+) -> None:
+    """Add one copy of each card (repeats add more copies) to owner's collection, all in `finish`."""
     require(can_edit(con, viewer_id, owner_id), "change this collection")
+    check_finish(finish)
     check_card_ids(catalog_db, card_ids)
     with con:
-        _add_cards_sql(con, owner_id, card_ids)
+        _add_cards_sql(con, owner_id, card_ids, finish)
 
 
-def remove_card(con: sqlite3.Connection, viewer_id: int, owner_id: int, card_id: str, count: int = 1) -> int:
-    """Remove `count` copies (the row disappears at 0). Returns how many copies are left."""
+def remove_card(
+    con: sqlite3.Connection, viewer_id: int, owner_id: int, card_id: str, count: int = 1, finish: str = "normal"
+) -> int:
+    """Remove `count` copies in `finish` (the row disappears at 0). Returns how many copies
+    are left in that finish."""
     require(can_edit(con, viewer_id, owner_id), "change this collection")
+    check_finish(finish)
     if count < 1:
         raise PipelineError(f"Can't remove {count} copies.", "Use a count of 1 or more.")
+    key = (owner_id, card_id, finish)
     row = con.execute(
-        "SELECT quantity FROM collection_entries WHERE user_id = ? AND card_id = ?", (owner_id, card_id)
+        "SELECT quantity FROM collection_entries WHERE user_id = ? AND card_id = ? AND finish = ?", key
     ).fetchone()
     if row is None:
-        raise PipelineError(f"Card {card_id} is not in this collection.", "Check the card id with `collection`.")
+        raise PipelineError(f"Card {card_id} ({finish}) is not in this collection.",
+                            "Check the card id and finish with `collection` (foil copies need `--foil`).")
     left = max(0, int(row[0]) - count)
     with con:
         if left == 0:
-            con.execute("DELETE FROM collection_entries WHERE user_id = ? AND card_id = ?", (owner_id, card_id))
+            con.execute("DELETE FROM collection_entries WHERE user_id = ? AND card_id = ? AND finish = ?", key)
         else:
             con.execute(
-                "UPDATE collection_entries SET quantity = ?, updated_at = ? WHERE user_id = ? AND card_id = ?",
-                (left, now(), owner_id, card_id),
+                "UPDATE collection_entries SET quantity = ?, updated_at = ? WHERE user_id = ? AND card_id = ? AND finish = ?",
+                (left, now(), *key),
             )
     return left
 
@@ -390,6 +447,7 @@ class ScanCardRecord:
     predicted_id: str
     predicted_score: float
     chosen_id: str | None  # None = the user skipped this card
+    chosen_finish: str = "normal"  # ignored (stored as NULL) when the card was skipped
 
 
 def save_scan(
@@ -404,6 +462,8 @@ def save_scan(
     require(can_edit(con, viewer_id, owner_id), "change this collection")
     chosen_ids = [card.chosen_id for card in cards if card.chosen_id is not None]  # skipped cards add nothing
     check_card_ids(catalog_db, chosen_ids)
+    for card in cards:
+        check_finish(card.chosen_finish)
     with con:
         cursor = con.execute(
             "INSERT INTO scans (user_id, scanned_by, photo_file, scanned_at) VALUES (?, ?, ?, ?)",
@@ -413,7 +473,14 @@ def save_scan(
         assert scan_id is not None
         rows = []
         for position, card in enumerate(cards, start=1):  # position 1 = first card found in the photo
-            rows.append((scan_id, position, card.corners, card.predicted_id, card.predicted_score, card.chosen_id))
-        con.executemany("INSERT INTO scan_cards VALUES (?, ?, ?, ?, ?, ?)", rows)
-        _add_cards_sql(con, owner_id, chosen_ids)
+            finish = card.chosen_finish if card.chosen_id is not None else None
+            rows.append((scan_id, position, card.corners, card.predicted_id, card.predicted_score, card.chosen_id, finish))
+        con.executemany(
+            "INSERT INTO scan_cards (scan_id, position, corners, predicted_id, predicted_score, chosen_id, chosen_finish) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        for card in cards:
+            if card.chosen_id is not None:
+                _add_cards_sql(con, owner_id, [card.chosen_id], card.chosen_finish)
     return scan_id

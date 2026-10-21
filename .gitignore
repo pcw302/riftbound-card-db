@@ -24,6 +24,8 @@ data/detector_runs/
 data/detector_smoke/
 data/*.log
 data/real_photos/
+data/pending_scans/
+data/raw_prices/
 data/identifier_runs/
 
 # Card images copied for the design mockup (not ours to publish, like data/images/)

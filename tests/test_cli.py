@@ -147,3 +147,14 @@ def test_web_without_login_only_listens_on_this_computer(data_dir: Path, capsys:
     assert "only listens on this computer" in capsys.readouterr().err
     assert run(data_dir, "web", "--no-login", "--user", "nobody") == 1  # checked before the server starts
     assert "no user called 'nobody'" in capsys.readouterr().err
+
+
+def test_foil_copies_in_scan_less_commands(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    con = db.connect(data_dir / "collection.db")
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["c1"], data_dir / "catalog.db", finish="foil")
+    assert run(data_dir, "collection") == 0
+    assert "Jinx - Rebel  (1 foil)" in capsys.readouterr().out  # 2 normal + 1 foil = 3
+    assert run(data_dir, "remove", "rebel", "--foil") == 0
+    assert "Removed 1 foil x Jinx - Rebel (TST #1, Common); 0 foil left" in capsys.readouterr().out
+    assert db.collection_finishes(con, me, me)["c1"] == {"normal": 2}

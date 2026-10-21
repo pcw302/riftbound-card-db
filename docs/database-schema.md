@@ -1,13 +1,14 @@
 # Database schema map
 
-The project uses two SQLite databases, kept as separate files on purpose:
+The project uses three SQLite databases, kept as separate files on purpose:
 
 | File | Holds | Rebuilt? | Defined in |
 |---|---|---|---|
 | `data/catalog.db` | Every official card and set, from the Riftcodex API | **Yes:** rebuilt from scratch on every `update` | `src/riftbound_card_db/catalog/build.py` |
 | `data/collection.db` | Users, their collections, sharing and scan history | **Never:** this is user data | `src/riftbound_card_db/collection/db.py` |
+| `data/prices.db` | TCGplayer market prices (from tcgcsv.com), per product and finish | **Yes:** rebuilt by `prices` (and `update`), from `data/raw_prices/` | `src/riftbound_card_db/catalog/prices.py` |
 
-Keeping them apart means refreshing the card list can never erase anyone's collection.
+Keeping them apart means refreshing the card list or the prices can never erase anyone's collection, and prices (which change daily) can be refreshed without rebuilding the catalog.
 
 The diagrams below are [Mermaid](https://mermaid.js.org/) and render as pictures on GitHub. In VS Code, install the "Markdown Preview Mermaid Support" extension to see them.
 
@@ -22,7 +23,11 @@ flowchart LR
         entries[collection_entries]
         scan_cards[scan_cards]
     end
+    subgraph pricesdb["prices.db (rebuilt by prices)"]
+        prices[prices]
+    end
     entries -- "card_id = cards.id" --> cards
+    cards -- "tcgplayer_id" --> prices
     scan_cards -- "predicted_id / chosen_id = cards.id" --> cards
 ```
 
@@ -109,6 +114,7 @@ erDiagram
     collection_entries {
         INTEGER user_id PK,FK
         TEXT card_id PK "cards.id in catalog.db"
+        TEXT finish PK "normal or foil (version 4)"
         INTEGER quantity "always > 0"
         TEXT added_at
         TEXT updated_at
@@ -133,11 +139,12 @@ erDiagram
         TEXT predicted_id "the app's best guess"
         REAL predicted_score "0-1 similarity"
         TEXT chosen_id "what the user confirmed, NULL = skipped"
+        TEXT chosen_finish "normal or foil (version 4); NULL = skipped or older scan"
     }
 ```
 
 - **`users`:** everyone who can own a collection. The web app signs people in with Google, so there are no passwords here: `google_sub` links a user to a Google account, and `email` lets an existing user (like `me`) be claimed by the Google account with that verified email (`user email NAME EMAIL`). See [google-login.md](google-login.md).
-- **`collection_entries`:** one row per (user, card) with a quantity. Scanning the same card again adds 1, and removing the last copy deletes the row.
+- **`collection_entries`:** one row per (user, card, finish) with a quantity, so 2 normal and 1 foil copy of a card are two rows (TCGplayer prices the finishes differently). Scanning the same card again adds 1, and removing the last copy deletes the row. `db.collection()` adds the finishes together; `db.collection_finishes()` keeps them apart.
 - **`collection_shares`:** sharing permissions, and the part that makes multiple users possible.
   - A row means *viewer* may see (`view`) or also change (`edit`) *owner's* collection.
   - Sharing is one-way: A sharing with B doesn't let A see B's collection.
@@ -148,12 +155,12 @@ erDiagram
 ### Rules the database itself enforces
 
 - `PRAGMA foreign_keys = ON` (set in `connect()`): a collection row, share or scan can't point to a user that doesn't exist.
-- `quantity > 0`, `permission IN ('view', 'edit')` and `owner_id != viewer_id` are `CHECK` constraints.
+- `quantity > 0`, `finish IN ('normal', 'foil')`, `permission IN ('view', 'edit')` and `owner_id != viewer_id` are `CHECK` constraints.
 - A scan is saved in **one transaction**: the scan record, its cards and the collection update all happen, or none do.
 
 ### Schema versions
 
-`PRAGMA user_version` stores the schema version (currently **3**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google). When the schema needs to change:
+`PRAGMA user_version` stores the schema version (currently **4**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename). When the schema needs to change:
 
 1. Append the SQL for the change to `MIGRATIONS` in `collection/db.py`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.
 2. `connect()` notices the older version and applies the new step, inside a transaction.
@@ -166,4 +173,12 @@ These would be new migrations, and none needs the existing tables to change:
 - **other sign-in services:** a `user_logins` table (provider, subject, user) if GitHub or Discord sign-in is added next to Google;
 - **decks:** `decks` and `deck_cards` tables that refer to `collection_entries`;
 - **trading or wishlists:** tables keyed by `user_id` and `card_id`, like `collection_entries`;
-- **prices:** a catalog table keyed by `tcgplayer_id`.
+
+## `prices.db`: TCGplayer prices
+
+Built by `catalog/prices.py` from a raw download in `data/raw_prices/<UTC time>/` (kept unchanged, with sha256 checksums, like the catalog's raw files). See [price-plan.md](price-plan.md).
+
+- **`prices`:** one row per (`tcgplayer_id`, `finish`), with `market`, `low`, `mid` and `high` in US dollars. `market` is TCGplayer's estimate from recent sales; it can be NULL.
+- **`price_info`:** which raw download built it and when tcgcsv's prices were current (`tcgcsv_updated`).
+- A card is priced by joining `cards.tcgplayer_id` (catalog.db) to `prices.tcgplayer_id`; `card_prices()` attaches the two files. 1,197 of 1,320 cards have a price (October 2026); the rest have no TCGplayer id.
+- A copy recorded in a finish the card isn't sold in (e.g. a pre-version-4 'normal' copy of a foil-only card) is valued at the other finish's price.

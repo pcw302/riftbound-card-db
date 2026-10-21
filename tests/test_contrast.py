@@ -45,6 +45,7 @@ PAIRS = [
     ("button text on the accent", C["accent-ink"], C["accent"]),
     ("Remove button", C["danger"], C["surface-1"]),
     ("amber warning text", C["warning"], C["surface-1"]),
+    ("Foil mark on a tile", C["order"], "#0a0c12"),  # web.css .tile .foil, on rgba(10, 12, 18, .85)
     # Badges: coloured text on a 14% tint of the same colour (app.css .badge)
     *[(f"{name} badge", C[name], mix(C[name], C["surface-1"], 0.14)) for name in ("success", "warning", "mind")],
     ("Edit badge", C["accent-hover"], mix(C["accent"], C["surface-1"], 0.18)),

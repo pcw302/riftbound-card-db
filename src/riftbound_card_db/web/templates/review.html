@@ -31,6 +31,11 @@
         {% endfor %}
         <label class="choice"><input type="radio" name="choice-{{ n }}" value="skip"{% if c.pending.choice is none %} checked{% endif %}>
           <span class="muted">Skip this card</span></label>
+        {# Normal or foil: the camera can't tell. Preset to foil for cards only printed in foil. #}
+        <div class="finish-toggle" role="radiogroup" aria-label="Card {{ n }} finish">
+          <label class="choice"><input type="radio" name="finish-{{ n }}" value="normal"{% if c.pending.finish == "normal" %} checked{% endif %}> Normal</label>
+          <label class="choice"><input type="radio" name="finish-{{ n }}" value="foil"{% if c.pending.finish == "foil" %} checked{% endif %}> Foil</label>
+        </div>
         <div class="search-row">
           <input type="search" name="search-{{ n }}" value="{{ c.pending.search }}" placeholder="Not listed? Search by name…" aria-label="Search card {{ n }} by name">
           <button class="btn" type="submit" name="action" value="search-{{ n }}">Search</button>

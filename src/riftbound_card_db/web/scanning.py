@@ -22,6 +22,7 @@ from PIL import Image
 
 from riftbound_card_db.catalog.images import image_file_name
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
+from riftbound_card_db.catalog.prices import CardPrice, default_finish
 from riftbound_card_db.collection.scan import ScannedCard, scan_photo
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import read_json_object
@@ -74,6 +75,7 @@ class PendingCard:
     how: str
     choice: str | None  # the card id to add; None = skip this card
     search: str = ""  # the last name searched for this card
+    finish: str = "normal"  # 'normal' or 'foil'; the camera can't tell, so the user can change it
 
 
 @dataclass
@@ -86,7 +88,7 @@ class PendingScan:
     cards: list[PendingCard] = field(default_factory=list)
 
 
-def pending_card(card: ScannedCard) -> PendingCard:
+def pending_card(card: ScannedCard, prices: dict[str, CardPrice]) -> PendingCard:
     options = [candidate.card.id for candidate in card.candidates]
     return PendingCard(
         corners=card.detection.corners.round(1).tolist(),
@@ -99,16 +101,19 @@ def pending_card(card: ScannedCard) -> PendingCard:
         show_scores=card.show_scores,
         how=card.how,
         choice=options[0] if options else None,  # the best guess is ticked, as Enter does in the CLI
+        finish=default_finish(prices, options[0]) if options else "normal",  # foil for foil-only cards
     )
 
 
 def start_review(
-    pending_dir: Path, user_id: int, owner_id: int, photo_bytes: bytes, photo_suffix: str, cards: list[ScannedCard]
+    pending_dir: Path, user_id: int, owner_id: int, photo_bytes: bytes, photo_suffix: str, cards: list[ScannedCard],
+    prices: dict[str, CardPrice],
 ) -> PendingScan:
-    """Save a scanned photo for review and return it (its token is the review page's address)."""
+    """Save a scanned photo for review and return it (its token is the review page's address).
+    prices: for the candidates, to preset each card's finish."""
     remove_old(pending_dir)
     scan = PendingScan(secrets.token_urlsafe(16), user_id, owner_id, photo_suffix, time.time(),
-                       [pending_card(card) for card in cards])
+                       [pending_card(card, prices) for card in cards])
     folder = pending_dir / scan.token
     folder.mkdir(parents=True)
     (folder / "photo").write_bytes(photo_bytes)
@@ -151,6 +156,16 @@ def crop_path(pending_dir: Path, scan: PendingScan, number: int) -> Path:
     if not 1 <= number <= len(scan.cards):
         raise NotFound
     return pending_dir / scan.token / f"card-{number}.jpg"
+
+
+def saved_finish(card: PendingCard, prices: dict[str, CardPrice]) -> str:
+    """The finish to save for the chosen card: what the user picked, unless the card is only
+    sold in one finish (the toggle was preset for the best guess, and the user may have
+    chosen another card since)."""
+    price = prices.get(card.choice or "")
+    if price is not None and len(price.finishes) == 1:
+        return next(iter(price.finishes))
+    return card.finish
 
 
 def finish_review(pending_dir: Path, scan: PendingScan) -> None:

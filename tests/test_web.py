@@ -247,6 +247,22 @@ def test_card_images_are_served(client: TestClient, owned: sqlite3.Connection) -
     assert client.get("/images/c1.jpg").content == b"jpeg"
 
 
+def test_collection_value_and_price_sort(client: TestClient, owned: sqlite3.Connection, tmp_path: Path) -> None:
+    from riftbound_card_db.catalog.prices import build_prices, fetch_prices
+    from test_prices import fake_tcgcsv
+
+    assert "No prices yet" in client.get("/collection").text
+    # c1 (Loyal Pup): normal $0.25; c2 (Fury Bolt): only sold foil, $120; c3 (Altar): no price.
+    build_prices(fetch_prices(tmp_path / "raw_prices", fake_tcgcsv()), tmp_path / "prices.db")
+    text = client.get("/collection").text
+    assert "<b>$120.50</b><span>est. value</span>" in text  # 2 x $0.25 + 1 x $120 (normal falls back to foil)
+    # 3 Altar to Unity + the 1 card no longer in the catalog have no price.
+    assert "4 cards without a TCGplayer price." in text and "updated 21 Oct 2026" in text
+    assert '<div class="price">$120.00</div>' in text
+    assert names_shown(client.get("/collection?sort=price").text) == ["Fury Bolt", "Loyal Pup", "Altar to Unity"]
+    assert "Cards shown: <b>$0.50</b>." in client.get("/collection?q=pup").text
+
+
 # --- Settings (.env) -------------------------------------------------------------------
 
 

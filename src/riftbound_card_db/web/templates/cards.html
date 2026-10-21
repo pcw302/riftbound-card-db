@@ -18,9 +18,11 @@
     {% endif %}
   </div>
   {% if t.quantity > 1 %}<span class="qty" aria-label="{{ t.quantity }} copies">×{{ t.quantity }}</span>{% endif %}
+  {% if t.foil %}<span class="foil" title="{{ t.foil }} foil">Foil</span>{% endif %}
   <div class="meta">
     <div class="name" title="{{ t.card.name }}">{{ t.card.name }}</div>
     <div class="code">{{ t.code }}{% if t.domains %} · {{ t.domains|join(" / ") }}{% endif %}</div>
+    {% if t.price is not none %}<div class="price">{{ t.price|money }}</div>{% endif %}
   </div>
 {% if href %}</a>{% else %}</article>{% endif %}
 {% endmacro %}

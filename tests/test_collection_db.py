@@ -205,3 +205,47 @@ def test_set_email_checks_the_address(tmp_path: Path) -> None:
     con = db.connect(tmp_path / "collection.db")
     with pytest.raises(PipelineError, match="doesn't look like an email"):
         db.set_email(con, "me", "not-an-email")
+
+
+def test_version_3_upgrades_to_finishes(tmp_path: Path) -> None:
+    """A collection saved before finishes existed keeps every copy, as 'normal'."""
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    for step, sql in enumerate(db.MIGRATIONS[:3]):
+        old.executescript(f"BEGIN; {sql}; PRAGMA user_version = {step + 1}; COMMIT;")
+    old.executescript("""
+        INSERT INTO users (id, name, created_at) VALUES (1, 'me', 't');
+        INSERT INTO collection_entries VALUES (1, 'c1', 3, 'added', 'updated'), (1, 'c2', 1, 'a', 'u');
+        INSERT INTO scans (id, user_id, photo_file, scanned_at) VALUES (1, 1, 'p.jpg', 't');
+        INSERT INTO scan_cards VALUES (1, 1, '[]', 'c1', 0.9, 'c1');
+    """)
+    old.close()
+
+    con = db.connect(path)
+    assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 4
+    assert con.execute("SELECT card_id, finish, quantity, added_at FROM collection_entries ORDER BY card_id").fetchall() == [
+        ("c1", "normal", 3, "added"), ("c2", "normal", 1, "a"),
+    ]
+    assert con.execute("SELECT chosen_id, chosen_finish FROM scan_cards").fetchall() == [("c1", None)]  # unknown
+
+
+def test_normal_and_foil_copies_are_counted_apart(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["c1", "c1"], small_catalog_db)
+    db.add_cards(con, me, me, ["c1", "c2"], small_catalog_db, finish="foil")
+    assert db.collection(con, me, me) == {"c1": 3, "c2": 1}  # both finishes together
+    assert db.collection_finishes(con, me, me) == {"c1": {"foil": 1, "normal": 2}, "c2": {"foil": 1}}
+    assert db.remove_card(con, me, me, "c1", finish="foil") == 0
+    assert db.collection_finishes(con, me, me) == {"c1": {"normal": 2}, "c2": {"foil": 1}}
+    with pytest.raises(PipelineError, match=r"c2 \(normal\) is not in this collection"):
+        db.remove_card(con, me, me, "c2")  # the only copy is foil
+    with pytest.raises(PipelineError, match="Unknown finish 'etched'"):
+        db.add_cards(con, me, me, ["c1"], small_catalog_db, finish="etched")
+
+
+def test_a_scan_records_each_cards_finish(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    records = [db.ScanCardRecord("[]", "c1", 0.9, "c1", "foil"), db.ScanCardRecord("[]", "c2", 0.4, None, "foil")]
+    db.save_scan(con, me, me, "p.jpg", records, small_catalog_db)
+    assert db.collection_finishes(con, me, me) == {"c1": {"foil": 1}}
+    assert con.execute("SELECT chosen_finish FROM scan_cards ORDER BY position").fetchall() == [("foil",), (None,)]

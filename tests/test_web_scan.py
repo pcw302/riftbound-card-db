@@ -22,6 +22,8 @@ from riftbound_card_db.web.auth import Account
 from riftbound_card_db.vision.detect import ClassicDetector
 from riftbound_card_db.vision.index import Entry, Index
 from riftbound_card_db.vision.synthetic import simulate_scene
+from riftbound_card_db.catalog.prices import build_prices, fetch_prices
+from test_prices import fake_tcgcsv
 from test_web import FakeGoogle, make_config, sign_in
 
 COLOURS = [(200, 40, 40), (40, 160, 60), (50, 70, 200)]
@@ -201,3 +203,19 @@ def test_old_unfinished_reviews_are_removed(tmp_path: Path) -> None:
     new.mkdir()
     scanning.remove_old(tmp_path)
     assert new.exists()
+
+
+def test_finish_is_preset_and_can_be_changed(client: TestClient, tmp_path: Path) -> None:
+    # test_prices' fake tcgcsv: c1 is sold normal and foil, c2 (Green Wisp) only in foil.
+    build_prices(fetch_prices(tmp_path / "raw_prices", fake_tcgcsv()), tmp_path / "prices.db")
+    address = upload(client, photo_of(COLOURS))
+    text = client.get(address).text
+    red, green = card_number(text, "Red Knight"), card_number(text, "Green Wisp")
+    assert f'name="finish-{green}" value="foil" checked' in text  # only printed in foil
+    assert f'name="finish-{red}" value="normal" checked' in text
+    # Red is marked foil by hand. Green is changed to normal, which doesn't exist for it,
+    # so it's still saved as foil. Blue (no price) keeps the default, normal.
+    client.post(address, data={f"finish-{red}": "foil", f"finish-{green}": "normal", "action": "save"})
+    con = db.connect(tmp_path / "collection.db")
+    alex = db.user_id(con, "alex")
+    assert db.collection_finishes(con, alex, alex) == {"c1": {"foil": 1}, "c2": {"foil": 1}, "c3": {"normal": 1}}

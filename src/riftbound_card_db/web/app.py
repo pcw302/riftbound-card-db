@@ -26,6 +26,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from riftbound_card_db.catalog.lookup import card_details, card_domains, search_by_name
+from riftbound_card_db.catalog.prices import card_prices, collection_value, price_info
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import decode_photo, store_photo
 from riftbound_card_db.errors import PermissionDenied, PipelineError
@@ -45,7 +46,13 @@ def avatar_colour(name: str) -> str:
     return AVATAR_COLOURS[zlib.crc32(name.encode()) % len(AVATAR_COLOURS)]
 
 
+def money(amount: float | None) -> str:
+    """'$1,234.56' (TCGplayer prices are US dollars), or 'no price'."""
+    return "no price" if amount is None else f"${amount:,.2f}"
+
+
 templates.env.globals["avatar_colour"] = avatar_colour
+templates.env.filters["money"] = money
 SESSION_DAYS = 30
 SHARE_FIX = "Ask the owner to share their collection with you (they do it in Settings → Sharing)."
 # Phone photos are 3-8 MB; anything far bigger is not a photo of cards.
@@ -138,6 +145,7 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
     app.mount("/images", StaticFiles(directory=images_dir, check_dir=False), name="images")
     catalog_db = config.data_dir / "catalog.db"
     pending_dir = config.data_dir / "pending_scans"
+    prices_db = config.data_dir / "prices.db"
 
     @app.exception_handler(NotSignedIn)
     async def go_sign_in(request: Request, exc: NotSignedIn) -> Response:
@@ -251,7 +259,9 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
             raise PipelineError(f"The photo is over {MAX_PHOTO_BYTES // 2**20} MB.", "Use a normal phone photo (JPG, PNG or HEIC).")
         name = photo.filename or "the photo"
         cards = scanner.scan(decode_photo(data, name))  # raises PipelineError with PHOTO_TIPS if none are found
-        review = scanning.start_review(pending_dir, user.id, owner, data, Path(name).suffix or ".jpg", cards)
+        candidate_ids = [candidate.card.id for card in cards for candidate in card.candidates]
+        prices = card_prices(prices_db, catalog_db, candidate_ids)
+        review = scanning.start_review(pending_dir, user.id, owner, data, Path(name).suffix or ".jpg", cards, prices)
         # Post/Redirect/Get: refreshing the review page shows it again instead of re-uploading.
         return RedirectResponse(f"/scans/{review.token}", status_code=303)
 
@@ -281,6 +291,9 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
                 card.choice = choice
             search = form.get(f"search-{number}")
             card.search = search.strip() if isinstance(search, str) else ""
+            finish = form.get(f"finish-{number}")
+            if finish in db.FINISHES:
+                card.finish = str(finish)
         action = str(form.get("action", ""))
 
         if action.startswith("search-"):
@@ -296,8 +309,10 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
             query = "" if found or not card.search else f"?nothing={number}"
             return RedirectResponse(f"/scans/{token}{query}#card-{number}", status_code=303)
 
+        prices = card_prices(prices_db, catalog_db, [card.choice for card in review.cards if card.choice])
         records = [
-            db.ScanCardRecord(json.dumps(card.corners), card.predicted_id, card.predicted_score, card.choice)
+            db.ScanCardRecord(json.dumps(card.corners), card.predicted_id, card.predicted_score, card.choice,
+                              scanning.saved_finish(card, prices))
             for card in review.cards
         ]
         # Same checks and single transaction as the command line's scan: the card ids
@@ -323,11 +338,17 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
     def collection_page(request: Request, user: User, con: sqlite3.Connection, owner: int, owner_name: str,
                         level: str, filters: view.Filters, added: int | None) -> Response:
         """My collection and someone else's share one page; `level` decides the edit controls."""
-        quantities = db.collection(con, user.id, owner)
+        finishes = db.collection_finishes(con, user.id, owner)
+        quantities = {card_id: sum(by_finish.values()) for card_id, by_finish in finishes.items()}
         ids = list(quantities)
         details = card_details(catalog_db, ids)
-        tiles = view.make_tiles(quantities, details, card_domains(catalog_db, ids), images_dir)
+        prices = card_prices(prices_db, catalog_db, ids)
+        tiles = view.make_tiles(quantities, details, card_domains(catalog_db, ids), images_dir, finishes, prices)
         shown = view.filter_tiles(tiles, filters)
+        prices_from = price_info(prices_db)
+        value = collection_value(finishes, prices) if prices_from else None
+        # With filters on, also what the cards shown are worth.
+        shown_value = collection_value({t.card.id: finishes[t.card.id] for t in shown}, prices) if value and filters.active else None
         mine = owner == user.id
         return page(
             request, "collection.html", user, active="collection" if mine else "shared",
@@ -335,6 +356,7 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
             level=level, tiles=shown, filters=filters, total_unique=len(tiles),
             shown_copies=sum(t.quantity for t in shown), missing=view.missing_ids(quantities, details),
             domains=view.DOMAINS, types=view.TYPES, sorts=view.SORTS, added=added,
+            value=value, shown_value=shown_value, prices_from=prices_from,
         )
 
     @app.get("/collection")
@@ -378,23 +400,30 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         card = card_details(catalog_db, [card_id]).get(card_id)
         if card is None:
             raise NotFound(f"There is no card {card_id!r} in the catalog.", "Open the card from a collection page.")
-        quantity = db.collection(con, user.id, owner).get(card_id, 0)
-        tile = view.make_tiles({card_id: quantity}, {card_id: card}, card_domains(catalog_db, [card_id]), images_dir)[0]
+        owned = db.collection_finishes(con, user.id, owner).get(card_id, {})
+        tile = view.make_tiles({card_id: sum(owned.values())}, {card_id: card},
+                               card_domains(catalog_db, [card_id]), images_dir)[0]
+        price = card_prices(prices_db, catalog_db, [card_id]).get(card_id)
+        # One copies stepper per finish the card is sold in, plus any finish already owned
+        # (copies saved before finishes existed are 'normal', even for foil-only cards).
+        sold = list(price.finishes) if price else list(db.FINISHES)
+        finishes = [f for f in db.FINISHES if f in sold or f in owned]
         mine = owner == user.id
         return page(request, "card.html", user, active="collection" if mine else "shared", tile=tile,
-                    owner_name=owner_name, mine=mine, can_edit=level == "edit",
+                    owner_name=owner_name, mine=mine, can_edit=level == "edit", owned=owned, finishes=finishes,
+                    price=price, prices_from=price_info(prices_db),
                     back="/collection" if mine else f"/u/{owner_name}")
 
     @app.post("/u/{owner_name}/cards/{card_id}")
     def change_copies(owner_name: str, card_id: str, user: SignedIn, con: Database,
-                      change: Annotated[str, Form()]) -> Response:
+                      change: Annotated[str, Form()], finish: Annotated[str, Form()] = "normal") -> Response:
         owner, level = owner_access(con, user, owner_name)
         if level != "edit":
             raise PermissionDenied(f"{owner_name} has shared their collection with you to view, not to change.", SHARE_FIX)
         if change == "add":
-            db.add_cards(con, user.id, owner, [card_id], catalog_db)  # checks the id is in the catalog
+            db.add_cards(con, user.id, owner, [card_id], catalog_db, finish)  # checks the id and finish
         elif change == "remove":
-            db.remove_card(con, user.id, owner, card_id)
+            db.remove_card(con, user.id, owner, card_id, finish=finish)
         # Back to the card even at 0 copies, so a mistaken "−" can be undone with "+".
         return RedirectResponse(f"/u/{owner_name}/cards/{card_id}", status_code=303)
 

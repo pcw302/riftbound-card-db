@@ -4,7 +4,7 @@
 page shows what the whole collection is worth. Each copy is recorded as Normal or Foil,
 so the total uses the right price.
 
-Status: **plan only, nothing built yet.** Researched on 2026-10-21.
+Status: **built** (all 7 steps), 2026-10-21. Researched the same day.
 
 ## Where the prices come from
 

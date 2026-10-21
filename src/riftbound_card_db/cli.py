@@ -12,6 +12,7 @@ from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.fetch import fetch_catalog
 from riftbound_card_db.catalog.images import download_images
 from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
+from riftbound_card_db.catalog.prices import card_prices, collection_value, default_finish, price_info
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import (
     draw_outlines,
@@ -98,7 +99,18 @@ def cmd_update(args: argparse.Namespace) -> None:
     cmd_build(args, raw_dir)
     if not args.catalog_only:
         cmd_index(args)
+    if not args.no_prices and args.source == "api":  # the snapshot source is for offline runs
+        cmd_prices(args)
     print(f"Done in {time.perf_counter() - start:.0f} s.")
+
+
+def cmd_prices(args: argparse.Namespace) -> None:
+    from riftbound_card_db.catalog.prices import build_prices, fetch_prices
+
+    print("Downloading TCGplayer prices from tcgcsv.com...")
+    raw_dir = fetch_prices(args.data_dir / "raw_prices")
+    count = build_prices(raw_dir, args.data_dir / "prices.db", allow_shrink=args.allow_shrink)
+    print(f"Saved {count} prices to {args.data_dir / 'prices.db'} (raw files in {raw_dir}).")
 
 
 def cmd_evaluate(args: argparse.Namespace) -> None:
@@ -188,6 +200,10 @@ def cmd_scan(args: argparse.Namespace) -> None:
             decisions = review_interactively(cards, input, print, search)
         except (EOFError, KeyboardInterrupt) as e:  # Ctrl+D / Ctrl+C while answering
             raise PipelineError("Scan cancelled; nothing was saved.", "Run the scan again when you're ready.") from e
+    # Normal or foil: --foil for a photo of foils; otherwise foil only for cards that
+    # are only printed in foil (known from the prices). The camera can't see foil.
+    prices = card_prices(args.data_dir / "prices.db", catalog_db, [d for d in decisions if d is not None])
+    finishes = ["foil" if args.foil else default_finish(prices, d) if d else "normal" for d in decisions]
     save_reviewed_scan(
         con,
         viewer_id=viewer,
@@ -198,14 +214,16 @@ def cmd_scan(args: argparse.Namespace) -> None:
         cards=cards,
         decisions=decisions,
         catalog_db=catalog_db,
+        finishes=finishes,
     )
 
     added_ids = [card_id for card_id in decisions if card_id is not None]
     details = card_details(catalog_db, added_ids)
     skipped = len(decisions) - len(added_ids)
     print(f"\nAdded {len(added_ids)} card(s) to the collection of {owner_name!r}; skipped {skipped}.")
-    for card_id in added_ids:
-        print(f"  + {details[card_id].label()}")
+    for card_id, finish in zip(decisions, finishes):
+        if card_id is not None:
+            print(f"  + {details[card_id].label()}{' (foil)' if finish == 'foil' else ''}")
 
 
 def cmd_identify(args: argparse.Namespace) -> None:
@@ -243,7 +261,8 @@ def catalog_order(info: CardInfo) -> tuple[str, int, str]:
 def cmd_collection(args: argparse.Namespace) -> None:
     con = db.connect(args.data_dir / "collection.db")
     owner_name = args.owner or args.user
-    cards = db.collection(con, db.user_id(con, args.user), db.user_id(con, owner_name))
+    finishes = db.collection_finishes(con, db.user_id(con, args.user), db.user_id(con, owner_name))
+    cards = {card_id: sum(by_finish.values()) for card_id, by_finish in finishes.items()}
     if not cards:
         print(f"The collection of {owner_name!r} is empty. Add cards with `scan photo.jpg`.")
         return
@@ -253,7 +272,14 @@ def cmd_collection(args: argparse.Namespace) -> None:
     print(f"Collection of {owner_name!r}: {sum(cards.values())} cards, {len(cards)} different\n")
     print(f"{'Qty':>3}  {'Set':<4} {'#':>4}  {'Rarity':<9} Name")
     for info in known:
-        print(f"{cards[info.id]:>3}  {info.set_id:<4} {info.collector_number:>4}  {info.rarity:<9} {info.name}")
+        foil = finishes[info.id].get("foil", 0)
+        note = f"  ({foil} foil)" if foil else ""
+        print(f"{cards[info.id]:>3}  {info.set_id:<4} {info.collector_number:>4}  {info.rarity:<9} {info.name}{note}")
+    prices_from = price_info(args.data_dir / "prices.db")
+    if prices_from is not None:
+        value = collection_value(finishes, card_prices(args.data_dir / "prices.db", args.data_dir / "catalog.db", list(cards)))
+        unpriced = f"; {value.unpriced_copies} card(s) have no price" if value.unpriced_copies else ""
+        print(f"\nEstimated value: ${value.total:,.2f} (TCGplayer market prices of {prices_from.updated:%d %b %Y}{unpriced})")
     unknown = [card_id for card_id in cards if card_id not in details]
     if unknown:
         # A card can disappear from the catalog if the API removes it; keep it, but say so.
@@ -296,10 +322,12 @@ def cmd_remove(args: argparse.Namespace) -> None:
         )
 
     card_id = matches[0]
-    had = owned[card_id]
-    left = db.remove_card(con, viewer, owner, card_id, args.count)
+    finish = "foil" if args.foil else "normal"
+    had = db.collection_finishes(con, viewer, owner)[card_id].get(finish, 0)
+    left = db.remove_card(con, viewer, owner, card_id, args.count, finish)
     removed = had - left  # can be less than --count if there weren't that many copies
-    print(f"Removed {removed} x {details[card_id].label()}; {left} left in the collection of {owner_name!r}.")
+    foil = " foil" if args.foil else ""  # normal copies need no word: they're the default
+    print(f"Removed {removed}{foil} x {details[card_id].label()}; {left}{foil} left in the collection of {owner_name!r}.")
 
 
 def cmd_user(args: argparse.Namespace) -> None:
@@ -442,6 +470,10 @@ def make_parser() -> argparse.ArgumentParser:
         help="skip image download and indexing (needed for a fully offline run)",
     )
     p.add_argument("--allow-shrink", action="store_true", help="accept a catalog much smaller than the current one")
+    p.add_argument("--no-prices", action="store_true", help="don't download TCGplayer prices")
+
+    p = sub.add_parser("prices", help="download today's TCGplayer market prices (from tcgcsv.com)")
+    p.add_argument("--allow-shrink", action="store_true", help="accept a price list much shorter than the current one")
 
     p = sub.add_parser("evaluate", help="measure detection and identification accuracy on simulated photos")
     p.add_argument("--samples", type=positive_int, default=300, help="number of simulated photos (default: 300)")
@@ -461,6 +493,7 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--auto", action="store_true", help="don't ask: add confident matches, skip unsure ones")
     p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
     p.add_argument("--no-text", action="store_true", help="don't read the printed code/name; use the picture only")
+    p.add_argument("--foil", action="store_true", help="every card in the photo is foil (default: foil only for foil-only cards)")
 
     p = sub.add_parser("identify", help="test the recognition on a photo (adds nothing to a collection)")
     p.add_argument("photo", help="photo file (JPG, PNG or HEIC)")
@@ -476,6 +509,7 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("card", help="the card's name (or part of it), or its card id")
     p.add_argument("--count", type=positive_int, default=1, help="how many copies to remove (default: 1)")
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is removing (default: {db.DEFAULT_USER})")
+    p.add_argument("--foil", action="store_true", help="remove foil copies (default: normal copies)")
     p.add_argument("--owner", help="remove from this user's collection instead (needs 'edit' permission)")
 
     p = sub.add_parser("user", help="list users, add one, or set the Google email that signs in as one")
@@ -521,6 +555,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
     "build": cmd_build,
     "index": cmd_index,
     "update": cmd_update,
+    "prices": cmd_prices,
     "evaluate": cmd_evaluate,
     "evaluate-real": cmd_evaluate_real,
     "scan": cmd_scan,

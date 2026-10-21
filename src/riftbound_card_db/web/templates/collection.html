@@ -11,6 +11,26 @@
   {% endif %}
   <h1>{{ title }}</h1>
 
+  {% if total_unique %}
+  {# What the collection is worth: every copy at its own finish's TCGplayer market price. #}
+  <div class="stats value-row">
+    <div class="stat"><b>{{ value.total|money if value else "–" }}</b><span>est. value</span></div>
+    <div class="stat"><b>{{ (value.priced_copies + value.unpriced_copies) if value else tiles|sum(attribute="quantity") }}</b><span>cards</span></div>
+    <div class="stat"><b>{{ total_unique }}</b><span>unique</span></div>
+  </div>
+  <p class="small muted value-note">
+    {% if not prices_from %}No prices yet: run <code>uv run riftbound-card-db prices</code>.
+    {% else %}
+      {%- if shown_value %}Cards shown: <b>{{ shown_value.total|money }}</b>. {% endif -%}
+      {%- if value.unpriced_copies %}{{ value.unpriced_copies }} card{{ "s" if value.unpriced_copies != 1 }} without a TCGplayer price. {% endif -%}
+      TCGplayer market prices via tcgcsv.com, updated {{ prices_from.updated.strftime("%d %b %Y") }}.
+    {% endif %}
+  </p>
+  {% if prices_from and prices_from.is_stale() %}
+  <div class="banner" role="status"><span class="small">These prices are {{ prices_from.age_days()|int }} days old. Refresh them with <code>uv run riftbound-card-db prices</code>.</span></div>
+  {% endif %}
+  {% endif %}
+
   {# A plain GET form: the filters end up in the address, so a filtered view can be
      bookmarked, and it works without JavaScript (the Apply button). #}
   <form class="toolbar" method="get" id="filters">

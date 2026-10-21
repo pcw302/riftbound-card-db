@@ -19,16 +19,43 @@
         <dt>Rarity</dt><dd><span class="rarity" style="--rarity:{{ rarity_colour.get(tile.card.rarity, 'var(--text-muted)') }};color:var(--text)">{{ tile.card.rarity }}</span></dd>
       </dl>
       <p class="small muted" style="margin-bottom:var(--space-2)">Copies {{ "owned" if mine else "in " ~ owner_name ~ "'s collection" }}</p>
-      {% if can_edit %}
-      {# Two tiny forms in the stepper's shape: "−" and "+" each post one change. #}
-      <div class="stepper">
-        <form method="post" class="inline-form"><button type="submit" name="change" value="remove" aria-label="One fewer"{% if tile.quantity == 0 %} disabled{% endif %}>−</button></form>
-        <output aria-live="polite">{{ tile.quantity }}</output>
-        <form method="post" class="inline-form"><button type="submit" name="change" value="add" aria-label="One more">+</button></form>
+      {# One row per finish: Normal and Foil copies are priced differently. #}
+      <div class="finish-rows">
+        {% for f in finishes %}
+        {% set count = owned.get(f, 0) %}
+        <div class="finish-row" id="finish-{{ f }}">
+          <span class="finish-name">{{ f|capitalize }}</span>
+          {% if can_edit %}
+          {# Two tiny forms in the stepper's shape: "−" and "+" each post one change. #}
+          <div class="stepper">
+            <form method="post" class="inline-form"><input type="hidden" name="finish" value="{{ f }}"><button type="submit" name="change" value="remove" aria-label="One fewer {{ f }}"{% if count == 0 %} disabled{% endif %}>−</button></form>
+            <output aria-live="polite">{{ count }}</output>
+            <form method="post" class="inline-form"><input type="hidden" name="finish" value="{{ f }}"><button type="submit" name="change" value="add" aria-label="One more {{ f }}">+</button></form>
+          </div>
+          {% else %}
+          <b class="count">{{ count }}</b>
+          {% endif %}
+          {% set each = price.for_finish(f) if price else none %}
+          {% if count and each is not none %}<span class="small muted">× {{ each|money }} = {{ (count * each)|money }}</span>{% endif %}
+        </div>
+        {% endfor %}
       </div>
+      {% if not can_edit %}<p class="small muted">View only: {{ owner_name }} hasn't let you change their collection.</p>{% endif %}
+
+      <h2 style="margin-top:var(--space-5)">Price</h2>
+      {% if price %}
+      <dl class="facts">
+        {% for f, p in price.finishes.items() %}
+        <dt>{{ f|capitalize }}</dt><dd><b>{{ p.market|money }}</b> <span class="muted small">market · {{ p.low|money }}–{{ p.high|money }} listed</span></dd>
+        {% endfor %}
+      </dl>
+      {% if price.finishes|length == 1 %}<p class="small muted">Only sold {{ (price.finishes|list)[0] }} on TCGplayer.</p>{% endif %}
+      <p class="small"><a href="{{ price.url }}" target="_blank" rel="noopener">View on TCGplayer ↗</a></p>
+      <p class="small muted">TCGplayer market prices via tcgcsv.com{% if prices_from %}, updated {{ prices_from.updated.strftime("%d %b %Y") }}{% endif %}.</p>
+      {% elif prices_from %}
+      <p class="small muted">TCGplayer has no price for this card.</p>
       {% else %}
-      <p style="font-size:var(--fs-xl);font-weight:700;margin:0">{{ tile.quantity }}</p>
-      <p class="small muted">View only: {{ owner_name }} hasn't let you change their collection.</p>
+      <p class="small muted">No prices downloaded yet: run <code>uv run riftbound-card-db prices</code>.</p>
       {% endif %}
     </div>
   </div>
