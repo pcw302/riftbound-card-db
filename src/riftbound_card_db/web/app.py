@@ -18,15 +18,17 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Form, Query, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from riftbound_card_db.catalog.lookup import card_details, card_domains, search_by_name
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import decode_photo, store_photo
-from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.errors import PermissionDenied, PipelineError
 from riftbound_card_db.web import collection_view as view
 from riftbound_card_db.web import scanning
 from riftbound_card_db.web.scanning import NotFound
@@ -45,6 +47,7 @@ def avatar_colour(name: str) -> str:
 
 templates.env.globals["avatar_colour"] = avatar_colour
 SESSION_DAYS = 30
+SHARE_FIX = "Ask the owner to share their collection with you (they do it in Settings → Sharing)."
 # Phone photos are 3-8 MB; anything far bigger is not a photo of cards.
 MAX_PHOTO_BYTES = 25 * 1024 * 1024
 
@@ -53,10 +56,6 @@ MAX_PHOTO_BYTES = 25 * 1024 * 1024
 class User:
     id: int
     name: str
-
-
-class Forbidden(Exception):
-    """The signed-in user may not see (or change) this collection: a 403 page."""
 
 
 class NotSignedIn(Exception):
@@ -77,7 +76,8 @@ def get_db(request: Request) -> Iterator[sqlite3.Connection]:
 Database = Annotated[sqlite3.Connection, Depends(get_db)]
 
 
-def current_user(request: Request, con: Database) -> User:
+def find_signed_in_user(request: Request, con: sqlite3.Connection) -> User | None:
+    """Who is using the app, or None if nobody is signed in."""
     no_login_user: str | None = request.app.state.config.no_login_user
     if no_login_user is not None:  # test mode (`web --no-login`): skip signing in
         # Settings can switch to another user, to try sharing between users.
@@ -88,9 +88,16 @@ def current_user(request: Request, con: Database) -> User:
     user_id = request.session.get("user_id")
     name = db.user_name(con, user_id) if isinstance(user_id, int) else None
     if not isinstance(user_id, int) or name is None:  # never signed in, or the user no longer exists
-        request.session.clear()
-        raise NotSignedIn
+        return None
     return User(user_id, name)
+
+
+def current_user(request: Request, con: Database) -> User:
+    user = find_signed_in_user(request, con)
+    if user is None:
+        request.session.clear()  # drops a cookie for a user that no longer exists
+        raise NotSignedIn
+    return user
 
 
 SignedIn = Annotated[User, Depends(current_user)]
@@ -137,18 +144,54 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         request.session["next"] = request.url.path
         return RedirectResponse("/login", status_code=303)
 
-    @app.exception_handler(Forbidden)
-    async def forbidden(request: Request, exc: Forbidden) -> Response:
-        return page(request, "error.html", None, status_code=403, message=str(exc),
-                    fix="Ask the owner to share their collection with you (Settings → Sharing).")
+    # --- Error pages: every failure is a page with a suggested fix, never raw JSON -----
+
+    def error_page(request: Request, status_code: int, message: str, fix: str) -> Response:
+        # Show the navigation if someone is signed in, so they can carry on from here.
+        user = None
+        try:
+            con = db.connect(config.data_dir / "collection.db", any_thread=True)
+            try:
+                user = find_signed_in_user(request, con)
+            finally:
+                con.close()
+        except Exception:  # an error page must never fail itself (e.g. the database is the problem)
+            pass
+        return page(request, "error.html", user, status_code=status_code, message=message, fix=fix)
+
+    @app.exception_handler(PermissionDenied)
+    async def forbidden(request: Request, exc: PermissionDenied) -> Response:
+        return error_page(request, 403, exc.message, exc.fix)
 
     @app.exception_handler(NotFound)
     async def not_found(request: Request, exc: NotFound) -> Response:
-        return page(request, "error.html", None, status_code=404, message=exc.message, fix=exc.fix)
+        return error_page(request, 404, exc.message, exc.fix)
 
     @app.exception_handler(PipelineError)
     async def show_error(request: Request, exc: PipelineError) -> Response:
-        return page(request, "error.html", None, status_code=400, message=exc.message, fix=exc.fix)
+        return error_page(request, 400, exc.message, exc.fix)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException) -> Response:
+        if exc.status_code == 404:
+            return error_page(request, 404, "There is no page at this address.", "Use the menu to get back to the app.")
+        if exc.status_code == 405:
+            return error_page(request, 405, "This address can't be used that way.",
+                              "Go back and use the page's own buttons and links.")
+        return error_page(request, exc.status_code, str(exc.detail), "Go back and try again.")
+
+    @app.exception_handler(RequestValidationError)
+    async def bad_form(request: Request, exc: RequestValidationError) -> Response:
+        # Only from hand-made requests: the app's own forms always send these fields.
+        fields = sorted({str(error["loc"][-1]) for error in exc.errors()})
+        return error_page(request, 400, f"The form was missing or had a wrong value for: {', '.join(fields)}.",
+                          "Go back to the page and send the form again.")
+
+    @app.exception_handler(Exception)
+    async def crashed(request: Request, exc: Exception) -> Response:
+        # Uvicorn still prints the full traceback in the terminal for debugging.
+        return error_page(request, 500, "Something went wrong in the app.",
+                          "Try again. If it keeps happening, the terminal running `web` shows what failed.")
 
     @app.get("/")
     def home(user: SignedIn) -> Response:
@@ -267,14 +310,14 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         return RedirectResponse(f"/collection?added={added}", status_code=303)
 
     def owner_access(con: sqlite3.Connection, user: User, owner_name: str) -> tuple[int, str]:
-        """(owner id, 'view' or 'edit') for someone's collection, or Forbidden / NotFound."""
+        """(owner id, 'view' or 'edit') for someone's collection, or PermissionDenied (403) / NotFound (404)."""
         owner = db.find_user_id(con, owner_name)
         if owner is None:
             raise NotFound(f"There is no user called {owner_name!r}.", "Check the name in the address.")
         level = db.permission(con, user.id, owner)
         if level is None:
             # The same answer whether or not the collection has cards: nothing about it leaks.
-            raise Forbidden(f"{owner_name} hasn't shared their collection with you.")
+            raise PermissionDenied(f"{owner_name} hasn't shared their collection with you.", SHARE_FIX)
         return owner, level
 
     def collection_page(request: Request, user: User, con: sqlite3.Connection, owner: int, owner_name: str,
@@ -347,7 +390,7 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
                       change: Annotated[str, Form()]) -> Response:
         owner, level = owner_access(con, user, owner_name)
         if level != "edit":
-            raise Forbidden(f"{owner_name} has shared their collection with you to view, not to change.")
+            raise PermissionDenied(f"{owner_name} has shared their collection with you to view, not to change.", SHARE_FIX)
         if change == "add":
             db.add_cards(con, user.id, owner, [card_id], catalog_db)  # checks the id is in the catalog
         elif change == "remove":

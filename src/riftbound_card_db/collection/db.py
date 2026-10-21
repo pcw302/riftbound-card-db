@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from riftbound_card_db.catalog.lookup import card_details
-from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.errors import PermissionDenied, PipelineError
 
 DEFAULT_USER = "me"
 PERMISSIONS = ("view", "edit")
@@ -313,7 +313,7 @@ def shares_of(con: sqlite3.Connection, owner_id: int) -> list[Share]:
 def require(allowed: bool, action: str) -> None:
     """Raise a permission error unless `allowed`."""
     if not allowed:
-        raise PipelineError(f"You don't have permission to {action}.", "Ask the owner to share their collection with you.")
+        raise PermissionDenied(f"You don't have permission to {action}.", "Ask the owner to share their collection with you.")
 
 
 def collection(con: sqlite3.Connection, viewer_id: int, owner_id: int) -> dict[str, int]:

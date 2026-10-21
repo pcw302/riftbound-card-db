@@ -57,15 +57,12 @@ Every collection read or write goes through `collection/db.py`, as `CLAUDE.md` r
 2. ~~Build the card tile and grid as a Jinja macro, then the collection page with GET filters.~~ Done: `templates/cards.html` (tile and grid), `web/collection_view.py` (filters and sorting), and card pictures served from `data/images/` at `/images/`. The domain chips are checkboxes in the GET form, and a two-domain card splits the tile strip between both colours. Tiles aren't clickable yet: the card detail with the copies stepper comes with the editing controls in step 4.
 3. ~~Build the scan upload page, then the review page.~~ Done (`web/scanning.py`, `scan.html`, `review.html`). A scan waiting for review is kept in `data/pending_scans/<token>/` until it's saved; abandoned ones are deleted after a day. The page works without JavaScript: the Search buttons and Add button post the same form.
 4. ~~Build the shared list, the owner view and the sharing form.~~ Done: `/shared`, `/u/{owner}` (the collection template with a View only / Edit banner), the card page `/u/{owner}/cards/{id}` with the copies stepper (only with edit access), and sharing on Settings (`POST /share`). The mockup's card dialog became a page, so it works without JavaScript. In test mode, Settings can switch user to try sharing on one computer.
-5. Add the empty states, error messages with a suggested fix (`PipelineError`), and focus styles.
-6. Add FastAPI `TestClient` tests:
-   - each page returns 200;
-   - an unshared collection gives 403;
-   - a view-only share hides the edit controls.
+5. ~~Add the empty states, error messages with a suggested fix (`PipelineError`), and focus styles.~~ Done: every failure is an HTML page with a suggested fix and, when signed in, the navigation (unknown page 404, wrong method 405, bad form 400, `PermissionDenied` 403, crash 500; never FastAPI's JSON). Every link and button has the focus ring.
+6. ~~Add FastAPI `TestClient` tests~~ Done: every page returns 200 (`test_web.py`), an unshared collection gives 403 and a view-only share hides the edit controls (`test_web_sharing.py`), plus scanning (`test_web_scan.py`).
 
 ## Accessibility checks
 
-Aim for WCAG AA, which means 4.5:1 contrast for text. Check every token pair with a contrast checker once the final values are chosen; the domain colours as chip text on `--surface-1` need checking in particular. Test at 360 px width, and with the text zoomed to 200%.
+Aim for WCAG AA, which means 4.5:1 contrast for text. `tests/test_contrast.py` checks every text/background pair the pages use, read from `tokens.css` (lowest: the blue View badge at 5.2:1; all domain chips are above 10:1), so a colour change that breaks contrast fails the tests. Test at 360 px width, and with the text zoomed to 200%.
 
 ## References
 

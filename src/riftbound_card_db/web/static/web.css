@@ -45,3 +45,11 @@ a.tile:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2
 .search-row { display: flex; gap: var(--space-2); }
 .search-row input { flex: 1; min-width: 0; }
 .banner.added { background: color-mix(in srgb, var(--success) 10%, var(--surface-1)); border-color: color-mix(in srgb, var(--success) 35%, var(--border)); }
+
+/* Keyboard focus: every link and button gets the same ring as the mockup's buttons and
+   inputs (app.css), including nav tabs, list rows, the stepper and plain links. */
+a:focus-visible, button:focus-visible, .row:focus-visible {
+  outline: 2px solid var(--accent-hover); outline-offset: 2px; border-radius: var(--radius-sm);
+}
+.choice:has(input:focus-visible) { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.stepper button:disabled { opacity: .35; cursor: default; }

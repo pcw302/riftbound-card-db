@@ -276,3 +276,44 @@ def test_a_lan_address_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.delenv("PUBLIC_URL", raising=False)
     with pytest.raises(PipelineError, match="only signs people in to localhost or https"):
         load_config(tmp_path / ".env", tmp_path)
+
+
+# --- Error pages ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status", "message"),
+    [
+        ("get", "/no-such-page", 404, "There is no page at this address."),
+        ("post", "/collection", 405, "This address can&#39;t be used that way."),
+        ("post", "/share", 400, "The form was missing or had a wrong value for: viewer."),
+        ("post", "/scan", 400, "The form was missing or had a wrong value for: photo."),
+    ],
+)
+def test_errors_are_pages_with_a_fix_and_the_navigation(
+    client: TestClient, method: str, path: str, status: int, message: str
+) -> None:
+    sign_in(client)
+    response = getattr(client, method)(path)
+    assert response.status_code == status
+    assert response.headers["content-type"].startswith("text/html")  # not FastAPI's JSON
+    assert message in response.text and "Suggested fix:" in response.text
+    assert 'class="nav"' in response.text  # signed in: you can carry on from the error
+
+
+def test_an_error_page_before_signing_in_has_no_navigation(client: TestClient) -> None:
+    response = client.get("/no-such-page")
+    assert response.status_code == 404 and 'class="nav"' not in response.text
+
+
+def test_a_crash_is_a_page_not_a_traceback(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    sign_in(client)
+
+    def broken(con: sqlite3.Connection, viewer_id: int) -> list[db.Share]:
+        raise RuntimeError("database on fire")
+
+    monkeypatch.setattr(db, "shared_with", broken)
+    crashing = TestClient(client.app, raise_server_exceptions=False, cookies=client.cookies)
+    response = crashing.get("/shared")
+    assert response.status_code == 500
+    assert "Something went wrong in the app." in response.text and "database on fire" not in response.text
