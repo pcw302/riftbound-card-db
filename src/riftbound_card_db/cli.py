@@ -12,7 +12,7 @@ from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.fetch import fetch_catalog
 from riftbound_card_db.catalog.images import download_images
 from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
-from riftbound_card_db.catalog.prices import card_prices, collection_value, default_finish, price_info
+from riftbound_card_db.catalog.prices import build_prices, card_prices, collection_value, default_finish, fetch_prices, price_info
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import (
     draw_outlines,
@@ -23,7 +23,7 @@ from riftbound_card_db.collection.scan import (
     scan_photo,
 )
 from riftbound_card_db.errors import PipelineError
-from riftbound_card_db.paths import DATA_DIR
+from riftbound_card_db.paths import DATA_DIR, DataPaths
 from riftbound_card_db.vision.detect import CardDetector, ClassicDetector
 from riftbound_card_db.vision.embed import Embedder
 from riftbound_card_db.vision.index import build_index, load_index
@@ -35,8 +35,8 @@ from riftbound_card_db.vision.read_text import CardReader, CardTextReader
 # like `collection` or `user list` start instantly.
 
 
-def latest_raw_dir(data_dir: Path) -> Path:
-    raw_root = data_dir / "raw"
+def latest_raw_dir(paths: DataPaths) -> Path:
+    raw_root = paths.raw
     if raw_root.is_dir():
         folders = sorted(path for path in raw_root.glob("*") if path.is_dir())
     else:
@@ -49,21 +49,21 @@ def latest_raw_dir(data_dir: Path) -> Path:
     return folders[-1]  # folder names are UTC timestamps, so the last one is the newest
 
 
-def resolve_raw_dir(args: argparse.Namespace) -> Path:
+def resolve_raw_dir(args: argparse.Namespace, paths: DataPaths) -> Path:
     if args.raw:
         return Path(args.raw)
-    return latest_raw_dir(args.data_dir)
+    return latest_raw_dir(paths)
 
 
-def cmd_fetch(args: argparse.Namespace) -> Path:
+def cmd_fetch(args: argparse.Namespace, paths: DataPaths) -> Path:
     print("Downloading cards and sets from the Riftcodex API...")
-    raw_dir = fetch_catalog(args.data_dir / "raw")
+    raw_dir = fetch_catalog(paths.raw)
     print(f"Saved to {raw_dir}")
     return raw_dir
 
 
-def cmd_validate(args: argparse.Namespace, raw_dir: Path | None = None) -> Catalog:
-    raw_dir = raw_dir or resolve_raw_dir(args)
+def cmd_validate(args: argparse.Namespace, paths: DataPaths, raw_dir: Path | None = None) -> Catalog:
+    raw_dir = raw_dir or resolve_raw_dir(args, paths)
     print(f"Validating {raw_dir}...")
     catalog = validate_raw(raw_dir)
     for warning in catalog.warnings:
@@ -72,48 +72,46 @@ def cmd_validate(args: argparse.Namespace, raw_dir: Path | None = None) -> Catal
     return catalog
 
 
-def cmd_build(args: argparse.Namespace, raw_dir: Path | None = None) -> None:
-    catalog = cmd_validate(args, raw_dir)
-    db_path = args.data_dir / "catalog.db"
+def cmd_build(args: argparse.Namespace, paths: DataPaths, raw_dir: Path | None = None) -> None:
+    catalog = cmd_validate(args, paths, raw_dir)
+    db_path = paths.catalog_db
     build_db(catalog, db_path, allow_shrink=args.allow_shrink)
     print(f"Built {db_path}")
 
 
-def cmd_index(args: argparse.Namespace) -> None:
-    catalog_db = args.data_dir / "catalog.db"
+def cmd_index(args: argparse.Namespace, paths: DataPaths) -> None:
+    catalog_db = paths.catalog_db
     print("Downloading card images (only ones not already saved)...")
-    downloaded = download_images(catalog_db, args.data_dir / "images")
+    downloaded = download_images(catalog_db, paths.images)
     print(f"Downloaded {downloaded} new image(s).")
     print("Updating the search index (the first run loads the CLIP model and embeds every card)...")
-    embedded = build_index(catalog_db, args.data_dir / "images", args.data_dir / "index")
+    embedded = build_index(catalog_db, paths.images, paths.index)
     print(f"Embedded {embedded} new image(s). Index is up to date.")
 
 
-def cmd_update(args: argparse.Namespace) -> None:
+def cmd_update(args: argparse.Namespace, paths: DataPaths) -> None:
     start = time.perf_counter()
     if args.source == "snapshot":
-        raw_dir = args.data_dir / "snapshot"
+        raw_dir = paths.snapshot
         print(f"Using the committed offline snapshot in {raw_dir}")
     else:
-        raw_dir = cmd_fetch(args)
-    cmd_build(args, raw_dir)
+        raw_dir = cmd_fetch(args, paths)
+    cmd_build(args, paths, raw_dir)
     if not args.catalog_only:
-        cmd_index(args)
+        cmd_index(args, paths)
     if not args.no_prices and args.source == "api":  # the snapshot source is for offline runs
-        cmd_prices(args)
+        cmd_prices(args, paths)
     print(f"Done in {time.perf_counter() - start:.0f} s.")
 
 
-def cmd_prices(args: argparse.Namespace) -> None:
-    from riftbound_card_db.catalog.prices import build_prices, fetch_prices
-
+def cmd_prices(args: argparse.Namespace, paths: DataPaths) -> None:
     print("Downloading TCGplayer prices from tcgcsv.com...")
-    raw_dir = fetch_prices(args.data_dir / "raw_prices")
-    count = build_prices(raw_dir, args.data_dir / "prices.db", allow_shrink=args.allow_shrink)
-    print(f"Saved {count} prices to {args.data_dir / 'prices.db'} (raw files in {raw_dir}).")
+    raw_dir = fetch_prices(paths.raw_prices)
+    count = build_prices(raw_dir, paths.prices_db, allow_shrink=args.allow_shrink)
+    print(f"Saved {count} prices to {paths.prices_db} (raw files in {raw_dir}).")
 
 
-def cmd_evaluate(args: argparse.Namespace) -> None:
+def cmd_evaluate(args: argparse.Namespace, paths: DataPaths) -> None:
     from riftbound_card_db.vision.ai_detect import AIDetector  # slow imports, see the note at the top
     from riftbound_card_db.vision.evaluate import (
         format_report,
@@ -123,31 +121,31 @@ def cmd_evaluate(args: argparse.Namespace) -> None:
         save_results,
     )
 
-    catalog_db = args.data_dir / "catalog.db"
-    index = load_index(catalog_db, args.data_dir / "index")
+    catalog_db = paths.catalog_db
+    index = load_index(catalog_db, paths.index)
     embedder = Embedder()
     print(f"Simulating {args.samples} single-card photos (seed {args.seed}) and identifying them...")
-    single = run_benchmark(catalog_db, args.data_dir / "images", index, embedder, args.samples, args.seed)
+    single = run_benchmark(catalog_db, paths.images, index, embedder, args.samples, args.seed)
     print(format_report(single))
     detectors: list[CardDetector] = [ClassicDetector(), AIDetector()]
     scenes = []
     for detector in detectors:
         print(f"\nSimulating {args.photos} photos of several cards (seed {args.seed}), {detector.name} detector...")
-        result = run_scene_benchmark(args.data_dir / "images", index, embedder, detector, args.photos, args.seed)
+        result = run_scene_benchmark(paths.images, index, embedder, detector, args.photos, args.seed)
         scenes.append(result)
     print(format_scene_report(scenes))
-    saved_to = save_results(single, scenes, args.data_dir / "benchmarks")
+    saved_to = save_results(single, scenes, paths.benchmarks)
     print(f"\nSaved to {saved_to}")
 
 
-def cmd_evaluate_real(args: argparse.Namespace) -> None:
+def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
     from riftbound_card_db.vision.evaluate_real import format_real_report, run_real_benchmark  # imports scan_photo
 
-    catalog_db = args.data_dir / "catalog.db"
-    index = load_index(catalog_db, args.data_dir / "index")
+    catalog_db = paths.catalog_db
+    index = load_index(catalog_db, paths.index)
     print("Identifying the cards in every labelled real photo...")
     results = run_real_benchmark(
-        args.data_dir / "real_photos", index, Embedder(), catalog_db, make_detector(args.detector), make_reader(args, catalog_db)
+        paths.real_photos, index, Embedder(), catalog_db, make_detector(args.detector), make_reader(args, catalog_db)
     )
     print(format_real_report(results))
 
@@ -167,14 +165,14 @@ def make_detector(name: str) -> CardDetector:
     return ClassicDetector()
 
 
-def cmd_scan(args: argparse.Namespace) -> None:
-    catalog_db = args.data_dir / "catalog.db"
-    con = db.connect(args.data_dir / "collection.db")
+def cmd_scan(args: argparse.Namespace, paths: DataPaths) -> None:
+    catalog_db = paths.catalog_db
+    con = db.connect(paths.collection_db)
     owner_name = args.owner or args.user  # your own collection unless --owner is given
     viewer = db.user_id(con, args.user)
     owner = db.user_id(con, owner_name)
     db.require(db.can_edit(con, viewer, owner), "change this collection")  # check before the slow part
-    index = load_index(catalog_db, args.data_dir / "index")
+    index = load_index(catalog_db, paths.index)
     photo_path = Path(args.photo)
     photo, photo_bytes = load_photo(photo_path)
 
@@ -202,7 +200,7 @@ def cmd_scan(args: argparse.Namespace) -> None:
             raise PipelineError("Scan cancelled; nothing was saved.", "Run the scan again when you're ready.") from e
     # Normal or foil: --foil for a photo of foils; otherwise foil only for cards that
     # are only printed in foil (known from the prices). The camera can't see foil.
-    prices = card_prices(args.data_dir / "prices.db", catalog_db, [d for d in decisions if d is not None])
+    prices = card_prices(paths.prices_db, catalog_db, [d for d in decisions if d is not None])
     finishes = ["foil" if args.foil else default_finish(prices, d) if d else "normal" for d in decisions]
     save_reviewed_scan(
         con,
@@ -210,7 +208,7 @@ def cmd_scan(args: argparse.Namespace) -> None:
         owner_id=owner,
         photo_bytes=photo_bytes,
         photo_suffix=photo_path.suffix or ".jpg",
-        scans_dir=args.data_dir / "scans",
+        scans_dir=paths.scans,
         cards=cards,
         decisions=decisions,
         catalog_db=catalog_db,
@@ -226,10 +224,10 @@ def cmd_scan(args: argparse.Namespace) -> None:
             print(f"  + {details[card_id].label()}{' (foil)' if finish == 'foil' else ''}")
 
 
-def cmd_identify(args: argparse.Namespace) -> None:
+def cmd_identify(args: argparse.Namespace, paths: DataPaths) -> None:
     """Try the recognition on a photo without adding anything to a collection."""
-    catalog_db = args.data_dir / "catalog.db"
-    index = load_index(catalog_db, args.data_dir / "index")
+    catalog_db = paths.catalog_db
+    index = load_index(catalog_db, paths.index)
     photo, _ = load_photo(Path(args.photo))
 
     print("Loading the recognition models and looking at the photo...")
@@ -247,7 +245,7 @@ def cmd_identify(args: argparse.Namespace) -> None:
         if card.several_printings:
             print("   (this picture is used by several printings; only you can tell which one)")
 
-    output = Path(args.output) if args.output else args.data_dir / "identify_result.jpg"
+    output = Path(args.output) if args.output else paths.identify_result
     draw_outlines(photo, cards).save(output, quality=90)
     print(f"\nThe photo with numbered outlines is saved as {output}")
     print(f"Open it from WSL with:  explorer.exe \"$(wslpath -w {output})\"")
@@ -258,15 +256,15 @@ def catalog_order(info: CardInfo) -> tuple[str, int, str]:
     return info.set_id, info.collector_number, info.name
 
 
-def cmd_collection(args: argparse.Namespace) -> None:
-    con = db.connect(args.data_dir / "collection.db")
+def cmd_collection(args: argparse.Namespace, paths: DataPaths) -> None:
+    con = db.connect(paths.collection_db)
     owner_name = args.owner or args.user
     finishes = db.collection_finishes(con, db.user_id(con, args.user), db.user_id(con, owner_name))
     cards = {card_id: sum(by_finish.values()) for card_id, by_finish in finishes.items()}
     if not cards:
         print(f"The collection of {owner_name!r} is empty. Add cards with `scan photo.jpg`.")
         return
-    details = card_details(args.data_dir / "catalog.db", list(cards))
+    details = card_details(paths.catalog_db, list(cards))
     known = [details[card_id] for card_id in cards if card_id in details]
     known.sort(key=catalog_order)
     print(f"Collection of {owner_name!r}: {sum(cards.values())} cards, {len(cards)} different\n")
@@ -275,9 +273,9 @@ def cmd_collection(args: argparse.Namespace) -> None:
         foil = finishes[info.id].get("foil", 0)
         note = f"  ({foil} foil)" if foil else ""
         print(f"{cards[info.id]:>3}  {info.set_id:<4} {info.collector_number:>4}  {info.rarity:<9} {info.name}{note}")
-    prices_from = price_info(args.data_dir / "prices.db")
+    prices_from = price_info(paths.prices_db)
     if prices_from is not None:
-        value = collection_value(finishes, card_prices(args.data_dir / "prices.db", args.data_dir / "catalog.db", list(cards)))
+        value = collection_value(finishes, card_prices(paths.prices_db, paths.catalog_db, list(cards)))
         unpriced = f"; {value.unpriced_copies} card(s) have no price" if value.unpriced_copies else ""
         print(f"\nEstimated value: ${value.total:,.2f} (TCGplayer market prices of {prices_from.updated:%d %b %Y}{unpriced})")
     unknown = [card_id for card_id in cards if card_id not in details]
@@ -299,14 +297,14 @@ def find_in_collection(owned: dict[str, int], details: dict[str, CardInfo], text
     return matches
 
 
-def cmd_remove(args: argparse.Namespace) -> None:
+def cmd_remove(args: argparse.Namespace, paths: DataPaths) -> None:
     """Remove copies of a card, e.g. one that was added by mistake."""
-    con = db.connect(args.data_dir / "collection.db")
+    con = db.connect(paths.collection_db)
     owner_name = args.owner or args.user
     viewer = db.user_id(con, args.user)
     owner = db.user_id(con, owner_name)
     owned = db.collection(con, viewer, owner)
-    details = card_details(args.data_dir / "catalog.db", list(owned))
+    details = card_details(paths.catalog_db, list(owned))
     matches = find_in_collection(owned, details, args.card)
 
     if not matches:
@@ -330,8 +328,8 @@ def cmd_remove(args: argparse.Namespace) -> None:
     print(f"Removed {removed}{foil} x {details[card_id].label()}; {left}{foil} left in the collection of {owner_name!r}.")
 
 
-def cmd_user(args: argparse.Namespace) -> None:
-    con = db.connect(args.data_dir / "collection.db")
+def cmd_user(args: argparse.Namespace, paths: DataPaths) -> None:
+    con = db.connect(paths.collection_db)
     if args.action == "add":
         if not args.name:
             raise PipelineError("`user add` needs a name.", "Example: `uv run riftbound-card-db user add alex`.")
@@ -347,7 +345,7 @@ def cmd_user(args: argparse.Namespace) -> None:
             print(name if email is None else f"{name}  <{email}>")
 
 
-def cmd_web(args: argparse.Namespace) -> None:
+def cmd_web(args: argparse.Namespace, paths: DataPaths) -> None:
     # Imported here: the web app pulls in FastAPI, uvicorn and Authlib, which the
     # other commands don't need.
     import uvicorn
@@ -363,21 +361,21 @@ def cmd_web(args: argparse.Namespace) -> None:
                 f"--no-login lets anyone who can connect act as {args.user!r}, so it only listens on this computer.",
                 "Drop --host, or set up Google sign-in (docs/google-login.md) to open the app to other devices.",
             )
-        db.user_id(db.connect(args.data_dir / "collection.db"), args.user)  # fails now if the user doesn't exist
-        config = no_login_config(args.user, args.data_dir)
+        db.user_id(db.connect(paths.collection_db), args.user)  # fails now if the user doesn't exist
+        config = no_login_config(args.user, paths.root)
         print(f"TEST MODE: no sign-in, everyone is {args.user!r}. Only for this computer.")
     else:
-        config = load_config(data_dir=args.data_dir)
+        config = load_config(data_dir=paths.root)
     from riftbound_card_db.web.scanning import ModelScanner
 
     print("Loading the recognition models (a few seconds)...")
-    scanner = ModelScanner(args.data_dir)  # once, here, not on every scan
+    scanner = ModelScanner(paths)  # once, here, not on every scan
     print(f"Open {config.public_url} (Ctrl+C to stop).")
     uvicorn.run(create_app(config, scanner=scanner), host=args.host, port=args.port, log_level="warning")
 
 
-def cmd_share(args: argparse.Namespace) -> None:
-    con = db.connect(args.data_dir / "collection.db")
+def cmd_share(args: argparse.Namespace, paths: DataPaths) -> None:
+    con = db.connect(paths.collection_db)
     owner, viewer = db.user_id(con, args.user), db.user_id(con, args.viewer)
     if args.level == "none":
         db.unshare(con, owner, viewer)
@@ -387,7 +385,7 @@ def cmd_share(args: argparse.Namespace) -> None:
         print(f"{args.viewer!r} can now {args.level} the collection of {args.user!r}.")
 
 
-def cmd_train_identifier(args: argparse.Namespace) -> None:
+def cmd_train_identifier(args: argparse.Namespace, paths: DataPaths) -> None:
     from riftbound_card_db.vision.train_identifier import (  # slow import (PyTorch), see the note at the top
         HEAD_PATH,
         format_training_report,
@@ -395,11 +393,11 @@ def cmd_train_identifier(args: argparse.Namespace) -> None:
         train_identifier,
     )
 
-    catalog_db = args.data_dir / "catalog.db"
-    index = load_index(catalog_db, args.data_dir / "index")
-    run_dir = args.data_dir / "identifier_runs" / f"seed{args.seed}"
+    catalog_db = paths.catalog_db
+    index = load_index(catalog_db, paths.index)
+    run_dir = paths.identifier_runs / f"seed{args.seed}"
     new_head, report = train_identifier(
-        index, args.data_dir / "images", Embedder(), run_dir, args.photos_per_card, args.epochs, args.seed
+        index, paths.images, Embedder(), run_dir, args.photos_per_card, args.epochs, args.seed
     )
     print(format_training_report(report))
     if args.install:
@@ -409,7 +407,7 @@ def cmd_train_identifier(args: argparse.Namespace) -> None:
         print(f"To use it: cp {new_head} {HEAD_PATH}  (or train with --install)")
 
 
-def cmd_train_detector(args: argparse.Namespace) -> None:
+def cmd_train_detector(args: argparse.Namespace, paths: DataPaths) -> None:
     from riftbound_card_db.vision.train_detector import (  # slow import, see the note at the top
         DETECTOR_PATH,
         install_detector,
@@ -417,12 +415,12 @@ def cmd_train_detector(args: argparse.Namespace) -> None:
         write_dataset,
     )
 
-    dataset_dir = args.data_dir / "detector_dataset"
+    dataset_dir = paths.detector_dataset
     shutil.rmtree(dataset_dir, ignore_errors=True)  # always start fresh: same seed, same photos
     print(f"Rendering {args.photos} training + {args.val_photos} validation photos (seed {args.seed})...")
-    data_yaml = write_dataset(args.data_dir / "images", dataset_dir, args.photos, args.val_photos, args.seed)
+    data_yaml = write_dataset(paths.images, dataset_dir, args.photos, args.val_photos, args.seed)
     print(f"Training for {args.epochs} epochs on CPU (this takes a while)...")
-    new_weights = train(data_yaml, args.data_dir / "detector_runs", args.epochs, args.seed)
+    new_weights = train(data_yaml, paths.detector_runs, args.epochs, args.seed)
     if args.install:
         print(f"Installed the new detector as {install_detector(new_weights)}")
     else:
@@ -547,9 +545,10 @@ def make_parser() -> argparse.ArgumentParser:
     return parser
 
 
+# Every command gets the parsed options and the data folder's paths (from --data-dir).
 # The value type is `object` because some commands return something (fetch returns
 # the new folder, for update to use); main() ignores it.
-COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
+COMMANDS: dict[str, Callable[[argparse.Namespace, DataPaths], object]] = {
     "fetch": cmd_fetch,
     "validate": cmd_validate,
     "build": cmd_build,
@@ -573,7 +572,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace], object]] = {
 def main(argv: list[str] | None = None) -> int:
     args = make_parser().parse_args(argv)
     try:
-        COMMANDS[args.command](args)
+        COMMANDS[args.command](args, DataPaths(args.data_dir))
     except PipelineError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1

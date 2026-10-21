@@ -120,7 +120,7 @@ def test_number_options_must_be_positive(data_dir: Path, capsys: pytest.CaptureF
 def test_ctrl_c_stops_quietly(data_dir: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     from riftbound_card_db import cli
 
-    def pressed_ctrl_c(args: object) -> None:
+    def pressed_ctrl_c(args: object, paths: object) -> None:
         raise KeyboardInterrupt
 
     monkeypatch.setitem(cli.COMMANDS, "collection", pressed_ctrl_c)

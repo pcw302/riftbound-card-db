@@ -26,6 +26,7 @@ from riftbound_card_db.catalog.prices import CardPrice, default_finish
 from riftbound_card_db.collection.scan import ScannedCard, scan_photo
 from riftbound_card_db.errors import NotFound, PipelineError
 from riftbound_card_db.files import read_json_object
+from riftbound_card_db.paths import DataPaths
 
 PENDING_DAYS = 1  # unfinished reviews older than this are deleted
 
@@ -47,15 +48,15 @@ class ModelScanner:
     """The real models: AI detector, CLIP index and text reader, loaded once (about 4 s)
     when the web app starts rather than on every scan."""
 
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, paths: DataPaths) -> None:
         # Slow imports (PyTorch, Ultralytics), only made when the web app really scans.
         from riftbound_card_db.vision.ai_detect import AIDetector
         from riftbound_card_db.vision.embed import Embedder
         from riftbound_card_db.vision.index import load_index
         from riftbound_card_db.vision.read_text import CardTextReader
 
-        self.catalog_db = data_dir / "catalog.db"
-        self.index = load_index(self.catalog_db, data_dir / "index")
+        self.catalog_db = paths.catalog_db
+        self.index = load_index(self.catalog_db, paths.index)
         self.embedder = Embedder()
         self.detector = AIDetector()
         self.reader = CardTextReader(self.catalog_db)

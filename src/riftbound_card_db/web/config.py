@@ -12,7 +12,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from riftbound_card_db.errors import PipelineError
-from riftbound_card_db.paths import DATA_DIR, PROJECT_ROOT
+from riftbound_card_db.paths import DATA_DIR, PROJECT_ROOT, DataPaths
 
 ENV_FILE = PROJECT_ROOT / ".env"
 REQUIRED = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")
@@ -35,6 +35,10 @@ class WebConfig:
     no_login_user: str | None = None
 
     @property
+    def paths(self) -> DataPaths:
+        return DataPaths(self.data_dir)
+
+    @property
     def https(self) -> bool:
         return self.public_url.startswith("https://")
 
@@ -45,7 +49,7 @@ def session_secret(data_dir: Path) -> str:
     Kept in a file so restarting the app doesn't sign everyone out; made by the app
     so there is one less thing to set up by hand.
     """
-    path = data_dir / "session_secret"
+    path = DataPaths(data_dir).session_secret
     if not path.exists():
         data_dir.mkdir(parents=True, exist_ok=True)
         path.write_text(secrets.token_urlsafe(32))

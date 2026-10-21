@@ -12,3 +12,38 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 DATA_DIR = PROJECT_ROOT / "data"  # downloads, databases, images, index, scans (mostly gitignored)
 MODELS_DIR = PROJECT_ROOT / "models"  # the trained card detector (committed)
+
+
+class DataPaths:
+    """Every file and folder inside a data folder, named once.
+
+    The CLI makes one from --data-dir and the web app from its config, then passes it
+    around instead of joining `data_dir / "catalog.db"` by hand in each command. Library
+    functions keep taking plain Paths (they need one file, and tests pass temp files).
+    """
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        # Databases
+        self.catalog_db = root / "catalog.db"  # rebuilt by `update`
+        self.collection_db = root / "collection.db"  # user data: never rebuilt
+        self.prices_db = root / "prices.db"  # rebuilt by `prices`
+        # Downloads, kept unchanged so builds can be repeated
+        self.raw = root / "raw"
+        self.raw_prices = root / "raw_prices"
+        self.snapshot = root / "snapshot"  # committed offline copy of a raw download
+        # Built from the catalog
+        self.images = root / "images"
+        self.index = root / "index"
+        # Scanning
+        self.scans = root / "scans"  # photos of saved scans
+        self.pending_scans = root / "pending_scans"  # web scans waiting for review
+        self.identify_result = root / "identify_result.jpg"
+        # Benchmarks and training
+        self.real_photos = root / "real_photos"
+        self.benchmarks = root / "benchmarks"
+        self.identifier_runs = root / "identifier_runs"
+        self.detector_dataset = root / "detector_dataset"
+        self.detector_runs = root / "detector_runs"
+        # Web app
+        self.session_secret = root / "session_secret"

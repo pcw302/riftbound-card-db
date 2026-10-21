@@ -72,7 +72,7 @@ def get_db(request: Request) -> Iterator[sqlite3.Connection]:
     """One connection per request, so two requests never share one. Opening it is cheap
     (a file open and a version check)."""
     config: WebConfig = request.app.state.config
-    con = db.connect(config.data_dir / "collection.db", any_thread=True)
+    con = db.connect(config.paths.collection_db, any_thread=True)
     try:
         yield con
     finally:
@@ -140,11 +140,12 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
     # Card pictures downloaded by `update` (data/images/). They are public catalog
     # pictures, not user data, so they need no sign-in. check_dir=False: the app still
     # starts before the first `update`, and tiles then show the card name instead.
-    images_dir = config.data_dir / "images"
+    paths = config.paths
+    images_dir = paths.images
     app.mount("/images", StaticFiles(directory=images_dir, check_dir=False), name="images")
-    catalog_db = config.data_dir / "catalog.db"
-    pending_dir = config.data_dir / "pending_scans"
-    prices_db = config.data_dir / "prices.db"
+    catalog_db = paths.catalog_db
+    pending_dir = paths.pending_scans
+    prices_db = paths.prices_db
 
     @app.exception_handler(NotSignedIn)
     async def go_sign_in(request: Request, exc: NotSignedIn) -> Response:
@@ -157,7 +158,7 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         # Show the navigation if someone is signed in, so they can carry on from here.
         user = None
         try:
-            con = db.connect(config.data_dir / "collection.db", any_thread=True)
+            con = db.connect(paths.collection_db, any_thread=True)
             try:
                 user = find_signed_in_user(request, con)
             finally:
@@ -317,7 +318,7 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         # Same checks and single transaction as the command line's scan: the card ids
         # must be in the catalog and the user must be allowed to change the collection.
         db.require(db.can_edit(con, user.id, review.owner_id), "change this collection")
-        photo_file = store_photo(scanning.photo_bytes(pending_dir, review), review.photo_suffix, config.data_dir / "scans")
+        photo_file = store_photo(scanning.photo_bytes(pending_dir, review), review.photo_suffix, paths.scans)
         db.save_scan(con, user.id, review.owner_id, photo_file, records, catalog_db)
         scanning.finish_review(pending_dir, review)
         added = sum(1 for card in review.cards if card.choice is not None)
