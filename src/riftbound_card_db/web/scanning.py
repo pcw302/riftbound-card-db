@@ -24,10 +24,16 @@ from riftbound_card_db.catalog.images import image_file_name
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
 from riftbound_card_db.catalog.prices import CardPrice, default_finish
 from riftbound_card_db.collection.scan import ScannedCard, scan_photo
-from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.errors import NotFound, PipelineError
 from riftbound_card_db.files import read_json_object
 
 PENDING_DAYS = 1  # unfinished reviews older than this are deleted
+
+
+def no_review() -> NotFound:
+    """A missing review and someone else's get the same answer, so tokens can't be probed."""
+    return NotFound("There is no scan to review at this address.",
+                    "It was already added, or it is more than a day old. Scan the photo again.")
 CROP_QUALITY = 85
 
 
@@ -136,15 +142,15 @@ def load_review(pending_dir: Path, token: str, user_id: int) -> PendingScan:
     # The token comes from the address bar: allow only the characters token_urlsafe makes,
     # so ".." or "/" can't reach another folder.
     if not token or not all(c.isalnum() or c in "-_" for c in token):
-        raise NotFound
+        raise no_review()
     path = pending_dir / token / "scan.json"
     if not path.is_file():
-        raise NotFound
+        raise no_review()
     data = read_json_object(path, ("token", "user_id", "owner_id", "photo_suffix", "created_at", "cards"),
                             "Scan the photo again.")
     scan = PendingScan(**{**data, "cards": [PendingCard(**card) for card in data["cards"]]})
     if scan.user_id != user_id:
-        raise NotFound
+        raise no_review()
     return scan
 
 
@@ -154,7 +160,7 @@ def photo_bytes(pending_dir: Path, scan: PendingScan) -> bytes:
 
 def crop_path(pending_dir: Path, scan: PendingScan, number: int) -> Path:
     if not 1 <= number <= len(scan.cards):
-        raise NotFound
+        raise no_review()
     return pending_dir / scan.token / f"card-{number}.jpg"
 
 
@@ -216,20 +222,6 @@ def review_cards(scan: PendingScan, catalog_db: Path, images_dir: Path) -> list[
         best_image = image if image and (images_dir / image).is_file() else None
         shown.append(ReviewCard(number, card, options, best_image))
     return shown
-
-
-class NotFound(Exception):
-    """Shown as a 404 page with a suggested fix, like PipelineError. The default is for
-    a review that doesn't exist (or isn't this user's)."""
-
-    def __init__(
-        self,
-        message: str = "There is no scan to review at this address.",
-        fix: str = "It was already added, or it is more than a day old. Scan the photo again.",
-    ) -> None:
-        super().__init__(message)
-        self.message = message
-        self.fix = fix
 
 
 def no_scanner() -> PipelineError:

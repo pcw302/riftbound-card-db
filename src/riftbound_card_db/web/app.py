@@ -29,10 +29,9 @@ from riftbound_card_db.catalog.lookup import card_details, card_domains, search_
 from riftbound_card_db.catalog.prices import card_prices, collection_value, price_info
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import decode_photo, store_photo
-from riftbound_card_db.errors import PermissionDenied, PipelineError
+from riftbound_card_db.errors import NotFound, PermissionDenied, PipelineError
 from riftbound_card_db.web import collection_view as view
 from riftbound_card_db.web import scanning
-from riftbound_card_db.web.scanning import NotFound
 from riftbound_card_db.web.auth import GoogleLogin, LoginFailed, LoginProvider
 from riftbound_card_db.web.config import WebConfig
 
@@ -299,7 +298,7 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         if action.startswith("search-"):
             number = int(action.removeprefix("search-")) if action.removeprefix("search-").isdigit() else 0
             if not 1 <= number <= len(review.cards):
-                raise scanning.NotFound
+                raise scanning.no_review()
             card = review.cards[number - 1]
             found = [info.id for info in search_by_name(catalog_db, card.search)] if card.search else []
             card.options += [card_id for card_id in found if card_id not in card.options]
