@@ -1,0 +1,192 @@
+"""Command-line entry point: `uv run riftbound-card-db <command>`.
+
+This file holds the argument parser and the table of commands; the commands live in
+catalog.py, collection.py, vision.py and web.py next to it.
+
+The AI detector, the benchmark and training need PyTorch and Ultralytics, which take
+several seconds to import. They are imported inside the commands that use them
+(make_detector, cmd_evaluate, cmd_train_detector), so simple commands like
+`collection` or `user list` start instantly.
+"""
+
+import argparse
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+from riftbound_card_db.cli.catalog import (
+    cmd_build,
+    cmd_fetch,
+    cmd_index,
+    cmd_prices,
+    cmd_update,
+    cmd_validate,
+)
+from riftbound_card_db.cli.collection import (
+    cmd_collection,
+    cmd_identify,
+    cmd_remove,
+    cmd_scan,
+    cmd_share,
+    cmd_user,
+)
+from riftbound_card_db.cli.vision import cmd_evaluate, cmd_evaluate_real, cmd_train_detector, cmd_train_identifier
+from riftbound_card_db.cli.web import cmd_web
+from riftbound_card_db.collection import db
+from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.paths import DATA_DIR, DataPaths
+
+
+def positive_int(text: str) -> int:
+    """argparse type for options like --samples: a whole number of at least 1."""
+    try:
+        number = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, not {number}")
+    return number
+
+
+def make_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="riftbound-card-db", description="Riftbound card scanner and collection.")
+    parser.add_argument(
+        "--data-dir", type=Path, default=DATA_DIR, help="where data is stored (default: the project's data/ folder)"
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # `p` is the parser of the sub-command being set up; each block below starts a new one.
+    sub.add_parser("fetch", help="download the card catalog into data/raw/<timestamp>/")
+
+    p = sub.add_parser("validate", help="check a downloaded catalog")
+    p.add_argument("--raw", help="raw folder to use (default: newest in data/raw/)")
+
+    p = sub.add_parser("build", help="validate and build data/catalog.db")
+    p.add_argument("--raw", help="raw folder to use (default: newest in data/raw/)")
+    p.add_argument("--allow-shrink", action="store_true", help="accept a catalog much smaller than the current one")
+
+    sub.add_parser("index", help="download missing card images and update the search index")
+
+    p = sub.add_parser("update", help="fetch, build the catalog, and update the search index in one step")
+    p.add_argument(
+        "--source", choices=["api", "snapshot"], default="api",
+        help="'snapshot' uses the committed copy in data/snapshot/ instead of the API",
+    )
+    p.add_argument(
+        "--catalog-only", action="store_true",
+        help="skip image download and indexing (needed for a fully offline run)",
+    )
+    p.add_argument("--allow-shrink", action="store_true", help="accept a catalog much smaller than the current one")
+    p.add_argument("--no-prices", action="store_true", help="don't download TCGplayer prices")
+
+    p = sub.add_parser("prices", help="download today's TCGplayer market prices (from tcgcsv.com)")
+    p.add_argument("--allow-shrink", action="store_true", help="accept a price list much shorter than the current one")
+
+    p = sub.add_parser("evaluate", help="measure detection and identification accuracy on simulated photos")
+    p.add_argument("--samples", type=positive_int, default=300, help="number of simulated photos (default: 300)")
+    p.add_argument("--photos", type=positive_int, default=40, help="number of simulated multi-card photos (default: 40)")
+    p.add_argument("--seed", type=int, default=0, help="random seed; the same seed gives the same photos")
+
+    # --user is "who is using the program". Until there are logins it's chosen
+    # on the command line; --owner picks someone else's collection to act on.
+    p = sub.add_parser("evaluate-real", help="measure accuracy on labelled real photos in data/real_photos/")
+    p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+    p.add_argument("--no-text", action="store_true", help="don't read the printed code/name; use the picture only")
+
+    p = sub.add_parser("scan", help="find and identify the cards in a photo and add them to a collection")
+    p.add_argument("photo", help="photo file (JPG, PNG or HEIC)")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is scanning (default: {db.DEFAULT_USER})")
+    p.add_argument("--owner", help="add to this user's collection instead (needs 'edit' permission)")
+    p.add_argument("--auto", action="store_true", help="don't ask: add confident matches, skip unsure ones")
+    p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+    p.add_argument("--no-text", action="store_true", help="don't read the printed code/name; use the picture only")
+    p.add_argument("--foil", action="store_true", help="every card in the photo is foil (default: foil only for foil-only cards)")
+
+    p = sub.add_parser("identify", help="test the recognition on a photo (adds nothing to a collection)")
+    p.add_argument("photo", help="photo file (JPG, PNG or HEIC)")
+    p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+    p.add_argument("--no-text", action="store_true", help="don't read the printed code/name; use the picture only")
+    p.add_argument("--output", help="where to save the outlined photo (default: data/identify_result.jpg)")
+
+    p = sub.add_parser("collection", help="list the cards in a collection")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
+    p.add_argument("--owner", help="show this user's collection instead (needs permission)")
+
+    p = sub.add_parser("remove", help="remove copies of a card from a collection")
+    p.add_argument("card", help="the card's name (or part of it), or its card id")
+    p.add_argument("--count", type=positive_int, default=1, help="how many copies to remove (default: 1)")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is removing (default: {db.DEFAULT_USER})")
+    p.add_argument("--foil", action="store_true", help="remove foil copies (default: normal copies)")
+    p.add_argument("--owner", help="remove from this user's collection instead (needs 'edit' permission)")
+
+    p = sub.add_parser("user", help="list users, add one, or set the Google email that signs in as one")
+    p.add_argument("action", choices=["list", "add", "email"])
+    p.add_argument("name", nargs="?", help="name of the user to add or change")
+    p.add_argument("email", nargs="?", help="for `email`: the Google account's email address")
+
+    p = sub.add_parser("web", help="start the web app (sign in with Google; see docs/google-login.md)")
+    # 127.0.0.1 = only this computer can connect. Phones reach it through an HTTPS
+    # tunnel (see docs/google-login.md), because Google only signs people in to
+    # localhost or https:// addresses.
+    p.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
+    p.add_argument("--port", type=positive_int, default=8000, help="port (default: 8000)")
+    # TEMPORARY, until Google sign-in is set up: lets the app be tried without keys.
+    p.add_argument("--no-login", action="store_true", help="test mode: skip sign-in, everyone is --user (this computer only)")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"with --no-login: who everyone is (default: {db.DEFAULT_USER})")
+
+    p = sub.add_parser("train-detector", help="train the AI card detector on simulated photos (about 2 hours)")
+    p.add_argument("--photos", type=positive_int, default=1200, help="training photos to render (default: 1200)")
+    p.add_argument("--val-photos", type=positive_int, default=200, help="validation photos (default: 200)")
+    p.add_argument("--epochs", type=positive_int, default=30, help="passes over the training photos (default: 30)")
+    p.add_argument("--seed", type=int, default=0, help="random seed for photos and training")
+    p.add_argument("--install", action="store_true", help="replace the detector in use with the newly trained one")
+
+    p = sub.add_parser("train-identifier", help="train the identification layer on simulated photos (~15 min)")
+    p.add_argument("--photos-per-card", type=positive_int, default=6, help="simulated photos per card (default: 6)")
+    p.add_argument("--epochs", type=positive_int, default=30, help="passes over the photos (default: 30)")
+    p.add_argument("--seed", type=int, default=0, help="random seed for photos and training")
+    p.add_argument("--install", action="store_true", help="use the newly trained layer from now on")
+
+    p = sub.add_parser("share", help="let another user see or edit your collection")
+    p.add_argument("viewer", help="the user to share with")
+    p.add_argument("--level", choices=["view", "edit", "none"], default="view", help="'none' removes access")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"whose collection (default: {db.DEFAULT_USER})")
+    return parser
+
+
+# Every command gets the parsed options and the data folder's paths (from --data-dir).
+# The value type is `object` because some commands return something (fetch returns
+# the new folder, for update to use); main() ignores it.
+COMMANDS: dict[str, Callable[[argparse.Namespace, DataPaths], object]] = {
+    "fetch": cmd_fetch,
+    "validate": cmd_validate,
+    "build": cmd_build,
+    "index": cmd_index,
+    "update": cmd_update,
+    "prices": cmd_prices,
+    "evaluate": cmd_evaluate,
+    "evaluate-real": cmd_evaluate_real,
+    "scan": cmd_scan,
+    "identify": cmd_identify,
+    "collection": cmd_collection,
+    "remove": cmd_remove,
+    "user": cmd_user,
+    "share": cmd_share,
+    "web": cmd_web,
+    "train-detector": cmd_train_detector,
+    "train-identifier": cmd_train_identifier,
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = make_parser().parse_args(argv)
+    try:
+        COMMANDS[args.command](args, DataPaths(args.data_dir))
+    except PipelineError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:  # Ctrl+C: stop quietly instead of printing a traceback
+        print("\nCancelled.", file=sys.stderr)
+        return 130  # the usual exit code for "stopped with Ctrl+C"
+    return 0
+

@@ -1,0 +1,90 @@
+"""Catalog commands: fetch, validate, build, index, update and prices."""
+
+import argparse
+import time
+from pathlib import Path
+
+from riftbound_card_db.catalog.build import build_db
+from riftbound_card_db.catalog.checks import Catalog, validate_raw
+from riftbound_card_db.catalog.fetch import fetch_catalog
+from riftbound_card_db.catalog.images import download_images
+from riftbound_card_db.catalog.prices import build_prices, fetch_prices
+from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.paths import DataPaths
+from riftbound_card_db.vision.index import build_index
+
+
+def latest_raw_dir(paths: DataPaths) -> Path:
+    raw_root = paths.raw
+    if raw_root.is_dir():
+        folders = sorted(path for path in raw_root.glob("*") if path.is_dir())
+    else:
+        folders = []
+    if not folders:
+        raise PipelineError(
+            f"No downloaded data found in {raw_root}.",
+            "Run `uv run riftbound-card-db fetch` (or `update --source snapshot` to work offline).",
+        )
+    return folders[-1]  # folder names are UTC timestamps, so the last one is the newest
+
+
+def resolve_raw_dir(args: argparse.Namespace, paths: DataPaths) -> Path:
+    if args.raw:
+        return Path(args.raw)
+    return latest_raw_dir(paths)
+
+
+def cmd_fetch(args: argparse.Namespace, paths: DataPaths) -> Path:
+    print("Downloading cards and sets from the Riftcodex API...")
+    raw_dir = fetch_catalog(paths.raw)
+    print(f"Saved to {raw_dir}")
+    return raw_dir
+
+
+def cmd_validate(args: argparse.Namespace, paths: DataPaths, raw_dir: Path | None = None) -> Catalog:
+    raw_dir = raw_dir or resolve_raw_dir(args, paths)
+    print(f"Validating {raw_dir}...")
+    catalog = validate_raw(raw_dir)
+    for warning in catalog.warnings:
+        print(warning)
+    print(f"OK: {len(catalog.cards)} cards in {len(catalog.sets)} sets.")
+    return catalog
+
+
+def cmd_build(args: argparse.Namespace, paths: DataPaths, raw_dir: Path | None = None) -> None:
+    catalog = cmd_validate(args, paths, raw_dir)
+    db_path = paths.catalog_db
+    build_db(catalog, db_path, allow_shrink=args.allow_shrink)
+    print(f"Built {db_path}")
+
+
+def cmd_index(args: argparse.Namespace, paths: DataPaths) -> None:
+    catalog_db = paths.catalog_db
+    print("Downloading card images (only ones not already saved)...")
+    downloaded = download_images(catalog_db, paths.images)
+    print(f"Downloaded {downloaded} new image(s).")
+    print("Updating the search index (the first run loads the CLIP model and embeds every card)...")
+    embedded = build_index(catalog_db, paths.images, paths.index)
+    print(f"Embedded {embedded} new image(s). Index is up to date.")
+
+
+def cmd_update(args: argparse.Namespace, paths: DataPaths) -> None:
+    start = time.perf_counter()
+    if args.source == "snapshot":
+        raw_dir = paths.snapshot
+        print(f"Using the committed offline snapshot in {raw_dir}")
+    else:
+        raw_dir = cmd_fetch(args, paths)
+    cmd_build(args, paths, raw_dir)
+    if not args.catalog_only:
+        cmd_index(args, paths)
+    if not args.no_prices and args.source == "api":  # the snapshot source is for offline runs
+        cmd_prices(args, paths)
+    print(f"Done in {time.perf_counter() - start:.0f} s.")
+
+
+def cmd_prices(args: argparse.Namespace, paths: DataPaths) -> None:
+    print("Downloading TCGplayer prices from tcgcsv.com...")
+    raw_dir = fetch_prices(paths.raw_prices)
+    count = build_prices(raw_dir, paths.prices_db, allow_shrink=args.allow_shrink)
+    print(f"Saved {count} prices to {paths.prices_db} (raw files in {raw_dir}).")

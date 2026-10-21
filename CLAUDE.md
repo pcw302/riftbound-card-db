@@ -44,11 +44,11 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - Tests never touch the network or the real CLIP model. Use `httpx.MockTransport` and the fakes in `tests/conftest.py`. Web tests use `tests/web_helpers.py` (`FakeGoogle`, `make_config`, `sign_in`; the `google` fixture is in conftest). Test modules never import each other. Multi-user commands are tested end to end through `cli.main` in `tests/test_cli.py`.
 - Paths come from `paths.py` (`PROJECT_ROOT`, `DATA_DIR`, `MODELS_DIR`), worked out from the code's location. Never use paths relative to the current folder: commands must work from any directory.
   - Files inside a data folder are named once, in `paths.DataPaths` (`paths.catalog_db`, `.collection_db`, `.prices_db`, `.images`, `.pending_scans` …). CLI commands are `cmd_x(args, paths)`; the web app uses `config.paths`. Never write `data_dir / "catalog.db"` by hand. Library functions still take plain `Path`s.
-- `cli.py` imports PyTorch, CLIP and Ultralytics code **inside** the commands that need them, which keeps simple commands at about 0.4 s instead of 4 s. Keep heavy imports out of the top of `cli.py` and `embed.py`.
+- The CLI (`cli/`) imports PyTorch, CLIP and Ultralytics code **inside** the commands that need them, which keeps simple commands at about 0.4 s instead of 4 s. Keep heavy imports out of the top of the `cli/` modules and `embed.py`.
 
 ## Architecture
 
-- `cli.py`: the argparse entry point (`riftbound_card_db.cli:main`). Commands catch `PipelineError` (`errors.py`) and print the message and suggested fix, then exit with code 1. Any new failure should raise `PipelineError(message, fix)`.
+- `cli/` package: `__init__.py` holds the parser, the `COMMANDS` table and `main` (entry point `riftbound_card_db.cli:main`); commands live in `catalog.py`, `collection.py`, `vision.py` and `web.py`; `common.py` has `acting_users` (viewer = --user, owner = --owner or --user), `make_detector` and `make_reader`. Commands are `cmd_x(args, paths)`. Commands catch `PipelineError` (`errors.py`) and print the message and suggested fix, then exit with code 1. Any new failure should raise `PipelineError(message, fix)`.
 - `catalog/fetch.py` downloads from the API into `data/raw/<UTC ts>/{cards,sets,manifest}.json`.
   - Raw folders are never edited, and later stages read only from them, which is what makes builds reproducible.
   - Pages are requested with `sort=public_code` so they don't shift during paging.

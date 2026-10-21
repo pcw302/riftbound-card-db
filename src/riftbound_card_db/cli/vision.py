@@ -1,0 +1,93 @@
+"""Accuracy benchmarks and model training. Their heavy imports (PyTorch, Ultralytics)
+happen inside each command, so other commands start quickly."""
+
+import argparse
+import shutil
+
+from riftbound_card_db.cli.common import make_detector, make_reader
+from riftbound_card_db.paths import DataPaths
+from riftbound_card_db.vision.detect import CardDetector, ClassicDetector
+from riftbound_card_db.vision.embed import Embedder
+from riftbound_card_db.vision.index import load_index
+
+
+def cmd_evaluate(args: argparse.Namespace, paths: DataPaths) -> None:
+    from riftbound_card_db.vision.ai_detect import AIDetector  # slow imports, see the note at the top
+    from riftbound_card_db.vision.evaluate import (
+        format_report,
+        format_scene_report,
+        run_benchmark,
+        run_scene_benchmark,
+        save_results,
+    )
+
+    catalog_db = paths.catalog_db
+    index = load_index(catalog_db, paths.index)
+    embedder = Embedder()
+    print(f"Simulating {args.samples} single-card photos (seed {args.seed}) and identifying them...")
+    single = run_benchmark(catalog_db, paths.images, index, embedder, args.samples, args.seed)
+    print(format_report(single))
+    detectors: list[CardDetector] = [ClassicDetector(), AIDetector()]
+    scenes = []
+    for detector in detectors:
+        print(f"\nSimulating {args.photos} photos of several cards (seed {args.seed}), {detector.name} detector...")
+        result = run_scene_benchmark(paths.images, index, embedder, detector, args.photos, args.seed)
+        scenes.append(result)
+    print(format_scene_report(scenes))
+    saved_to = save_results(single, scenes, paths.benchmarks)
+    print(f"\nSaved to {saved_to}")
+
+
+def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
+    from riftbound_card_db.vision.evaluate_real import format_real_report, run_real_benchmark  # imports scan_photo
+
+    catalog_db = paths.catalog_db
+    index = load_index(catalog_db, paths.index)
+    print("Identifying the cards in every labelled real photo...")
+    results = run_real_benchmark(
+        paths.real_photos, index, Embedder(), catalog_db, make_detector(args.detector), make_reader(args, catalog_db)
+    )
+    print(format_real_report(results))
+
+
+def cmd_train_identifier(args: argparse.Namespace, paths: DataPaths) -> None:
+    from riftbound_card_db.vision.train_identifier import (  # slow import (PyTorch), see the note at the top
+        HEAD_PATH,
+        format_training_report,
+        install_head,
+        train_identifier,
+    )
+
+    catalog_db = paths.catalog_db
+    index = load_index(catalog_db, paths.index)
+    run_dir = paths.identifier_runs / f"seed{args.seed}"
+    new_head, report = train_identifier(
+        index, paths.images, Embedder(), run_dir, args.photos_per_card, args.epochs, args.seed
+    )
+    print(format_training_report(report))
+    if args.install:
+        print(f"Installed the new identification layer as {install_head(new_head)}")
+    else:
+        print(f"Trained layer saved to {new_head} (the layer in use was NOT changed).")
+        print(f"To use it: cp {new_head} {HEAD_PATH}  (or train with --install)")
+
+
+def cmd_train_detector(args: argparse.Namespace, paths: DataPaths) -> None:
+    from riftbound_card_db.vision.train_detector import (  # slow import, see the note at the top
+        DETECTOR_PATH,
+        install_detector,
+        train,
+        write_dataset,
+    )
+
+    dataset_dir = paths.detector_dataset
+    shutil.rmtree(dataset_dir, ignore_errors=True)  # always start fresh: same seed, same photos
+    print(f"Rendering {args.photos} training + {args.val_photos} validation photos (seed {args.seed})...")
+    data_yaml = write_dataset(paths.images, dataset_dir, args.photos, args.val_photos, args.seed)
+    print(f"Training for {args.epochs} epochs on CPU (this takes a while)...")
+    new_weights = train(data_yaml, paths.detector_runs, args.epochs, args.seed)
+    if args.install:
+        print(f"Installed the new detector as {install_detector(new_weights)}")
+    else:
+        print(f"Trained detector saved to {new_weights} (the detector in use was NOT changed).")
+        print(f"To use it: cp {new_weights} {DETECTOR_PATH}  (or train with --install)")
