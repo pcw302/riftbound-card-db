@@ -14,9 +14,6 @@ from riftbound_card_db.catalog.images import download_images
 from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import (
-    FROM_CODE,
-    FROM_NAME,
-    ScannedCard,
     draw_outlines,
     load_photo,
     review_automatically,
@@ -150,15 +147,6 @@ def make_reader(args: argparse.Namespace, catalog_db: Path) -> CardReader | None
     return CardTextReader(catalog_db)
 
 
-def how_identified(card: ScannedCard) -> str:
-    """A short explanation for the user, e.g. "read the printed code 'UNL·125/219'"."""
-    if card.source == FROM_CODE and card.text is not None:
-        return f"read the printed code {card.text.code_text.strip()!r}"
-    if card.source == FROM_NAME and card.text is not None:
-        return f"read the printed name {card.text.name_text.strip()!r}"
-    return "matched by its picture"
-
-
 def make_detector(name: str) -> CardDetector:
     if name == "ai":
         from riftbound_card_db.vision.ai_detect import AIDetector  # slow import, see the note at the top
@@ -232,7 +220,7 @@ def cmd_identify(args: argparse.Namespace) -> None:
     print(f"Found {len(cards)} card(s):")
     for number, card in enumerate(cards, 1):
         status = "NOT SURE, please check" if card.needs_confirmation else "confident"
-        print(f"\nCard {number} ({status}, {how_identified(card)}):")
+        print(f"\nCard {number} ({status}, {card.how}):")
         for guess_number, candidate in enumerate(card.candidates[:3], 1):
             if card.show_scores:
                 print(f"   {guess_number}. {candidate.card.label()}   score {candidate.score:.2f}")
@@ -352,8 +340,12 @@ def cmd_web(args: argparse.Namespace) -> None:
         print(f"TEST MODE: no sign-in, everyone is {args.user!r}. Only for this computer.")
     else:
         config = load_config(data_dir=args.data_dir)
+    from riftbound_card_db.web.scanning import ModelScanner
+
+    print("Loading the recognition models (a few seconds)...")
+    scanner = ModelScanner(args.data_dir)  # once, here, not on every scan
     print(f"Open {config.public_url} (Ctrl+C to stop).")
-    uvicorn.run(create_app(config), host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(create_app(config, scanner=scanner), host=args.host, port=args.port, log_level="warning")
 
 
 def cmd_share(args: argparse.Namespace) -> None:

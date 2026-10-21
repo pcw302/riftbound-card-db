@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Review scan · Riftdex{% endblock %}
+{% block body %}
+<main class="container">
+  <h1>Review scan</h1>
+  <p class="muted">{{ cards|length }} card{{ "s" if cards|length != 1 }} found, {{ confident }} confident.
+    {%- if confident < cards|length %} Check the cards marked in amber, then add them.{% endif %}</p>
+
+  {# One form for the whole page. Each card's Search button and the Add button send
+     different `action` values; the server keeps the radio choices either way. #}
+  <form method="post" class="stack review-list">
+    {% for c in cards %}
+    {% set n = c.number %}
+    <section class="panel review-card{% if not c.pending.confident %} unsure{% endif %}" id="card-{{ n }}">
+      <header><b>Card {{ n }}</b>
+        {% if c.pending.confident %}<span class="badge ok">Confident</span>{% else %}<span class="badge warn">Check this one</span>{% endif %}
+      </header>
+      <div class="compare">
+        <figure><img src="/scans/{{ review.token }}/card-{{ n }}.jpg" alt="Card {{ n }} as photographed"><figcaption>Your photo</figcaption></figure>
+        <figure>
+          {% if c.best_image %}<img src="/images/{{ c.best_image }}" alt="{{ c.options[0].card.name if c.options else 'Best match' }}">
+          {% else %}<div class="empty small">No picture</div>{% endif %}
+          <figcaption>Best match</figcaption>
+        </figure>
+      </div>
+      <fieldset class="choices">
+        <legend class="sr-only">Choose card {{ n }}</legend>
+        {% for o in c.options %}
+        <label class="choice"><input type="radio" name="choice-{{ n }}" value="{{ o.card.id }}"{% if c.pending.choice == o.card.id %} checked{% endif %}>
+          <span>{{ o.card.label() }}{% if o.note %} <span class="muted small">· {{ o.note }}</span>{% endif %}</span></label>
+        {% endfor %}
+        <label class="choice"><input type="radio" name="choice-{{ n }}" value="skip"{% if c.pending.choice is none %} checked{% endif %}>
+          <span class="muted">Skip this card</span></label>
+        <div class="search-row">
+          <input type="search" name="search-{{ n }}" value="{{ c.pending.search }}" placeholder="Not listed? Search by name…" aria-label="Search card {{ n }} by name">
+          <button class="btn" type="submit" name="action" value="search-{{ n }}">Search</button>
+        </div>
+        {% if nothing == n %}<p class="small" style="color:var(--warning);margin:0">No card name contains “{{ c.pending.search }}”. Try part of the name.</p>{% endif %}
+      </fieldset>
+      <p class="how">How: {{ c.pending.how }}</p>
+    </section>
+    {% endfor %}
+    <div class="sticky-bar">
+      <span class="small muted" id="review-count"></span>
+      <button class="btn primary" type="submit" name="action" value="save">Add to collection</button>
+    </div>
+  </form>
+</main>
+<script>
+  // Keep the "N cards selected" count up to date. Enter in a search box searches for that card.
+  const form = document.querySelector(".review-list");
+  const total = {{ cards|length }};
+  function count() {
+    const skipped = form.querySelectorAll('input[value="skip"]:checked').length;
+    document.getElementById("review-count").textContent = `${total - skipped} of ${total} cards selected`;
+  }
+  form.addEventListener("change", count);
+  form.querySelectorAll('input[type="search"]').forEach((box) => box.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") { event.preventDefault(); box.nextElementSibling.click(); }
+  }));
+  count();
+</script>
+{% endblock %}

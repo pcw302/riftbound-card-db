@@ -43,7 +43,7 @@ The plan is to add a vendored copy of **Pico CSS** (MIT) underneath our CSS for 
 | Page | Route | Backed by |
 |---|---|---|
 | Scan (upload, using `capture="environment"`) | `GET/POST /scan` | `load_photo` → `scan_photo` (load the models **once** at app start-up: about 4 s) |
-| Review (one panel per card, radio buttons for the printings, skip, search) | `GET/POST /scans/{id}` | `ScannedCard.candidates`, `.confident`, `.several_printings`, `how_identified`; `save_reviewed_scan` |
+| Review (one panel per card, radio buttons for the printings, skip, search) | `GET/POST /scans/{id}` | `ScannedCard.candidates`, `.confident`, `.several_printings`, `.how`; `store_photo` + `db.save_scan` |
 | My collection (search, domain chips, sort, type) | `GET /collection` | `db.collection` + `card_details` |
 | Someone else's collection (read-only unless shared with edit) | `GET /u/{owner}` | the same template; `can_view`/`can_edit` decide what's shown |
 | Shared with me | `GET /shared` | `collection_shares` via `db.py` |
@@ -55,7 +55,7 @@ Every collection read or write goes through `collection/db.py`, as `CLAUDE.md` r
 
 1. ~~Create `web/app.py` with `base.html` (the nav) and `tokens.css` + `app.css` copied from `design/`.~~ Done, with **sign-in with Google** (`web/auth.py`, `docs/google-login.md`): every page asks for `current_user`, and pages not built yet show a placeholder.
 2. ~~Build the card tile and grid as a Jinja macro, then the collection page with GET filters.~~ Done: `templates/cards.html` (tile and grid), `web/collection_view.py` (filters and sorting), and card pictures served from `data/images/` at `/images/`. The domain chips are checkboxes in the GET form, and a two-domain card splits the tile strip between both colours. Tiles aren't clickable yet: the card detail with the copies stepper comes with the editing controls in step 4.
-3. Build the scan upload page, then the review page.
+3. ~~Build the scan upload page, then the review page.~~ Done (`web/scanning.py`, `scan.html`, `review.html`). A scan waiting for review is kept in `data/pending_scans/<token>/` until it's saved; abandoned ones are deleted after a day. The page works without JavaScript: the Search buttons and Add button post the same form.
 4. Build the shared list, the owner view and the sharing form.
 5. Add the empty states, error messages with a suggested fix (`PipelineError`), and focus styles.
 6. Add FastAPI `TestClient` tests:

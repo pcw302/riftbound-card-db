@@ -39,13 +39,19 @@ def load_photo(path: Path) -> tuple[Image.Image, bytes]:
     if not path.is_file():
         raise PipelineError(f"{path} does not exist.", "Check the path. Windows files are under /mnt/c/Users/...")
     data = path.read_bytes()
+    return decode_photo(data, str(path)), data
+
+
+def decode_photo(data: bytes, name: str) -> Image.Image:
+    """The photo in `data`, turned the right way up. `name` is only for the error message.
+    Used directly by the web app, whose photos arrive as uploaded bytes, not files."""
     try:
         image = Image.open(io.BytesIO(data))
         image.load()
     except (OSError, ValueError) as e:  # Pillow raises these for files that aren't (complete) images
-        raise PipelineError(f"Couldn't read {path} as an image ({e}).", "Use a JPG, PNG or HEIC photo.") from e
+        raise PipelineError(f"Couldn't read {name} as an image ({e}).", "Use a JPG, PNG or HEIC photo.") from e
     # Phones often save a photo sideways plus a note saying "rotate me"; apply that note.
-    return ImageOps.exif_transpose(image).convert("RGB"), data
+    return ImageOps.exif_transpose(image).convert("RGB")
 
 
 @dataclass
@@ -79,6 +85,15 @@ class ScannedCard:
     @property
     def needs_confirmation(self) -> bool:
         return not self.confident
+
+    @property
+    def how(self) -> str:
+        """A short explanation for the user, e.g. "read the printed code 'UNL·125/219'"."""
+        if self.source == FROM_CODE and self.text is not None:
+            return f"read the printed code {self.text.code_text.strip()!r}"
+        if self.source == FROM_NAME and self.text is not None:
+            return f"read the printed name {self.text.name_text.strip()!r}"
+        return "matched by its picture"
 
     @property
     def show_scores(self) -> bool:
@@ -297,13 +312,7 @@ def save_reviewed_scan(
         raise ValueError("one decision per scanned card is required")
     # Check permission before writing anything, so a refused scan leaves no stray photo behind.
     require(can_edit(con, viewer_id, owner_id), "change this collection")
-    scans_dir.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256(photo_bytes).hexdigest()
-    photo_file = scans_dir / (digest + photo_suffix.lower())
-    if not photo_file.exists():  # named by content, so the same photo is only stored once
-        tmp = photo_file.with_suffix(".tmp")
-        tmp.write_bytes(photo_bytes)
-        tmp.replace(photo_file)  # only a complete file ever gets the final name
+    photo_file = store_photo(photo_bytes, photo_suffix, scans_dir)
     records = []
     for card, decision in zip(cards, decisions):
         if card.candidates:
@@ -318,4 +327,16 @@ def save_reviewed_scan(
                 chosen_id=decision,
             )
         )
-    return save_scan(con, viewer_id, owner_id, photo_file.name, records, catalog_db)
+    return save_scan(con, viewer_id, owner_id, photo_file, records, catalog_db)
+
+
+def store_photo(photo_bytes: bytes, photo_suffix: str, scans_dir: Path) -> str:
+    """Keep a copy of the photo in scans_dir, named by its sha256; returns the file name."""
+    scans_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(photo_bytes).hexdigest()
+    photo_file = scans_dir / (digest + photo_suffix.lower())
+    if not photo_file.exists():  # named by content, so the same photo is only stored once
+        tmp = photo_file.with_suffix(".tmp")
+        tmp.write_bytes(photo_bytes)
+        tmp.replace(photo_file)  # only a complete file ever gets the final name
+    return photo_file.name

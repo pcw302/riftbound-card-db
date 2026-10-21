@@ -200,5 +200,5 @@ Raw downloads are never modified, and `build` reads only from them. Building twi
 3. ~~Identify a single cropped card photo, plus an automated accuracy benchmark~~
 4. ~~Find several cards in one photo (OpenCV)~~
 5. ~~Personal collection database and a `scan` command~~
-6. Web app (FastAPI + Jinja2, sign in with Google): take a photo, confirm the matches, browse your collection. Steps 6.1 (pages, navigation, sign-in) and 6.2 (the collection page with filters) are done; see [docs/web-design-plan.md](docs/web-design-plan.md)
+6. Web app (FastAPI + Jinja2, sign in with Google): take a photo, confirm the matches, browse your collection. Steps 6.1 (pages, navigation, sign-in), 6.2 (the collection page with filters) and 6.3 (scan and review) are done; see [docs/web-design-plan.md](docs/web-design-plan.md)
 7. Benchmark on real photos

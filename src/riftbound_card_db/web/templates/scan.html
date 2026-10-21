@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Scan cards · Riftdex{% endblock %}
+{% block body %}
+<main class="container">
+  <h1>Scan cards</h1>
+  <p class="muted">Photograph several cards at once. Each one is found, identified and waits for your OK.</p>
+  <div class="stack">
+    <div class="dropzone">
+      {# Two forms: one opens the camera straight away (capture), the other the photo library. #}
+      <form class="upload" method="post" action="/scan" enctype="multipart/form-data">
+        <label class="btn primary big">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span class="label">Take a photo</span>
+          <input class="file" type="file" name="photo" accept="image/*" capture="environment">
+        </label>
+        <button class="btn send" type="submit">Upload</button>
+      </form>
+      <form class="upload" method="post" action="/scan" enctype="multipart/form-data">
+        <p class="small muted" style="margin:var(--space-3) 0 0">or
+          <label class="link">choose a photo from your files<input class="file" type="file" name="photo" accept="image/*,.heic"></label>
+          · JPG, PNG or HEIC <button class="btn send" type="submit">Upload</button></p>
+      </form>
+      <p class="small muted scanning" role="status" hidden>Finding and identifying the cards… this takes a few seconds.</p>
+    </div>
+    <ul class="tips">
+      <li>Lay the cards flat with some table showing around them</li>
+      <li>Avoid strong glare and don't stack cards</li>
+      <li>Get close: big cards are read from their printed code</li>
+    </ul>
+    <h2>Your collection</h2>
+    <div class="stats">
+      <div class="stat"><b>{{ total }}</b><span>cards</span></div>
+      <div class="stat"><b>{{ unique }}</b><span>unique</span></div>
+      <a class="stat" href="/collection" style="color:inherit;text-decoration:none"><b>→</b><span>view all</span></a>
+    </div>
+  </div>
+</main>
+<script>
+  // Upload as soon as a photo is chosen, and say that scanning has started.
+  // Without JavaScript the Upload buttons do the same.
+  document.querySelectorAll("form.upload").forEach((form) => {
+    form.querySelector(".send").hidden = true;
+    form.querySelector(".file").addEventListener("change", () => {
+      document.querySelector(".scanning").hidden = false;
+      document.querySelectorAll(".dropzone .btn, .dropzone .link").forEach((el) => el.classList.add("busy"));
+      form.submit();
+    });
+  });
+</script>
+{% endblock %}
