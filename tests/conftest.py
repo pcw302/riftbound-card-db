@@ -4,13 +4,18 @@ plus fake cards and a fake embedder for the vision and scan tests."""
 import copy
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+import httpx
 import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
+from riftbound_card_db.catalog.prices import TCGCSV_URL, USER_AGENT
 from riftbound_card_db.files import sha256_of
+
+if TYPE_CHECKING:  # for the type hint only; importing it for real loads FastAPI
+    from web_helpers import FakeGoogle
 
 BASE_CARD: dict[str, Any] = {
     "id": "c1",
@@ -145,3 +150,40 @@ def small_catalog_db(tmp_path: Path) -> Path:
     path = tmp_path / "small_catalog.db"
     build_db(validate_raw(write_raw(tmp_path / "small_catalog_raw", cards)), path)
     return path
+
+
+# --- A fake tcgcsv.com, for the price tests ---------------------------------------------
+
+# Group 1 prices c1 (tcgplayer 1001) in both finishes and c2 (1002) only in foil.
+# c3 (1003) has no price; c4 has no TCGplayer id at all.
+PRICES = {
+    1: [
+        {"productId": 1001, "subTypeName": "Normal", "marketPrice": 0.25, "lowPrice": 0.1, "midPrice": 0.3, "highPrice": 2.0},
+        {"productId": 1001, "subTypeName": "Foil", "marketPrice": 3.5, "lowPrice": 2.0, "midPrice": 4.0, "highPrice": 9.0},
+        {"productId": 1002, "subTypeName": "Foil", "marketPrice": 120.0, "lowPrice": 99.0, "midPrice": 130.0, "highPrice": 200.0},
+    ],
+    2: [{"productId": 9999, "subTypeName": "Normal", "marketPrice": None, "lowPrice": None, "midPrice": None, "highPrice": None}],
+}
+
+
+def fake_tcgcsv(prices: dict[int, list[dict[str, object]]] = PRICES, seen: list[httpx.Request] | None = None) -> httpx.Client:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        path = request.url.path
+        if path == "/last-updated.txt":
+            return httpx.Response(200, text="2026-10-21T20:05:22+0000\n")
+        if path == "/tcgplayer/89/groups":
+            return httpx.Response(200, json={"success": True, "results": [{"groupId": g} for g in prices]})
+        group = int(path.split("/")[3])
+        return httpx.Response(200, json={"success": True, "results": prices[group]})
+
+    return httpx.Client(base_url=TCGCSV_URL, transport=httpx.MockTransport(answer), headers={"User-Agent": USER_AGENT})
+
+
+@pytest.fixture
+def google() -> "FakeGoogle":
+    """A fake Google sign-in for the web tests (see web_helpers.py)."""
+    from web_helpers import FakeGoogle  # imported here so non-web tests don't load FastAPI
+
+    return FakeGoogle()

@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from conftest import HalvesEmbedder, fake_card, make_card, write_raw
+from conftest import fake_tcgcsv, HalvesEmbedder, fake_card, make_card, write_raw
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.collection import db
@@ -23,8 +23,7 @@ from riftbound_card_db.vision.detect import ClassicDetector
 from riftbound_card_db.vision.index import Entry, Index
 from riftbound_card_db.vision.synthetic import simulate_scene
 from riftbound_card_db.catalog.prices import build_prices, fetch_prices
-from test_prices import fake_tcgcsv
-from test_web import FakeGoogle, make_config, sign_in
+from web_helpers import FakeGoogle, make_config, sign_in
 
 COLOURS = [(200, 40, 40), (40, 160, 60), (50, 70, 200)]
 
@@ -51,11 +50,6 @@ def scanner(tmp_path: Path) -> FakeScanner:
              make_card(4, name="Red Knight (Metal)", **{"media.image_url": "https://example.com/c1.png"})]
     build_db(validate_raw(write_raw(tmp_path / "raw", cards)), tmp_path / "catalog.db")
     return FakeScanner(tmp_path / "catalog.db")
-
-
-@pytest.fixture
-def google() -> FakeGoogle:
-    return FakeGoogle()
 
 
 @pytest.fixture

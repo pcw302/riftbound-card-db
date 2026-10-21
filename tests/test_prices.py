@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from conftest import make_card, write_raw
+from conftest import PRICES, fake_tcgcsv, make_card, write_raw
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.catalog.prices import (
@@ -21,33 +21,6 @@ from riftbound_card_db.catalog.prices import (
     read_raw_prices,
 )
 from riftbound_card_db.errors import PipelineError
-
-# Group 1 prices c1 (tcgplayer 1001) in both finishes and c2 (1002) only in foil.
-# c3 (1003) has no price; c4 has no TCGplayer id at all.
-PRICES = {
-    1: [
-        {"productId": 1001, "subTypeName": "Normal", "marketPrice": 0.25, "lowPrice": 0.1, "midPrice": 0.3, "highPrice": 2.0},
-        {"productId": 1001, "subTypeName": "Foil", "marketPrice": 3.5, "lowPrice": 2.0, "midPrice": 4.0, "highPrice": 9.0},
-        {"productId": 1002, "subTypeName": "Foil", "marketPrice": 120.0, "lowPrice": 99.0, "midPrice": 130.0, "highPrice": 200.0},
-    ],
-    2: [{"productId": 9999, "subTypeName": "Normal", "marketPrice": None, "lowPrice": None, "midPrice": None, "highPrice": None}],
-}
-
-
-def fake_tcgcsv(prices: dict[int, list[dict[str, object]]] = PRICES, seen: list[httpx.Request] | None = None) -> httpx.Client:
-    def answer(request: httpx.Request) -> httpx.Response:
-        if seen is not None:
-            seen.append(request)
-        path = request.url.path
-        if path == "/last-updated.txt":
-            return httpx.Response(200, text="2026-10-21T20:05:22+0000\n")
-        if path == "/tcgplayer/89/groups":
-            return httpx.Response(200, json={"success": True, "results": [{"groupId": g} for g in prices]})
-        group = int(path.split("/")[3])
-        return httpx.Response(200, json={"success": True, "results": prices[group]})
-
-    return httpx.Client(base_url=TCGCSV_URL, transport=httpx.MockTransport(answer), headers={"User-Agent": USER_AGENT})
-
 
 @pytest.fixture
 def catalog_db(tmp_path: Path) -> Path:

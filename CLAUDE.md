@@ -41,7 +41,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - Use Python 3.12 generics (`def f[M: BaseModel](...)`) where a function works on several model types.
   - Use a `Protocol` (e.g. `vision/embed.py::ImageEmbedder`) when tests need to swap in a fake.
 - Prefer simple, explainable code. Briefly comment any non-obvious choice: the user has to be able to explain every decision.
-- Tests never touch the network or the real CLIP model. Use `httpx.MockTransport` and the fakes in `tests/conftest.py`. Multi-user commands are tested end to end through `cli.main` in `tests/test_cli.py`.
+- Tests never touch the network or the real CLIP model. Use `httpx.MockTransport` and the fakes in `tests/conftest.py`. Web tests use `tests/web_helpers.py` (`FakeGoogle`, `make_config`, `sign_in`; the `google` fixture is in conftest). Test modules never import each other. Multi-user commands are tested end to end through `cli.main` in `tests/test_cli.py`.
 - Paths come from `paths.py` (`PROJECT_ROOT`, `DATA_DIR`, `MODELS_DIR`), worked out from the code's location. Never use paths relative to the current folder: commands must work from any directory.
 - `cli.py` imports PyTorch, CLIP and Ultralytics code **inside** the commands that need them, which keeps simple commands at about 0.4 s instead of 4 s. Keep heavy imports out of the top of `cli.py` and `embed.py`.
 

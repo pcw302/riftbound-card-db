@@ -6,52 +6,21 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from starlette.requests import Request
-from starlette.responses import RedirectResponse, Response
 
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.collection import db
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.web.app import create_app, safe_next
-from riftbound_card_db.web.auth import Account, LoginFailed
-from riftbound_card_db.web.config import WebConfig, load_config, no_login_config
-from conftest import make_card, write_raw
-
-
-class FakeGoogle:
-    """Skips Google: /login/google goes straight back to /auth/google as `account`."""
-
-    def __init__(self) -> None:
-        self.account: Account | None = Account("google-1", "Alex@Example.com", email_verified=True)
-        self.redirect_uri = ""
-
-    async def start(self, request: Request, redirect_uri: str) -> Response:
-        self.redirect_uri = redirect_uri
-        return RedirectResponse("/auth/google", status_code=303)
-
-    async def finish(self, request: Request) -> Account:
-        if self.account is None:
-            raise LoginFailed("You cancelled.")
-        return self.account
-
-
-def make_config(data_dir: Path, public_url: str = "http://localhost:8000") -> WebConfig:
-    return WebConfig("id", "secret", public_url, "test-session-secret", data_dir)
-
-
-@pytest.fixture
-def google() -> FakeGoogle:
-    return FakeGoogle()
+from riftbound_card_db.web.auth import Account
+from riftbound_card_db.web.config import load_config, no_login_config
+from conftest import fake_tcgcsv, make_card, write_raw
+from web_helpers import FakeGoogle, make_config, sign_in
 
 
 @pytest.fixture
 def client(tmp_path: Path, google: FakeGoogle) -> TestClient:
     return TestClient(create_app(make_config(tmp_path), login=google))
-
-
-def sign_in(client: TestClient) -> None:
-    client.get("/login/google")
 
 
 def test_pages_need_signing_in(client: TestClient) -> None:
@@ -249,7 +218,6 @@ def test_card_images_are_served(client: TestClient, owned: sqlite3.Connection) -
 
 def test_collection_value_and_price_sort(client: TestClient, owned: sqlite3.Connection, tmp_path: Path) -> None:
     from riftbound_card_db.catalog.prices import build_prices, fetch_prices
-    from test_prices import fake_tcgcsv
 
     assert "No prices yet" in client.get("/collection").text
     # c1 (Loyal Pup): normal $0.25; c2 (Fury Bolt): only sold foil, $120; c3 (Altar): no price.

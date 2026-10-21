@@ -7,14 +7,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import make_card, write_raw
+from conftest import fake_tcgcsv, make_card, write_raw
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.collection import db
 from riftbound_card_db.web.app import avatar_colour, create_app
 from riftbound_card_db.web.auth import Account
 from riftbound_card_db.web.config import no_login_config
-from test_web import FakeGoogle, make_config, sign_in
+from web_helpers import FakeGoogle, make_config, sign_in
 
 
 @pytest.fixture
@@ -22,11 +22,6 @@ def con(tmp_path: Path) -> sqlite3.Connection:
     cards = [make_card(1, name="Loyal Pup"), make_card(2, name="Fury Bolt")]
     build_db(validate_raw(write_raw(tmp_path / "raw", cards)), tmp_path / "catalog.db")
     return db.connect(tmp_path / "collection.db")
-
-
-@pytest.fixture
-def google() -> FakeGoogle:
-    return FakeGoogle()
 
 
 @pytest.fixture
@@ -144,7 +139,7 @@ def test_avatar_colours_are_stable() -> None:
 
 def test_card_page_prices_and_a_stepper_per_finish(alex: TestClient, tmp_path: Path, con: sqlite3.Connection) -> None:
     from riftbound_card_db.catalog.prices import build_prices, fetch_prices
-    from test_prices import fake_tcgcsv  # c1: normal $0.25 and foil $3.50; c2: foil only, $120
+    # fake_tcgcsv: c1 normal $0.25 and foil $3.50; c2 foil only, $120
 
     page = alex.get("/u/alex/cards/c1").text
     assert "No prices downloaded yet" in page
