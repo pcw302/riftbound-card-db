@@ -7,10 +7,14 @@
     {# Sharing (who can see or change your collection) is added in step 4. #}
     <div class="panel">
       <h2>Account</h2>
+      {% if no_login %}
+      <p class="muted small">Test mode (<code>web --no-login</code>): nobody signs in, and everyone is <b style="color:var(--text)">{{ user.name }}</b>.</p>
+      {% else %}
       <p class="muted small">Signed in with Google as <b style="color:var(--text)">{{ user.name }}</b></p>
       <form class="inline-form" method="post" action="/logout">
         <button class="btn" type="submit">Sign out</button>
       </form>
+      {% endif %}
     </div>
   </div>
 </main>

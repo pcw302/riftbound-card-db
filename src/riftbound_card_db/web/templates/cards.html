@@ -1,0 +1,33 @@
+{# The card tile and grid from the mockup (design/app.css .tile/.grid), as macros so the
+   collection, someone else's collection and the review page can share them. #}
+
+{# --domain colours the 3 px strip; a two-domain card gets --domain-2 for the right half. #}
+{% macro domain_style(domains) -%}
+--domain:var(--{{ (domains[0] if domains else "Colorless")|lower }});
+{%- if domains|length > 1 %}--domain-2:var(--{{ domains[1]|lower }});{% endif %}
+{%- endmacro %}
+
+{% macro tile(t) %}
+<article class="tile" style="{{ domain_style(t.domains) }}">
+  <div class="art">
+    {% if t.image %}
+    <img src="/images/{{ t.image }}" alt="{{ t.card.name }}, {{ t.code }}" loading="lazy">
+    {% else %}
+    <span class="muted small" style="padding:8px;text-align:center">{{ t.card.name }}</span>
+    {% endif %}
+  </div>
+  {% if t.quantity > 1 %}<span class="qty" aria-label="{{ t.quantity }} copies">×{{ t.quantity }}</span>{% endif %}
+  <div class="meta">
+    <div class="name" title="{{ t.card.name }}">{{ t.card.name }}</div>
+    <div class="code">{{ t.code }}{% if t.domains %} · {{ t.domains|join(" / ") }}{% endif %}</div>
+  </div>
+</article>
+{% endmacro %}
+
+{% macro grid(tiles, empty_message) %}
+<div class="grid">
+  {% for t in tiles %}{{ tile(t) }}{% else %}
+  <div class="empty" style="grid-column:1/-1">{{ empty_message }}</div>
+  {% endfor %}
+</div>
+{% endmacro %}

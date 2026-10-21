@@ -140,3 +140,10 @@ def test_scan_into_someone_elses_collection_is_refused_first(
 def test_unknown_user_gets_a_fix(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(data_dir, "collection", "--user", "sam") == 1
     assert "user add sam" in capsys.readouterr().err
+
+
+def test_web_without_login_only_listens_on_this_computer(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "web", "--no-login", "--host", "0.0.0.0") == 1
+    assert "only listens on this computer" in capsys.readouterr().err
+    assert run(data_dir, "web", "--no-login", "--user", "nobody") == 1  # checked before the server starts
+    assert "no user called 'nobody'" in capsys.readouterr().err

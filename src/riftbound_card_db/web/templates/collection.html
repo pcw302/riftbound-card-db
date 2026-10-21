@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% import "cards.html" as cards %}
+{% block title %}{{ title }} · Riftdex{% endblock %}
+{% block body %}
+<main class="container">
+  <h1>{{ title }}</h1>
+
+  {# A plain GET form: the filters end up in the address, so a filtered view can be
+     bookmarked, and it works without JavaScript (the Apply button). #}
+  <form class="toolbar" method="get" id="filters">
+    <input type="search" name="q" value="{{ filters.text }}" placeholder="Search card names…" aria-label="Search card names">
+    <div class="chips" role="group" aria-label="Filter by domain">
+      {% for d in domains %}
+      <label class="chip" style="--domain:var(--{{ d|lower }})">
+        <input type="checkbox" name="domain" value="{{ d }}"{% if d in filters.domains %} checked{% endif %}>{{ d }}
+      </label>
+      {% endfor %}
+    </div>
+    <div class="toolbar-row">
+      <select name="sort" aria-label="Sort by">
+        {% for key, label in sorts.items() %}
+        <option value="{{ key }}"{% if filters.sort == key %} selected{% endif %}>Sort: {{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="type" aria-label="Card type">
+        <option value="">All types</option>
+        {% for t in types %}
+        <option{% if filters.type == t %} selected{% endif %}>{{ t }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn apply" type="submit">Apply</button>
+    </div>
+  </form>
+
+  {% if missing %}
+  <div class="banner" role="status">
+    <span class="small">{{ missing|length }} card{{ "s" if missing|length != 1 }} in this collection
+      {{ "are" if missing|length != 1 else "is" }} no longer in the catalog ({{ missing|join(", ") }}).
+      Run <code>uv run riftbound-card-db update</code>, or remove {{ "them" if missing|length != 1 else "it" }} with <code>remove</code>.</span>
+  </div>
+  {% endif %}
+
+  {% if total_unique == 0 %}
+  <div class="empty">No cards yet. <a href="/scan">Scan some cards</a> to start your collection.</div>
+  {% else %}
+  <p class="summary">{{ shown_copies }} card{{ "s" if shown_copies != 1 }} · {{ tiles|length }} unique
+    {%- if filters.active %} (of {{ total_unique }} · <a href="?sort={{ filters.sort }}">clear filters</a>){% endif %}</p>
+  {{ cards.grid(tiles, "No cards match. Try clearing a filter.") }}
+  {% endif %}
+</main>
+<script>
+  // Optional live filtering: apply a chip or a menu as soon as it changes.
+  // The search box applies on Enter. Without JavaScript the Apply button does both.
+  const form = document.getElementById("filters");
+  form.addEventListener("change", (event) => { if (event.target.type !== "search") form.requestSubmit(); });
+  form.querySelector(".apply").hidden = true;
+</script>
+{% endblock %}

@@ -15,14 +15,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
+from riftbound_card_db.catalog.lookup import card_details, card_domains
 from riftbound_card_db.collection import db
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.web import collection_view as view
 from riftbound_card_db.web.auth import GoogleLogin, LoginFailed, LoginProvider
 from riftbound_card_db.web.config import WebConfig
 
@@ -56,6 +58,9 @@ Database = Annotated[sqlite3.Connection, Depends(get_db)]
 
 
 def current_user(request: Request, con: Database) -> User:
+    no_login_user: str | None = request.app.state.config.no_login_user
+    if no_login_user is not None:  # test mode (`web --no-login`): skip signing in
+        return User(db.user_id(con, no_login_user), no_login_user)
     user_id = request.session.get("user_id")
     name = db.user_name(con, user_id) if isinstance(user_id, int) else None
     if not isinstance(user_id, int) or name is None:  # never signed in, or the user no longer exists
@@ -93,6 +98,12 @@ def create_app(config: WebConfig, login: LoginProvider | None = None) -> FastAPI
         https_only=config.https,  # over HTTPS, never send the cookie unencrypted
     )
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    # Card pictures downloaded by `update` (data/images/). They are public catalog
+    # pictures, not user data, so they need no sign-in. check_dir=False: the app still
+    # starts before the first `update`, and tiles then show the card name instead.
+    images_dir = config.data_dir / "images"
+    app.mount("/images", StaticFiles(directory=images_dir, check_dir=False), name="images")
+    catalog_db = config.data_dir / "catalog.db"
 
     @app.exception_handler(NotSignedIn)
     async def go_sign_in(request: Request, exc: NotSignedIn) -> Response:
@@ -111,7 +122,7 @@ def create_app(config: WebConfig, login: LoginProvider | None = None) -> FastAPI
 
     @app.get("/login")
     def login_page(request: Request) -> Response:
-        if "user_id" in request.session:
+        if "user_id" in request.session or config.no_login_user is not None:
             return RedirectResponse("/", status_code=303)
         return page(request, "login.html", None)
 
@@ -145,8 +156,28 @@ def create_app(config: WebConfig, login: LoginProvider | None = None) -> FastAPI
         return page(request, "coming_soon.html", user, active="scan", title="Scan cards")
 
     @app.get("/collection")
-    def collection(request: Request, user: SignedIn) -> Response:
-        return page(request, "coming_soon.html", user, active="collection", title="My collection")
+    def collection(
+        request: Request,
+        user: SignedIn,
+        con: Database,
+        q: str | None = None,
+        # A list, because each ticked chip adds its own `domain=` to the address.
+        domain: Annotated[list[str], Query()] = [],
+        type: str | None = None,
+        sort: str | None = None,
+    ) -> Response:
+        quantities = db.collection(con, user.id, user.id)
+        ids = list(quantities)
+        details = card_details(catalog_db, ids)
+        tiles = view.make_tiles(quantities, details, card_domains(catalog_db, ids), images_dir)
+        filters = view.Filters.from_query(q, domain, type, sort)
+        shown = view.filter_tiles(tiles, filters)
+        return page(
+            request, "collection.html", user, active="collection", title="My collection",
+            tiles=shown, filters=filters, total_unique=len(tiles),
+            shown_copies=sum(t.quantity for t in shown), missing=view.missing_ids(quantities, details),
+            domains=view.DOMAINS, types=view.TYPES, sorts=view.SORTS,
+        )
 
     @app.get("/shared")
     def shared(request: Request, user: SignedIn) -> Response:
@@ -154,6 +185,6 @@ def create_app(config: WebConfig, login: LoginProvider | None = None) -> FastAPI
 
     @app.get("/settings")
     def settings(request: Request, user: SignedIn) -> Response:
-        return page(request, "settings.html", user, active="settings")
+        return page(request, "settings.html", user, active="settings", no_login=config.no_login_user is not None)
 
     return app

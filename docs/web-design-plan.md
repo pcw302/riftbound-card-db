@@ -54,7 +54,7 @@ Every collection read or write goes through `collection/db.py`, as `CLAUDE.md` r
 ## Ordered steps
 
 1. ~~Create `web/app.py` with `base.html` (the nav) and `tokens.css` + `app.css` copied from `design/`.~~ Done, with **sign-in with Google** (`web/auth.py`, `docs/google-login.md`): every page asks for `current_user`, and pages not built yet show a placeholder.
-2. Build the card tile and grid as a Jinja macro, then the collection page with GET filters.
+2. ~~Build the card tile and grid as a Jinja macro, then the collection page with GET filters.~~ Done: `templates/cards.html` (tile and grid), `web/collection_view.py` (filters and sorting), and card pictures served from `data/images/` at `/images/`. The domain chips are checkboxes in the GET form, and a two-domain card splits the tile strip between both colours. Tiles aren't clickable yet: the card detail with the copies stepper comes with the editing controls in step 4.
 3. Build the scan upload page, then the review page.
 4. Build the shared list, the owner view and the sharing form.
 5. Add the empty states, error messages with a suggested fix (`PipelineError`), and focus styles.

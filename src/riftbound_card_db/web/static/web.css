@@ -13,3 +13,19 @@
 
 /* A form that is only a button (e.g. Sign out), laid out like the button */
 .inline-form { display: inline; margin: 0; }
+
+/* Domain chips are checkboxes in a GET form (the mockup used JS buttons). The box is
+   hidden but still focusable and read out; the chip shows whether it is ticked. */
+.chip { position: relative; }
+.chip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.chip:has(input:checked) {
+  color: var(--text); border-color: var(--domain);
+  background: color-mix(in srgb, var(--domain) 16%, var(--surface-1));
+}
+.chip:has(input:focus-visible) { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+
+/* A two-domain card splits the strip on top of its tile between both colours */
+.tile::before { background: linear-gradient(90deg, var(--domain) 50%, var(--domain-2, var(--domain)) 50%); }
+/* Tiles aren't clickable yet (the card detail comes later), so they don't pretend to be */
+article.tile { cursor: default; }
+article.tile:hover { transform: none; }

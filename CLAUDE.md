@@ -25,6 +25,7 @@ uv run riftbound-card-db scan PHOTO [--auto]    # detect + identify + review + a
 uv run riftbound-card-db remove NAME_OR_ID      # remove copies of a card from a collection
 uv run riftbound-card-db collection             # list a collection (--user/--owner for other users)
 uv run riftbound-card-db web                    # web app on http://localhost:8000 (needs .env: docs/google-login.md)
+uv run riftbound-card-db web --no-login         # TEMPORARY test mode: no sign-in, everyone is --user (this computer only)
 uv run riftbound-card-db user email me you@gmail.com   # let a Google account sign in as an existing user
 uv run python design/copy_images.py && uv run python -m http.server 8765 --bind 127.0.0.1 --directory design   # web design mockup
 uv run pytest tests/test_validate.py::test_missing_field   # a single test
@@ -120,8 +121,10 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - **Sign-in is Google OAuth2 / OpenID Connect (chosen by the user)** through Authlib (`web/auth.py::GoogleLogin`, scope `openid email`). The app talks to a `LoginProvider` protocol, so tests use `FakeGoogle` in `tests/test_web.py`.
   - `web/config.py::load_config` reads `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PUBLIC_URL` from `.env` (gitignored; `.env.example` is committed), with environment variables winning. Google only redirects to localhost or `https://`, so a LAN address is refused; phones need an HTTPS tunnel. The session-cookie key is made once in `data/session_secret`.
   - The session cookie holds only `user_id`. Pages take `user: SignedIn` (the `current_user` dependency), which redirects to `/login` when nobody is signed in. Sign-in clears the session first (no session fixation), and `safe_next` only allows same-site paths.
+  - **Temporary test mode** (`web --no-login [--user U]`, until Google sign-in is set up): `WebConfig.no_login_user` makes `current_user` return that user without a session. It needs no Google keys and refuses any `--host` but localhost. Remove it once sign-in works.
   - `get_db` opens one `db.connect(..., any_thread=True)` per request, because FastAPI may run one request's steps on different threads.
   - `web/static/tokens.css` and `app.css` are copies of `design/`; additions go in `web.css`.
+  - `GET /collection` takes its filters from the query string (`q`, repeated `domain`, `type`, `sort`). The filtering and sorting live in `web/collection_view.py` as plain functions, and unknown values are ignored rather than refused. The tile and grid are macros in `templates/cards.html`, and card pictures are served from `data/images/` at `/images/` without sign-in, because they're public catalog images.
 - `collection/scan.py`: `load_photo` (JPG, PNG or HEIC, with EXIF rotation applied) → `scan_photo` → `review_interactively` / `review_automatically` → `save_reviewed_scan`.
   - Saving stores the photo once (named by its sha256) and writes the scan and the chosen cards in one transaction.
   - The review functions take `ask`/`show`/`search` callables, so the web app can reuse them and tests can fake them.

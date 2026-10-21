@@ -30,6 +30,9 @@ class WebConfig:
     # Signs the session cookie, so nobody can edit it to pretend to be another user.
     session_secret: str
     data_dir: Path
+    # TEMPORARY test mode (`web --no-login`): nobody signs in and every visitor is this
+    # user. Only for trying the app on this computer before Google sign-in is set up.
+    no_login_user: str | None = None
 
     @property
     def https(self) -> bool:
@@ -71,4 +74,16 @@ def load_config(env_file: Path = ENV_FILE, data_dir: Path = DATA_DIR) -> WebConf
         public_url=public_url,
         session_secret=session_secret(data_dir),
         data_dir=data_dir,
+    )
+
+
+def no_login_config(user: str, data_dir: Path = DATA_DIR) -> WebConfig:
+    """Settings for `web --no-login`: no Google keys needed, everyone is `user`."""
+    return WebConfig(
+        google_client_id="",
+        google_client_secret="",
+        public_url=DEFAULT_PUBLIC_URL,
+        session_secret=session_secret(data_dir),
+        data_dir=data_dir,
+        no_login_user=user,
     )

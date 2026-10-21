@@ -47,6 +47,27 @@ def card_details(catalog_db: Path, card_ids: list[str]) -> dict[str, CardInfo]:
         con.close()
 
 
+def card_domains(catalog_db: Path, card_ids: list[str]) -> dict[str, list[str]]:
+    """{card_id: its domains, alphabetically}. A card can have two domains, so they live
+    in their own table (card_domains) rather than in CardInfo's single row."""
+    if not card_ids:
+        return {}
+    con = open_catalog(catalog_db)
+    try:
+        unique_ids = sorted(set(card_ids))
+        placeholders = ",".join(["?"] * len(unique_ids))
+        rows = con.execute(
+            f"SELECT card_id, domain FROM card_domains WHERE card_id IN ({placeholders}) ORDER BY card_id, domain",
+            unique_ids,
+        )
+        domains: dict[str, list[str]] = {}
+        for card_id, domain in rows:
+            domains.setdefault(card_id, []).append(domain)
+        return domains
+    finally:
+        con.close()
+
+
 def search_by_name(catalog_db: Path, text: str, limit: int = 10) -> list[CardInfo]:
     """Cards whose name contains `text` (case-insensitive), for correcting a wrong match by hand."""
     # In LIKE, % means "any text" and _ means "any one character". Put a backslash

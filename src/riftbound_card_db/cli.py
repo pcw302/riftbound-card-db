@@ -337,9 +337,21 @@ def cmd_web(args: argparse.Namespace) -> None:
     import uvicorn
 
     from riftbound_card_db.web.app import create_app
-    from riftbound_card_db.web.config import load_config
+    from riftbound_card_db.web.config import load_config, no_login_config
 
-    config = load_config(data_dir=args.data_dir)
+    if args.no_login:
+        # Without sign-in, anyone who can reach the app is that user, so only this
+        # computer may connect.
+        if args.host not in ("127.0.0.1", "localhost"):
+            raise PipelineError(
+                f"--no-login lets anyone who can connect act as {args.user!r}, so it only listens on this computer.",
+                "Drop --host, or set up Google sign-in (docs/google-login.md) to open the app to other devices.",
+            )
+        db.user_id(db.connect(args.data_dir / "collection.db"), args.user)  # fails now if the user doesn't exist
+        config = no_login_config(args.user, args.data_dir)
+        print(f"TEST MODE: no sign-in, everyone is {args.user!r}. Only for this computer.")
+    else:
+        config = load_config(data_dir=args.data_dir)
     print(f"Open {config.public_url} (Ctrl+C to stop).")
     uvicorn.run(create_app(config), host=args.host, port=args.port, log_level="warning")
 
@@ -485,6 +497,9 @@ def make_parser() -> argparse.ArgumentParser:
     # localhost or https:// addresses.
     p.add_argument("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
     p.add_argument("--port", type=positive_int, default=8000, help="port (default: 8000)")
+    # TEMPORARY, until Google sign-in is set up: lets the app be tried without keys.
+    p.add_argument("--no-login", action="store_true", help="test mode: skip sign-in, everyone is --user (this computer only)")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"with --no-login: who everyone is (default: {db.DEFAULT_USER})")
 
     p = sub.add_parser("train-detector", help="train the AI card detector on simulated photos (about 2 hours)")
     p.add_argument("--photos", type=positive_int, default=1200, help="training photos to render (default: 1200)")

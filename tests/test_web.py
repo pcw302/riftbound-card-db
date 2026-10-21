@@ -1,5 +1,7 @@
-"""The web app's sign-in, with a fake Google so no network is needed."""
+"""The web app's sign-in and pages, with a fake Google so no network is needed."""
 
+import re
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -7,11 +9,14 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
+from riftbound_card_db.catalog.build import build_db
+from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.collection import db
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.web.app import create_app, safe_next
 from riftbound_card_db.web.auth import Account, LoginFailed
-from riftbound_card_db.web.config import WebConfig, load_config
+from riftbound_card_db.web.config import WebConfig, load_config, no_login_config
+from conftest import make_card, write_raw
 
 
 class FakeGoogle:
@@ -153,6 +158,93 @@ def test_after_sign_in_only_pages_on_this_site(asked: str | None, goes_to: str) 
 
 def test_static_files(client: TestClient) -> None:
     assert client.get("/static/tokens.css").status_code == 200
+
+
+def test_no_login_test_mode_skips_signing_in(tmp_path: Path) -> None:
+    db.connect(tmp_path / "collection.db")  # creates the user "me"
+    client = TestClient(create_app(no_login_config("me", tmp_path), login=FakeGoogle()))
+    assert client.get("/collection").status_code == 200
+    assert client.get("/login", follow_redirects=False).headers["location"] == "/"
+    text = client.get("/settings").text
+    assert "Test mode" in text and ">me</b>" in text and "Sign out" not in text
+
+
+# --- My collection ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def owned(client: TestClient, tmp_path: Path) -> sqlite3.Connection:
+    """Signs alex in and gives them 2 Loyal Pup, 1 Fury Bolt and 3 Altar to Unity
+    (a Calm + Mind card), plus one card the catalog no longer has."""
+    cards = [
+        make_card(1, name="Loyal Pup", **{"classification.domain": ["Chaos"]}),
+        make_card(2, name="Fury Bolt", **{"classification.type": "Spell", "classification.rarity": "Rare"}),
+        make_card(3, name="Altar to Unity", **{"classification.domain": ["Calm", "Mind"],
+                                                 "classification.type": "Gear", "classification.rarity": "Epic"}),
+        make_card(4, name="Not Owned"),
+    ]
+    build_db(validate_raw(write_raw(tmp_path / "raw", cards)), tmp_path / "catalog.db")
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / "c1.jpg").write_bytes(b"jpeg")  # only Loyal Pup's picture is downloaded
+    sign_in(client)
+    con = db.connect(tmp_path / "collection.db")
+    alex = db.user_id(con, "alex")
+    db.add_cards(con, alex, alex, ["c1", "c1", "c2", "c3", "c3", "c3"], tmp_path / "catalog.db")
+    with con:
+        db._add_cards_sql(con, alex, ["gone"])  # skips the catalog check, like a card removed by an update
+    return con
+
+
+def names_shown(html: str) -> list[str]:
+    return re.findall(r'<div class="name" title="([^"]+)"', html)
+
+
+def test_an_empty_collection_suggests_scanning(client: TestClient) -> None:
+    sign_in(client)
+    text = client.get("/collection").text
+    assert "No cards yet." in text and 'href="/scan"' in text
+
+
+def test_collection_shows_owned_cards(client: TestClient, owned: sqlite3.Connection) -> None:
+    text = client.get("/collection").text
+    assert names_shown(text) == ["Altar to Unity", "Fury Bolt", "Loyal Pup"]  # by name; Not Owned is absent
+    assert "6 cards · 3 unique" in text
+    assert "×3" in text and "×1" not in text  # a single copy shows no count
+    assert '<img src="/images/c1.jpg"' in text and "/images/c2.jpg" not in text  # c2 isn't downloaded
+    assert "--domain:var(--calm);--domain-2:var(--mind);" in text  # two-domain strip
+    assert "no longer in the catalog (gone)" in text
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("q=PUP", ["Loyal Pup"]),
+        ("domain=Mind", ["Altar to Unity"]),
+        ("domain=Fury&domain=Chaos", ["Fury Bolt", "Loyal Pup"]),
+        ("type=Spell", ["Fury Bolt"]),
+        ("sort=qty", ["Altar to Unity", "Loyal Pup", "Fury Bolt"]),
+        ("sort=rarity", ["Altar to Unity", "Fury Bolt", "Loyal Pup"]),
+        ("domain=Purple&type=Nope&sort=nope", ["Altar to Unity", "Fury Bolt", "Loyal Pup"]),  # ignored
+    ],
+)
+def test_collection_filters(client: TestClient, owned: sqlite3.Connection, query: str, expected: list[str]) -> None:
+    assert names_shown(client.get(f"/collection?{query}").text) == expected
+
+
+def test_filters_are_kept_in_the_form(client: TestClient, owned: sqlite3.Connection) -> None:
+    text = client.get("/collection?q=pup&domain=Chaos&sort=qty").text
+    assert 'value="pup"' in text
+    assert 'value="Chaos" checked' in text
+    assert '<option value="qty" selected>' in text
+    assert "2 cards · 1 unique (of 3" in text
+
+
+def test_nothing_matching_says_so(client: TestClient, owned: sqlite3.Connection) -> None:
+    assert "No cards match." in client.get("/collection?q=zzz").text
+
+
+def test_card_images_are_served(client: TestClient, owned: sqlite3.Connection) -> None:
+    assert client.get("/images/c1.jpg").content == b"jpeg"
 
 
 # --- Settings (.env) -------------------------------------------------------------------
