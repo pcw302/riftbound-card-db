@@ -7,8 +7,9 @@
 {%- if domains|length > 1 %}--domain-2:var(--{{ domains[1]|lower }});{% endif %}
 {%- endmacro %}
 
-{% macro tile(t) %}
-<article class="tile" style="{{ domain_style(t.domains) }}">
+{# href: where the tile leads (the card page), or none for a tile that isn't a link. #}
+{% macro tile(t, href=none) %}
+{% if href %}<a class="tile" href="{{ href }}" style="{{ domain_style(t.domains) }}">{% else %}<article class="tile" style="{{ domain_style(t.domains) }}">{% endif %}
   <div class="art">
     {% if t.image %}
     <img src="/images/{{ t.image }}" alt="{{ t.card.name }}, {{ t.code }}" loading="lazy">
@@ -21,12 +22,13 @@
     <div class="name" title="{{ t.card.name }}">{{ t.card.name }}</div>
     <div class="code">{{ t.code }}{% if t.domains %} · {{ t.domains|join(" / ") }}{% endif %}</div>
   </div>
-</article>
+{% if href %}</a>{% else %}</article>{% endif %}
 {% endmacro %}
 
-{% macro grid(tiles, empty_message) %}
+{# owner_name: each tile links to that user's page for the card. #}
+{% macro grid(tiles, empty_message, owner_name) %}
 <div class="grid">
-  {% for t in tiles %}{{ tile(t) }}{% else %}
+  {% for t in tiles %}{{ tile(t, "/u/" ~ owner_name|urlencode ~ "/cards/" ~ t.card.id|urlencode) }}{% else %}
   <div class="empty" style="grid-column:1/-1">{{ empty_message }}</div>
   {% endfor %}
 </div>

@@ -204,7 +204,17 @@ def review_cards(scan: PendingScan, catalog_db: Path, images_dir: Path) -> list[
 
 
 class NotFound(Exception):
-    """No such review for this user: shown as a 404 page."""
+    """Shown as a 404 page with a suggested fix, like PipelineError. The default is for
+    a review that doesn't exist (or isn't this user's)."""
+
+    def __init__(
+        self,
+        message: str = "There is no scan to review at this address.",
+        fix: str = "It was already added, or it is more than a day old. Scan the photo again.",
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.fix = fix
 
 
 def no_scanner() -> PipelineError:

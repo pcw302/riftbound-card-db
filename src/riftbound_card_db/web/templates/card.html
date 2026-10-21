@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% import "cards.html" as cards %}
+{% block title %}{{ tile.card.name }} · Riftdex{% endblock %}
+{% block body %}
+{% set rarity_colour = {"Common": "var(--text-muted)", "Uncommon": "var(--calm)", "Rare": "var(--mind)",
+                        "Epic": "var(--chaos)", "Showcase": "var(--order)", "Promo": "var(--fury)"} %}
+<main class="container">
+  <p class="small"><a href="{{ back }}">← {{ "My collection" if mine else owner_name ~ "'s collection" }}</a></p>
+  <div class="panel detail" style="{{ cards.domain_style(tile.domains) }}">
+    {% if tile.image %}<img src="/images/{{ tile.image }}" alt="{{ tile.card.name }}">{% endif %}
+    <div>
+      <h1 style="font-size:var(--fs-xl)">{{ tile.card.name }}</h1>
+      <p class="chips" style="overflow:visible;flex-wrap:wrap">
+        {% for d in tile.domains %}<span class="chip" aria-pressed="true" style="--domain:var(--{{ d|lower }});cursor:default">{{ d }}</span>{% endfor %}
+      </p>
+      <dl class="facts">
+        <dt>Code</dt><dd>{{ tile.code }}</dd>
+        <dt>Type</dt><dd>{{ tile.card.type }}</dd>
+        <dt>Rarity</dt><dd><span class="rarity" style="--rarity:{{ rarity_colour.get(tile.card.rarity, 'var(--text-muted)') }};color:var(--text)">{{ tile.card.rarity }}</span></dd>
+      </dl>
+      <p class="small muted" style="margin-bottom:var(--space-2)">Copies {{ "owned" if mine else "in " ~ owner_name ~ "'s collection" }}</p>
+      {% if can_edit %}
+      {# Two tiny forms in the stepper's shape: "−" and "+" each post one change. #}
+      <div class="stepper">
+        <form method="post" class="inline-form"><button type="submit" name="change" value="remove" aria-label="One fewer"{% if tile.quantity == 0 %} disabled{% endif %}>−</button></form>
+        <output aria-live="polite">{{ tile.quantity }}</output>
+        <form method="post" class="inline-form"><button type="submit" name="change" value="add" aria-label="One more">+</button></form>
+      </div>
+      {% else %}
+      <p style="font-size:var(--fs-xl);font-weight:700;margin:0">{{ tile.quantity }}</p>
+      <p class="small muted">View only: {{ owner_name }} hasn't let you change their collection.</p>
+      {% endif %}
+    </div>
+  </div>
+</main>
+{% endblock %}

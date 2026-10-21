@@ -143,11 +143,18 @@ def connect(db_path: Path, any_thread: bool = False) -> sqlite3.Connection:
 # --- Users ---------------------------------------------------------------------
 
 
-def user_id(con: sqlite3.Connection, name: str) -> int:
+def find_user_id(con: sqlite3.Connection, name: str) -> int | None:
+    """The user's id, or None if there is no user with that name."""
     row = con.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()
-    if row is None:
+    return None if row is None else int(row[0])
+
+
+def user_id(con: sqlite3.Connection, name: str) -> int:
+    """Like find_user_id, but an unknown name is an error with a suggested fix."""
+    found = find_user_id(con, name)
+    if found is None:
         raise PipelineError(f"There is no user called {name!r}.", f"Add one with `uv run riftbound-card-db user add {name}`.")
-    return int(row[0])
+    return found
 
 
 def add_user(con: sqlite3.Connection, name: str) -> int:
@@ -271,6 +278,33 @@ def share(con: sqlite3.Connection, owner_id: int, viewer_id: int, level: str = "
 def unshare(con: sqlite3.Connection, owner_id: int, viewer_id: int) -> None:
     with con:
         con.execute("DELETE FROM collection_shares WHERE owner_id = ? AND viewer_id = ?", (owner_id, viewer_id))
+
+
+@dataclass(frozen=True)
+class Share:
+    user_id: int  # the other user: the owner in shared_with(), the viewer in shares_of()
+    name: str
+    permission: str  # 'view' or 'edit'
+
+
+def shared_with(con: sqlite3.Connection, viewer_id: int) -> list[Share]:
+    """The collections other users have shared with viewer, by owner name."""
+    rows = con.execute(
+        "SELECT u.id, u.name, s.permission FROM collection_shares s JOIN users u ON u.id = s.owner_id "
+        "WHERE s.viewer_id = ? ORDER BY u.name",
+        (viewer_id,),
+    )
+    return [Share(*row) for row in rows]
+
+
+def shares_of(con: sqlite3.Connection, owner_id: int) -> list[Share]:
+    """Who owner has shared their collection with, by viewer name."""
+    rows = con.execute(
+        "SELECT u.id, u.name, s.permission FROM collection_shares s JOIN users u ON u.id = s.viewer_id "
+        "WHERE s.owner_id = ? ORDER BY u.name",
+        (owner_id,),
+    )
+    return [Share(*row) for row in rows]
 
 
 # --- Collections -------------------------------------------------------------------

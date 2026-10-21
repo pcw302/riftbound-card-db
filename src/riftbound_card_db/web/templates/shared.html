@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Shared with me · Riftdex{% endblock %}
+{% block body %}
+<main class="container">
+  <h1>Shared with me</h1>
+  <p class="muted">Collections other players have opened to you.</p>
+  <div class="rows">
+    {% for share, total, unique in rows %}
+    <a class="row" href="/u/{{ share.name|urlencode }}" style="text-decoration:none;color:inherit">
+      <div class="avatar" style="--avatar:{{ avatar_colour(share.name) }}" aria-hidden="true">{{ share.name[0]|upper }}</div>
+      <div class="grow"><b>{{ share.name }}</b><div class="small muted">{{ total }} card{{ "s" if total != 1 }} · {{ unique }} unique</div></div>
+      {% if share.permission == "edit" %}<span class="badge edit">Edit</span>{% else %}<span class="badge view">View</span>{% endif %}
+    </a>
+    {% else %}
+    <div class="empty">Nobody has shared a collection with you yet. Tell a friend your user name, <b>{{ user.name }}</b>, so they can share theirs from Settings.</div>
+    {% endfor %}
+  </div>
+</main>
+{% endblock %}

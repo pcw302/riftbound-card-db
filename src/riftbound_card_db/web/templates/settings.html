@@ -2,15 +2,55 @@
 {% block title %}Settings · Riftdex{% endblock %}
 {% block body %}
 <main class="container">
-  <h1>Settings</h1>
+  <h1>Sharing</h1>
+  <p class="muted">Who can see or change your collection.</p>
   <div class="stack">
-    {# Sharing (who can see or change your collection) is added in step 4. #}
+    {% if error %}<div class="panel error-box" role="alert"><p style="margin:0">{{ error }}</p></div>{% endif %}
+
+    {% if shares %}
+    <div class="rows">
+      {% for share in shares %}
+      {# Each row is its own form: the menu changes the access, Remove stops sharing. #}
+      <form class="row" method="post" action="/share">
+        <input type="hidden" name="viewer" value="{{ share.name }}">
+        <div class="avatar" style="--avatar:{{ avatar_colour(share.name) }}" aria-hidden="true">{{ share.name[0]|upper }}</div>
+        <div class="grow"><b>{{ share.name }}</b></div>
+        <select name="level" aria-label="Access for {{ share.name }}" class="autosubmit">
+          <option value="view"{% if share.permission == "view" %} selected{% endif %}>View</option>
+          <option value="edit"{% if share.permission == "edit" %} selected{% endif %}>Edit</option>
+        </select>
+        <button class="btn apply" type="submit">Save</button>
+        <button class="btn danger" type="submit" name="remove" value="yes">Remove</button>
+      </form>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="small muted">Your collection is private: nobody else can see it.</p>
+    {% endif %}
+
+    <form class="panel" method="post" action="/share">
+      <h2>Share with someone</h2>
+      <p class="small muted">Use their user name (shown on their Settings page). <b>View</b> lets them look; <b>Edit</b> also lets them add and remove cards.</p>
+      <div class="form-grid">
+        <input type="text" name="viewer" placeholder="User name" aria-label="User name" required autocapitalize="none" autocomplete="off">
+        <select name="level" aria-label="Access"><option value="view">View</option><option value="edit">Edit</option></select>
+        <button class="btn primary" type="submit">Share</button>
+      </div>
+    </form>
+
     <div class="panel">
       <h2>Account</h2>
       {% if no_login %}
-      <p class="muted small">Test mode (<code>web --no-login</code>): nobody signs in, and everyone is <b style="color:var(--text)">{{ user.name }}</b>.</p>
+      <p class="muted small">Test mode (<code>web --no-login</code>): nobody signs in. You are using the app as <b style="color:var(--text)">{{ user.name }}</b>.</p>
+      <form method="post" action="/test-user" class="form-grid">
+        <select name="name" aria-label="Use the app as">
+          {% for name in test_users %}<option{% if name == user.name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        <button class="btn" type="submit">Switch user</button>
+      </form>
+      <p class="small muted">Add more users to try sharing with <code>uv run riftbound-card-db user add NAME</code>.</p>
       {% else %}
-      <p class="muted small">Signed in with Google as <b style="color:var(--text)">{{ user.name }}</b></p>
+      <p class="muted small">Signed in with Google as <b style="color:var(--text)">{{ user.name }}</b>. Your user name is <b style="color:var(--text)">{{ user.name }}</b>: friends use it to share with you.</p>
       <form class="inline-form" method="post" action="/logout">
         <button class="btn" type="submit">Sign out</button>
       </form>
@@ -18,4 +58,11 @@
     </div>
   </div>
 </main>
+<script>
+  // Change access as soon as the menu changes; without JavaScript the Save button does it.
+  document.querySelectorAll("select.autosubmit").forEach((select) => {
+    select.form.querySelector(".apply").hidden = true;
+    select.addEventListener("change", () => select.form.requestSubmit());
+  });
+</script>
 {% endblock %}

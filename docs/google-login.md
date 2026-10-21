@@ -5,39 +5,77 @@ The web app has no passwords of its own. People sign in with their Google accoun
 account signed in. The app stores only Google's permanent id for the account and its
 email address (`users.google_sub` and `users.email` in `data/collection.db`).
 
+## Before you set this up
+
+You can try everything except signing in without any of this:
+`uv run riftbound-card-db web --no-login` skips sign-in on this computer, and
+**Settings → Account → Switch user** lets you act as different users to try sharing
+(add users with `uv run riftbound-card-db user add NAME`).
+
 ## One-time setup (about 10 minutes)
 
-1. Open <https://console.cloud.google.com/> and create a project (any name, e.g. "Riftdex").
-2. Go to **APIs & Services → OAuth consent screen** (shown as **Google Auth Platform** in newer consoles):
-   - App name: Riftdex. User type / audience: **External**.
-   - Leave it in **Testing**. Only the people listed under **Test users** can sign in
-     (up to 100), so add your own Gmail address and your friends' addresses there.
-   - No scopes need adding: the app only asks for `openid` and `email`, which need no review.
-3. Go to **Credentials** (or **Clients**) → **Create credentials → OAuth client ID**:
-   - Application type: **Web application**.
-   - Authorized redirect URIs: `http://localhost:8000/auth/google`.
-     Add your HTTPS tunnel address too if you use one (see below).
-4. Copy the **Client ID** and **Client secret** into `.env`:
+Google's console moved sign-in settings to a section called **Google Auth Platform**
+(older guides say "APIs & Services → OAuth consent screen" and "Credentials").
+These steps follow the current layout (checked October 2026).
+
+1. Open <https://console.cloud.google.com/>, sign in, and create a project with the
+   project picker at the top (**New project**; any name, e.g. "Riftdex").
+2. Open the menu (☰) → **Google Auth Platform**. A new project shows
+   "Google Auth Platform not configured yet": click **Get started** and fill in the wizard:
+   - **App information:** App name `Riftdex`; User support email: your Gmail address.
+   - **Audience:** **External** (so any Google account you choose can sign in, not only
+     accounts in a Google Workspace organisation).
+   - **Contact information:** your Gmail address.
+   - **Finish:** tick the agreement to the Google API Services User Data Policy, then **Create**.
+3. In the left menu, open **Audience**:
+   - Leave **Publishing status** on **Testing**. Don't press "Publish app": in Testing, only
+     the accounts listed as test users can sign in, which is what this app wants.
+   - Under **Test users**, click **Add users** and add your Gmail address and your
+     friends' addresses (up to 100), then **Save**.
+4. **Data Access** needs nothing. The app only asks for `openid` and `email`, which
+   Google always allows without review.
+5. In the left menu, open **Clients** → **Create client**:
+   - Application type: **Web application**. Name: anything, e.g. `Riftdex local`.
+   - **Authorized JavaScript origins:** leave empty (the app signs in from the server, not from JavaScript).
+   - **Authorized redirect URIs** → **Add URI**: `http://localhost:8000/auth/google`.
+     Add your HTTPS tunnel address too if you use one (see below). It must match exactly,
+     with no `/` at the end.
+   - Click **Create**.
+6. **Copy the Client secret now.** Google shows it (and offers **Download JSON**) only in
+   the dialog that opens after Create. Afterwards the console only shows its last four
+   characters. If you lose it, open the client, click **Add secret**, put the new one in
+   `.env`, then **Disable** and delete the old one.
+7. Put the **Client ID** and **Client secret** in `.env`:
 
    ```bash
    cp .env.example .env    # then edit .env and paste the two values
    ```
 
    `.env` is gitignored. Never commit it: the client secret proves that a sign-in
-   request really comes from this app.
+   request really comes from this app. A new client can take a few minutes to work;
+   if Google says `redirect_uri_mismatch` or `invalid_client` straight away, wait 5 minutes and try again.
 
-5. Let your Google account take over the existing collection of `me` (made by the
+8. Let your Google account take over the existing collection of `me` (made by the
    command line), instead of starting a new, empty user:
 
    ```bash
    uv run riftbound-card-db user email me you@gmail.com
    ```
 
-6. Start the app and open <http://localhost:8000>:
+9. Start the app and open <http://localhost:8000>:
 
    ```bash
    uv run riftbound-card-db web
    ```
+
+### If signing in fails
+
+| Google says | Cause and fix |
+|---|---|
+| **Error 403: access_denied** / "has not completed the Google verification process" | That account isn't a test user. Add it under Google Auth Platform → **Audience → Test users**. |
+| **Error 400: redirect_uri_mismatch** | The address the app sent isn't in the client's **Authorized redirect URIs**. It must be exactly `PUBLIC_URL/auth/google` (check `http` vs `https`, the port, and no trailing `/`). Changes can take a few minutes. |
+| **Error 401: invalid_client** | The Client ID or secret in `.env` is wrong or was disabled. Copy the ID again; if the secret is lost, add a new one (step 6). |
+| The app says the keys are missing | `.env` isn't in the project folder or a value is empty: see `.env.example`. |
 
 ## How a Google account becomes a user
 
@@ -66,7 +104,7 @@ which Google refuses. Give the app an HTTPS address with a tunnel instead:
   so you would have to update Google's redirect URI each time.
 
 Then set `PUBLIC_URL` in `.env` to that address, add `PUBLIC_URL/auth/google` to the
-redirect URIs in the Google console, and restart the app. With an `https://` address the
+client's **Authorized redirect URIs** (Google Auth Platform → Clients → your client), and restart the app. With an `https://` address the
 session cookie is also marked `Secure`, so it is never sent unencrypted.
 
 Anyone who can reach the tunnel address sees the sign-in page, but only your Google test

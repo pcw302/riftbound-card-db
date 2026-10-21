@@ -89,6 +89,16 @@ def test_sharing_rules(con: sqlite3.Connection) -> None:
     assert db.permission(con, alex, me) is None
 
 
+def test_listing_shares_both_ways(con: sqlite3.Connection) -> None:
+    me, alex, sam = db.user_id(con, "me"), db.add_user(con, "alex"), db.add_user(con, "sam")
+    db.share(con, me, sam, "edit")
+    db.share(con, me, alex, "view")
+    db.share(con, sam, alex, "view")
+    assert db.shares_of(con, me) == [db.Share(alex, "alex", "view"), db.Share(sam, "sam", "edit")]
+    assert db.shared_with(con, alex) == [db.Share(me, "me", "view"), db.Share(sam, "sam", "view")]
+    assert db.shared_with(con, me) == []
+
+
 def test_save_scan_records_choices_and_adds_cards(con: sqlite3.Connection, small_catalog_db: Path) -> None:
     me = db.user_id(con, "me")
     records = [

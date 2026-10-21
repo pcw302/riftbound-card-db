@@ -3,6 +3,12 @@
 {% block title %}{{ title }} · Riftdex{% endblock %}
 {% block body %}
 <main class="container">
+  {% if not mine %}
+  <div class="banner">
+    {% if level == "edit" %}<span class="badge edit">Edit</span>{% else %}<span class="badge view">View only</span>{% endif %}
+    <span class="small">You're looking at <b>{{ owner_name }}</b>'s collection.</span>
+  </div>
+  {% endif %}
   <h1>{{ title }}</h1>
 
   {# A plain GET form: the filters end up in the address, so a filtered view can be
@@ -45,11 +51,15 @@
   {% endif %}
 
   {% if total_unique == 0 %}
+  {% if mine %}
   <div class="empty">No cards yet. <a href="/scan">Scan some cards</a> to start your collection.</div>
+  {% else %}
+  <div class="empty">{{ owner_name }} has no cards yet.</div>
+  {% endif %}
   {% else %}
   <p class="summary">{{ shown_copies }} card{{ "s" if shown_copies != 1 }} · {{ tiles|length }} unique
     {%- if filters.active %} (of {{ total_unique }} · <a href="?sort={{ filters.sort }}">clear filters</a>){% endif %}</p>
-  {{ cards.grid(tiles, "No cards match. Try clearing a filter.") }}
+  {{ cards.grid(tiles, "No cards match. Try clearing a filter.", owner_name) }}
   {% endif %}
 </main>
 <script>

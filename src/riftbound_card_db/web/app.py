@@ -11,12 +11,13 @@ sign-in check, and collection reads and writes still go through collection/db.py
 
 import json
 import sqlite3
+import zlib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, Form, Query, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -28,11 +29,21 @@ from riftbound_card_db.collection.scan import decode_photo, store_photo
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.web import collection_view as view
 from riftbound_card_db.web import scanning
+from riftbound_card_db.web.scanning import NotFound
 from riftbound_card_db.web.auth import GoogleLogin, LoginFailed, LoginProvider
 from riftbound_card_db.web.config import WebConfig
 
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
+AVATAR_COLOURS = ["var(--calm)", "var(--order)", "var(--mind)", "var(--body)", "var(--chaos)", "var(--fury)"]
+
+
+def avatar_colour(name: str) -> str:
+    """The same colour for a name every time (crc32 doesn't change between runs, unlike hash())."""
+    return AVATAR_COLOURS[zlib.crc32(name.encode()) % len(AVATAR_COLOURS)]
+
+
+templates.env.globals["avatar_colour"] = avatar_colour
 SESSION_DAYS = 30
 # Phone photos are 3-8 MB; anything far bigger is not a photo of cards.
 MAX_PHOTO_BYTES = 25 * 1024 * 1024
@@ -42,6 +53,10 @@ MAX_PHOTO_BYTES = 25 * 1024 * 1024
 class User:
     id: int
     name: str
+
+
+class Forbidden(Exception):
+    """The signed-in user may not see (or change) this collection: a 403 page."""
 
 
 class NotSignedIn(Exception):
@@ -65,7 +80,11 @@ Database = Annotated[sqlite3.Connection, Depends(get_db)]
 def current_user(request: Request, con: Database) -> User:
     no_login_user: str | None = request.app.state.config.no_login_user
     if no_login_user is not None:  # test mode (`web --no-login`): skip signing in
-        return User(db.user_id(con, no_login_user), no_login_user)
+        # Settings can switch to another user, to try sharing between users.
+        name = request.session.get("test_user")
+        if not isinstance(name, str) or db.find_user_id(con, name) is None:
+            name = no_login_user
+        return User(db.user_id(con, name), name)
     user_id = request.session.get("user_id")
     name = db.user_name(con, user_id) if isinstance(user_id, int) else None
     if not isinstance(user_id, int) or name is None:  # never signed in, or the user no longer exists
@@ -118,10 +137,14 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         request.session["next"] = request.url.path
         return RedirectResponse("/login", status_code=303)
 
-    @app.exception_handler(scanning.NotFound)
-    async def not_found(request: Request, exc: scanning.NotFound) -> Response:
-        return page(request, "error.html", None, status_code=404, message="There is no scan to review at this address.",
-                    fix="It was already added, or it is more than a day old. Scan the photo again.")
+    @app.exception_handler(Forbidden)
+    async def forbidden(request: Request, exc: Forbidden) -> Response:
+        return page(request, "error.html", None, status_code=403, message=str(exc),
+                    fix="Ask the owner to share their collection with you (Settings → Sharing).")
+
+    @app.exception_handler(NotFound)
+    async def not_found(request: Request, exc: NotFound) -> Response:
+        return page(request, "error.html", None, status_code=404, message=exc.message, fix=exc.fix)
 
     @app.exception_handler(PipelineError)
     async def show_error(request: Request, exc: PipelineError) -> Response:
@@ -243,6 +266,34 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         added = sum(1 for card in review.cards if card.choice is not None)
         return RedirectResponse(f"/collection?added={added}", status_code=303)
 
+    def owner_access(con: sqlite3.Connection, user: User, owner_name: str) -> tuple[int, str]:
+        """(owner id, 'view' or 'edit') for someone's collection, or Forbidden / NotFound."""
+        owner = db.find_user_id(con, owner_name)
+        if owner is None:
+            raise NotFound(f"There is no user called {owner_name!r}.", "Check the name in the address.")
+        level = db.permission(con, user.id, owner)
+        if level is None:
+            # The same answer whether or not the collection has cards: nothing about it leaks.
+            raise Forbidden(f"{owner_name} hasn't shared their collection with you.")
+        return owner, level
+
+    def collection_page(request: Request, user: User, con: sqlite3.Connection, owner: int, owner_name: str,
+                        level: str, filters: view.Filters, added: int | None) -> Response:
+        """My collection and someone else's share one page; `level` decides the edit controls."""
+        quantities = db.collection(con, user.id, owner)
+        ids = list(quantities)
+        details = card_details(catalog_db, ids)
+        tiles = view.make_tiles(quantities, details, card_domains(catalog_db, ids), images_dir)
+        shown = view.filter_tiles(tiles, filters)
+        mine = owner == user.id
+        return page(
+            request, "collection.html", user, active="collection" if mine else "shared",
+            title="My collection" if mine else f"{owner_name}'s collection", mine=mine, owner_name=owner_name,
+            level=level, tiles=shown, filters=filters, total_unique=len(tiles),
+            shown_copies=sum(t.quantity for t in shown), missing=view.missing_ids(quantities, details),
+            domains=view.DOMAINS, types=view.TYPES, sorts=view.SORTS, added=added,
+        )
+
     @app.get("/collection")
     def collection(
         request: Request,
@@ -255,25 +306,100 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         sort: str | None = None,
         added: int | None = None,  # set by the review page after a scan is saved
     ) -> Response:
-        quantities = db.collection(con, user.id, user.id)
-        ids = list(quantities)
-        details = card_details(catalog_db, ids)
-        tiles = view.make_tiles(quantities, details, card_domains(catalog_db, ids), images_dir)
         filters = view.Filters.from_query(q, domain, type, sort)
-        shown = view.filter_tiles(tiles, filters)
-        return page(
-            request, "collection.html", user, active="collection", title="My collection",
-            tiles=shown, filters=filters, total_unique=len(tiles),
-            shown_copies=sum(t.quantity for t in shown), missing=view.missing_ids(quantities, details),
-            domains=view.DOMAINS, types=view.TYPES, sorts=view.SORTS, added=added,
-        )
+        return collection_page(request, user, con, user.id, user.name, "edit", filters, added)
+
+    @app.get("/u/{owner_name}")
+    def someones_collection(
+        request: Request,
+        owner_name: str,
+        user: SignedIn,
+        con: Database,
+        q: str | None = None,
+        domain: Annotated[list[str], Query()] = [],
+        type: str | None = None,
+        sort: str | None = None,
+    ) -> Response:
+        if owner_name == user.name:
+            query = f"?{request.url.query}" if request.url.query else ""
+            return RedirectResponse(f"/collection{query}", status_code=303)
+        owner, level = owner_access(con, user, owner_name)
+        filters = view.Filters.from_query(q, domain, type, sort)
+        return collection_page(request, user, con, owner, owner_name, level, filters, None)
+
+    # --- One card, with the copies stepper ----------------------------------------------
+
+    @app.get("/u/{owner_name}/cards/{card_id}")
+    def card_page(request: Request, owner_name: str, card_id: str, user: SignedIn, con: Database) -> Response:
+        owner, level = owner_access(con, user, owner_name)
+        card = card_details(catalog_db, [card_id]).get(card_id)
+        if card is None:
+            raise NotFound(f"There is no card {card_id!r} in the catalog.", "Open the card from a collection page.")
+        quantity = db.collection(con, user.id, owner).get(card_id, 0)
+        tile = view.make_tiles({card_id: quantity}, {card_id: card}, card_domains(catalog_db, [card_id]), images_dir)[0]
+        mine = owner == user.id
+        return page(request, "card.html", user, active="collection" if mine else "shared", tile=tile,
+                    owner_name=owner_name, mine=mine, can_edit=level == "edit",
+                    back="/collection" if mine else f"/u/{owner_name}")
+
+    @app.post("/u/{owner_name}/cards/{card_id}")
+    def change_copies(owner_name: str, card_id: str, user: SignedIn, con: Database,
+                      change: Annotated[str, Form()]) -> Response:
+        owner, level = owner_access(con, user, owner_name)
+        if level != "edit":
+            raise Forbidden(f"{owner_name} has shared their collection with you to view, not to change.")
+        if change == "add":
+            db.add_cards(con, user.id, owner, [card_id], catalog_db)  # checks the id is in the catalog
+        elif change == "remove":
+            db.remove_card(con, user.id, owner, card_id)
+        # Back to the card even at 0 copies, so a mistaken "−" can be undone with "+".
+        return RedirectResponse(f"/u/{owner_name}/cards/{card_id}", status_code=303)
+
+    # --- Sharing ----------------------------------------------------------------------
 
     @app.get("/shared")
-    def shared(request: Request, user: SignedIn) -> Response:
-        return page(request, "coming_soon.html", user, active="shared", title="Shared with me")
+    def shared(request: Request, user: SignedIn, con: Database) -> Response:
+        rows = []
+        for share in db.shared_with(con, user.id):
+            quantities = db.collection(con, user.id, share.user_id)
+            rows.append((share, sum(quantities.values()), len(quantities)))
+        return page(request, "shared.html", user, active="shared", rows=rows)
+
+    def settings_page(request: Request, user: User, con: sqlite3.Connection, error: str | None = None,
+                      status_code: int = 200) -> Response:
+        test_mode = config.no_login_user is not None
+        return page(request, "settings.html", user, status_code=status_code, active="settings",
+                    no_login=test_mode, shares=db.shares_of(con, user.id), error=error,
+                    # Only in test mode: who to switch to. A real app never lists every user.
+                    test_users=db.user_names(con) if test_mode else [])
 
     @app.get("/settings")
-    def settings(request: Request, user: SignedIn) -> Response:
-        return page(request, "settings.html", user, active="settings", no_login=config.no_login_user is not None)
+    def settings(request: Request, user: SignedIn, con: Database) -> Response:
+        return settings_page(request, user, con)
+
+    @app.post("/share")
+    def share(request: Request, user: SignedIn, con: Database, viewer: Annotated[str, Form()],
+              level: Annotated[str, Form()] = "view", remove: Annotated[str, Form()] = "") -> Response:
+        """Share my collection with `viewer` ('view' or 'edit'), or stop sharing (`remove`)."""
+        viewer = viewer.strip()
+        try:
+            viewer_id = db.user_id(con, viewer)
+            if remove:
+                db.unshare(con, user.id, viewer_id)
+            else:
+                db.share(con, user.id, viewer_id, level)
+        except PipelineError as e:
+            # Shown on the settings page itself, so the form is right there to try again.
+            return settings_page(request, user, con, error=f"{e.message} {e.fix}", status_code=400)
+        return RedirectResponse("/settings", status_code=303)
+
+    @app.post("/test-user")
+    def switch_test_user(request: Request, user: SignedIn, con: Database, name: Annotated[str, Form()]) -> Response:
+        """Test mode only: act as another existing user, to try sharing on one computer."""
+        if config.no_login_user is None:
+            raise NotFound("Switching user only exists in test mode.", "Start the app with `web --no-login`.")
+        db.user_id(con, name)  # an unknown name is refused with a suggested fix
+        request.session["test_user"] = name
+        return RedirectResponse("/settings", status_code=303)
 
     return app
