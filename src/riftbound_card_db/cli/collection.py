@@ -4,9 +4,10 @@ import argparse
 from pathlib import Path
 
 from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
-from riftbound_card_db.catalog.prices import card_prices, collection_value, finish_for, price_info
+from riftbound_card_db.catalog.prices import card_prices, finish_for
 from riftbound_card_db.cli.common import acting_users, make_detector, make_reader
 from riftbound_card_db.collection import db
+from riftbound_card_db.collection.owned import load_owned
 from riftbound_card_db.collection.scan import (
     draw_outlines,
     load_photo,
@@ -113,29 +114,25 @@ def catalog_order(info: CardInfo) -> tuple[str, int, str]:
 def cmd_collection(args: argparse.Namespace, paths: DataPaths) -> None:
     con = db.connect(paths.collection_db)
     viewer, owner, owner_name = acting_users(con, args)
-    finishes = db.collection_finishes(con, viewer, owner)
-    cards = {card_id: sum(by_finish.values()) for card_id, by_finish in finishes.items()}
+    owned = load_owned(con, viewer, owner, paths.catalog_db, paths.prices_db)
+    cards = owned.quantities
     if not cards:
         print(f"The collection of {owner_name!r} is empty. Add cards with `scan photo.jpg`.")
         return
-    details = card_details(paths.catalog_db, list(cards))
-    known = [details[card_id] for card_id in cards if card_id in details]
-    known.sort(key=catalog_order)
+    known = sorted(owned.details.values(), key=catalog_order)
     print(f"Collection of {owner_name!r}: {sum(cards.values())} cards, {len(cards)} different\n")
     print(f"{'Qty':>3}  {'Set':<4} {'#':>4}  {'Rarity':<9} Name")
     for info in known:
-        foil = finishes[info.id].get("foil", 0)
+        foil = owned.finishes[info.id].get("foil", 0)
         note = f"  ({foil} foil)" if foil else ""
         print(f"{cards[info.id]:>3}  {info.set_id:<4} {info.collector_number:>4}  {info.rarity:<9} {info.name}{note}")
-    prices_from = price_info(paths.prices_db)
-    if prices_from is not None:
-        value = collection_value(finishes, card_prices(paths.prices_db, paths.catalog_db, list(cards)))
+    if owned.value is not None and owned.prices_from is not None:
+        value = owned.value
         unpriced = f"; {value.unpriced_copies} card(s) have no price" if value.unpriced_copies else ""
-        print(f"\nEstimated value: ${value.total:,.2f} (TCGplayer market prices of {prices_from.updated:%d %b %Y}{unpriced})")
-    unknown = [card_id for card_id in cards if card_id not in details]
-    if unknown:
+        print(f"\nEstimated value: ${value.total:,.2f} (TCGplayer market prices of {owned.prices_from.updated:%d %b %Y}{unpriced})")
+    if owned.missing:
         # A card can disappear from the catalog if the API removes it; keep it, but say so.
-        print(f"\n{len(unknown)} card id(s) are no longer in the catalog: {', '.join(unknown)}")
+        print(f"\n{len(owned.missing)} card id(s) are no longer in the catalog: {', '.join(owned.missing)}")
 
 
 def find_in_collection(owned: dict[str, int], details: dict[str, CardInfo], text: str) -> list[str]:

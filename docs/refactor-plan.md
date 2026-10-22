@@ -40,7 +40,7 @@ Accepted, with the reasons:
   instead of `args.paths`.
 - CLAUDE.md is updated **in each step**, not at the end.
 
-## Progress (updated 2026-10-22; pick up at step 9)
+## Progress (updated 2026-10-22; pick up at step 10)
 
 | Step | State |
 |---|---|
@@ -52,7 +52,8 @@ Accepted, with the reasons:
 | 6. Card matching leaves `vision/` | **Done** (see git log) |
 | 7. Lookups return domains; `placeholders()` | **Done** (see git log) |
 | 8. One finish rule | **Done** (see git log; fixes CLI `scan --foil` on normal-only cards) |
-| 9–11 | Not started |
+| 9. Collection loader | **Done** (see git log) |
+| 10–11 | Not started |
 | Bulk add ([bulk-add-plan.md](bulk-add-plan.md)) | Not started: after step 11 |
 
 **Tips for the next session.**

@@ -63,7 +63,7 @@ def make_tiles(
     finishes: dict[str, dict[str, int]] | None = None,
     prices: dict[str, CardPrice] | None = None,
 ) -> list[Tile]:
-    """One tile per owned card that is still in the catalog (see `missing_ids` for the rest).
+    """One tile per owned card that is still in the catalog (OwnedCollection.missing lists the rest).
     finishes / prices (optional): {card_id: {finish: quantity}} and the cards' prices."""
     tiles = []
     for card_id, quantity in quantities.items():
@@ -77,11 +77,6 @@ def make_tiles(
         tiles.append(Tile(card, quantity, image if (images_dir / image).is_file() else None,
                           foil=owned.get("foil", 0), price=max(each) if each else None))
     return tiles
-
-
-def missing_ids(quantities: dict[str, int], details: dict[str, CardInfo]) -> list[str]:
-    """Owned card ids that a catalog update removed: shown as a warning, never hidden silently."""
-    return sorted(card_id for card_id in quantities if card_id not in details)
 
 
 def matches(tile: Tile, filters: Filters) -> bool:

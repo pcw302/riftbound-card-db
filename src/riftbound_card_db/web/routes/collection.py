@@ -9,6 +9,7 @@ from fastapi.responses import RedirectResponse, Response
 from riftbound_card_db.catalog.lookup import card_details
 from riftbound_card_db.catalog.prices import card_prices, collection_value, price_info
 from riftbound_card_db.collection import db
+from riftbound_card_db.collection.owned import load_owned
 from riftbound_card_db.errors import NotFound, PermissionDenied
 from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.web import collection_view as view
@@ -29,25 +30,21 @@ router = APIRouter()
 def collection_page(request: Request, paths: DataPaths, user: User, con: sqlite3.Connection, owner: int,
                     owner_name: str, level: str, filters: view.Filters, added: int | None) -> Response:
     """My collection and someone else's share one page; `level` decides the edit controls."""
-    finishes = db.collection_finishes(con, user.id, owner)
-    quantities = {card_id: sum(by_finish.values()) for card_id, by_finish in finishes.items()}
-    ids = list(quantities)
-    details = card_details(paths.catalog_db, ids)
-    prices = card_prices(paths.prices_db, paths.catalog_db, ids)
-    tiles = view.make_tiles(quantities, details, paths.images, finishes, prices)
+    owned = load_owned(con, user.id, owner, paths.catalog_db, paths.prices_db)
+    tiles = view.make_tiles(owned.quantities, owned.details, paths.images, owned.finishes, owned.prices)
     shown = view.filter_tiles(tiles, filters)
-    prices_from = price_info(paths.prices_db)
-    value = collection_value(finishes, prices) if prices_from else None
+    value = owned.value
     # With filters on, also what the cards shown are worth.
-    shown_value = collection_value({t.card.id: finishes[t.card.id] for t in shown}, prices) if value and filters.active else None
+    shown_value = (collection_value({t.card.id: owned.finishes[t.card.id] for t in shown}, owned.prices)
+                   if value and filters.active else None)
     mine = owner == user.id
     return page(
         request, "collection.html", user, active="collection" if mine else "shared",
         title="My collection" if mine else f"{owner_name}'s collection", mine=mine, owner_name=owner_name,
         level=level, tiles=shown, filters=filters, total_unique=len(tiles),
-        shown_copies=sum(t.quantity for t in shown), missing=view.missing_ids(quantities, details),
+        shown_copies=sum(t.quantity for t in shown), missing=owned.missing,
         domains=view.DOMAINS, types=view.TYPES, sorts=view.SORTS, added=added,
-        value=value, shown_value=shown_value, prices_from=prices_from,
+        value=value, shown_value=shown_value, prices_from=owned.prices_from,
     )
 
 
