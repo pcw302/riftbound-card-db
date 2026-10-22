@@ -69,13 +69,16 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - **Identification order (decided with the user): printed code → printed name → CLIP picture.** It's implemented in `collection/scan.py`: `scan_photo(..., reader)` calls `identify_by_picture`, then `use_printed_text`.
   - `ScannedCard.source` is `FROM_CODE`, `FROM_NAME` or `FROM_IMAGE`; `confident` and `several_printings` are set when the card is scanned.
   - A code is always confident. A name is confident at similarity ≥ 0.9. The code is only read when the card is ≥ 500 px tall in the photo, from a 3× flatten.
-- `vision/read_text.py`: `CardTextReader` (RapidOCR with `log_level` error; the models ship with the package, so it works offline) and `CatalogText`.
+- `vision/read_text.py`: `CardTextReader(matcher)` (RapidOCR with `log_level` error; the models ship with the package, so it works offline). It only reads text; `catalog/match.py::CardMatcher` says which cards the text means.
   - **Speed:** `DETECT_MIN_SIDE = 160` stops RapidOCR's text finder from enlarging every area to a 736 px short side. Before this, OCR was about 80% of scan time (about 1.1 s per card); scans became about 3× faster with the same answers (on the 2 phone photos, 9/9). Text reading is still the slowest stage, at about 0.3 s per card.
   - Model loading takes about 4 s (2.5 s of it CLIP), so the web app should load the models once at start-up.
-  - **Codes:** `CODE_PATTERN` parses the code; zero-padding gives `riftbound_id`; the total is checked through catalog existence; a `P` marker puts promo (`opp-`/`pr-`) printings first.
-  - **Names:** `name_keys` gives the full name, the champion part and the subtitle; matching uses `difflib` ≥ 0.8; text under 6 letters must match exactly.
+  - **Codes** (`catalog/match.py`): `CODE_PATTERN` parses the code; zero-padding gives `riftbound_id`; the total is checked through catalog existence; a `P` marker puts promo (`opp-`/`pr-`) printings first.
+  - **Names** (`cards_for_name_fragment`): `name_keys` gives the full name, the champion part and the subtitle; matching uses `difflib` ≥ 0.8; text under 6 letters must match exactly.
   - `read()` stops at the first success. Text detection on the middle band falls back to recognising fixed title strips directly.
   - Tests use a fake reader that follows the `CardReader` protocol.
+- `catalog/match.py`: `CardMatcher(catalog_db)` loads the catalog's codes, names and TCGplayer ids into dictionaries once. Every lookup returns a **list** of card ids (none of these is unique: normal + promo printings share a code, printings share a name, TCGplayer 678054 is two cards).
+  - `cards_for_code(text)` (a printed code with `/total`, used by OCR), `cards_for_set_number(set, number)` (a typed `OGN-202`, no total), `cards_for_name_fragment(lines)` (OCR's forgiving name match), `cards_for_full_name(text)` (exact normalised whole name, a dict lookup), `close_full_names(text)` (typos, `get_close_matches`, about 2 ms), `cards_for_tcgplayer_id(id)`.
+  - `catalog_number` pads "7a" to "007a" but keeps non-numeric numbers ("t03") as printed.
 - `vision/identify.py`: `identify(crops, index, embedder)` handles rotation.
   - It first stands each crop upright, then embeds it at 0/90/180/270°. The 0/180° views are searched among portrait cards and the 90/270° views among landscape cards, and the best score wins. Rotations with no possible match are skipped.
   - Photo vectors go through `index.project()` (the identification layer), and `Identification.vector` keeps the best one so `Index.card_scores` can rank name candidates.
@@ -155,7 +158,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 - Detection: about 95% recall over seeds 0–2. Most misses are borderless full-art cards with soft edges on a similar-coloured table. Table difference was first limited to light tables, but once the corner-angle check existed it helped on every table, so that rule was removed.
 - Different card records can share the same image (1,172 distinct images), so image matching can't tell those apart. The UI must let the user choose between them.
 - `tests/conftest.py` has:
-  - `make_card(n, **{"dotted.key": value})` and `write_raw()` for catalog fixtures, plus the `small_catalog_db` fixture (cards c1–c4);
+  - `make_card(n, **{"dotted.key": value})` and `write_raw()` for catalog fixtures, plus the `small_catalog_db` fixture (cards c1–c4) and `text_catalog_db` (codes, names and a shared TCGplayer id, for `test_match.py` and `test_read_text.py`);
   - `fake_card` / `card_like_fake` for generated card images (the trained detector needs the card-like fakes);
   - `rectangle`, and `HalvesEmbedder` (a fake embedder that notices rotation).
 - **Catalog safety:** an empty download is a validation error, and `build_db` refuses a catalog more than 10% smaller than the current one unless given `--allow-shrink`.

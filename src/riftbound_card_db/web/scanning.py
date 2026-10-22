@@ -53,13 +53,14 @@ class ModelScanner:
         from riftbound_card_db.vision.ai_detect import AIDetector
         from riftbound_card_db.vision.embed import Embedder
         from riftbound_card_db.vision.index import load_index
+        from riftbound_card_db.catalog.match import CardMatcher
         from riftbound_card_db.vision.read_text import CardTextReader
 
         self.catalog_db = paths.catalog_db
         self.index = load_index(self.catalog_db, paths.index)
         self.embedder = Embedder()
         self.detector = AIDetector()
-        self.reader = CardTextReader(self.catalog_db)
+        self.reader = CardTextReader(CardMatcher(self.catalog_db))
         # FastAPI runs each scan on a worker thread. One scan at a time: the models
         # already use every CPU core, and they aren't written to be shared between threads.
         self.lock = threading.Lock()

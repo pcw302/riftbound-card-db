@@ -152,6 +152,27 @@ def small_catalog_db(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.fixture
+def text_catalog_db(tmp_path: Path) -> Path:
+    """A catalog for matching printed or typed text (codes, names, TCGplayer ids) to cards."""
+    from riftbound_card_db.catalog.build import build_db
+    from riftbound_card_db.catalog.checks import validate_raw
+
+    cards = [
+        make_card(1, name="Lunar Boon", riftbound_id="unl-125-219", **{"set.set_id": "TST"}),
+        # The promo printing: same picture and TCGplayer product as the normal one, as in the real catalog.
+        make_card(2, name="Lunar Boon", riftbound_id="opp-125-219", tcgplayer_id="1001",
+                  **{"media.image_url": "https://example.com/c1.png"}),
+        make_card(3, name="Anivia - Primal", riftbound_id="ogn-148-298"),
+        make_card(4, name="Calm Rune (Alternate Art)", riftbound_id="ogn-042a-298"),
+        make_card(5, name="Warwick - Hunter", riftbound_id="ogn-300-298"),
+        make_card(6, name="Sigil of the Storm", riftbound_id="sfd-t03", tcgplayer_id=None),
+    ]
+    path = tmp_path / "text_catalog.db"
+    build_db(validate_raw(write_raw(tmp_path / "text_catalog_raw", cards)), path)
+    return path
+
+
 # --- A fake tcgcsv.com, for the price tests ---------------------------------------------
 
 # Group 1 prices c1 (tcgplayer 1001) in both finishes and c2 (1002) only in foil.

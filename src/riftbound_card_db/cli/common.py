@@ -5,6 +5,7 @@ import argparse
 import sqlite3
 from pathlib import Path
 
+from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.collection import db
 from riftbound_card_db.vision.detect import CardDetector, ClassicDetector
 from riftbound_card_db.vision.read_text import CardReader, CardTextReader
@@ -14,7 +15,7 @@ def make_reader(args: argparse.Namespace, catalog_db: Path) -> CardReader | None
     """The card text reader (OCR), unless --no-text was given."""
     if args.no_text:
         return None
-    return CardTextReader(catalog_db)
+    return CardTextReader(CardMatcher(catalog_db))
 
 
 def make_detector(name: str) -> CardDetector:

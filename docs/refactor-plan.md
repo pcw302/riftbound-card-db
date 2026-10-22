@@ -40,7 +40,7 @@ Accepted, with the reasons:
   instead of `args.paths`.
 - CLAUDE.md is updated **in each step**, not at the end.
 
-## Progress (updated 2026-10-22; pick up at step 6)
+## Progress (updated 2026-10-22; pick up at step 7)
 
 | Step | State |
 |---|---|
@@ -49,7 +49,8 @@ Accepted, with the reasons:
 | 3. DataPaths | **Done** (`e156648`) |
 | 4. CLI package | **Done** (`de7e2f9`) |
 | 5. Split the web app | **Done** (see git log) |
-| 6–11 | Not started |
+| 6. Card matching leaves `vision/` | **Done** (see git log) |
+| 7–11 | Not started |
 | Bulk add ([bulk-add-plan.md](bulk-add-plan.md)) | Not started: after step 11 |
 
 **Tips for the next session.**
