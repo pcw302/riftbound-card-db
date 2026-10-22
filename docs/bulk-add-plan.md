@@ -26,10 +26,11 @@ which goes through one **matching** step and one **preview** page.
 
 ## Matching (no OCR, no AI)
 
-Using the shared matcher that the refactor moves into `catalog/match.py` (today
-`vision/read_text.py::CatalogText`, so scanning and bulk add agree):
+Using the shared matcher `catalog/match.py::CardMatcher` (refactor step 6), so scanning
+and bulk add agree. Every lookup returns a list of card ids:
 
-1. TCGplayer product id → exactly one card.
+1. TCGplayer product id (`cards_for_tcgplayer_id`) → usually one card, but not always
+   (678054 is two): several become choices.
 2. Printed code (`CODE_PATTERN`, the same rule as reading a card's corner) → exact.
    Several printings share a code (normal + promo): they become choices.
 3. Exact name (case and punctuation ignored) → confident if one printing; several

@@ -87,7 +87,7 @@ async def review_submit(request: Request, token: str, st: State, user: SignedIn,
     if action.startswith("search-"):
         number = int(action.removeprefix("search-")) if action.removeprefix("search-").isdigit() else 0
         if not 1 <= number <= len(review.cards):
-            raise scanning.no_review()
+            raise scanning.pending_scans(pending_dir).not_found()
         card = review.cards[number - 1]
         found = [info.id for info in search_by_name(paths.catalog_db, card.search)] if card.search else []
         card.options += [card_id for card_id in found if card_id not in card.options]

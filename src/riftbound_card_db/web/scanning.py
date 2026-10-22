@@ -6,12 +6,11 @@ data/pending_scans/<token>/, holding scan.json, the photo and one crop per card:
   - not in memory, so restarting the app doesn't lose a half-reviewed scan;
   - not in collection.db, because it is temporary: only the confirmed scan is
     recorded there, by db.save_scan, exactly like the command line's `scan`.
-The token is random and the folder records whose scan it is, so nobody else can open it.
+The token is random and the folder records whose scan it is, so nobody else can open it
+(web/pending.py handles the tokens, that check, and deleting abandoned scans).
 """
 
 import json
-import secrets
-import shutil
 import threading
 import time
 from dataclasses import asdict, dataclass, field
@@ -24,18 +23,17 @@ from riftbound_card_db.catalog.images import image_file_name
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
 from riftbound_card_db.catalog.prices import CardPrice, finish_for
 from riftbound_card_db.collection.scan import ScannedCard, scan_photo
-from riftbound_card_db.errors import NotFound, PipelineError
+from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import read_json_object
 from riftbound_card_db.paths import DataPaths
+from riftbound_card_db.web.pending import PendingFolders
 
-PENDING_DAYS = 1  # unfinished reviews older than this are deleted
-
-
-def no_review() -> NotFound:
-    """A missing review and someone else's get the same answer, so tokens can't be probed."""
-    return NotFound("There is no scan to review at this address.",
-                    "It was already added, or it is more than a day old. Scan the photo again.")
 CROP_QUALITY = 85
+
+
+def pending_scans(pending_dir: Path) -> PendingFolders:
+    """The folders of scans waiting for review (data/pending_scans/)."""
+    return PendingFolders(pending_dir, "scan", "It was already added, or it is more than a day old. Scan the photo again.")
 
 
 class Scanner(Protocol):
@@ -119,11 +117,8 @@ def start_review(
 ) -> PendingScan:
     """Save a scanned photo for review and return it (its token is the review page's address).
     prices: for the candidates, to preset each card's finish."""
-    remove_old(pending_dir)
-    scan = PendingScan(secrets.token_urlsafe(16), user_id, owner_id, photo_suffix, time.time(),
-                       [pending_card(card, prices) for card in cards])
-    folder = pending_dir / scan.token
-    folder.mkdir(parents=True)
+    token, folder = pending_scans(pending_dir).create()
+    scan = PendingScan(token, user_id, owner_id, photo_suffix, time.time(), [pending_card(card, prices) for card in cards])
     (folder / "photo").write_bytes(photo_bytes)
     for number, card in enumerate(cards, start=1):
         card.detection.crop.save(folder / f"card-{number}.jpg", quality=CROP_QUALITY)
@@ -135,24 +130,20 @@ def save_review(pending_dir: Path, scan: PendingScan) -> None:
     path = pending_dir / scan.token / "scan.json"
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(asdict(scan)), encoding="utf-8")
-    tmp.replace(path)  # never leaves a half-written scan.json
+    tmp.replace(path)  # never leaves a half-written scan.json (and marks the folder as in use)
 
 
 def load_review(pending_dir: Path, token: str, user_id: int) -> PendingScan:
     """The scan waiting for review, if it belongs to user_id. Raises NotFound otherwise:
     someone else's scan gets the same answer as a missing one, so tokens can't be probed."""
-    # The token comes from the address bar: allow only the characters token_urlsafe makes,
-    # so ".." or "/" can't reach another folder.
-    if not token or not all(c.isalnum() or c in "-_" for c in token):
-        raise no_review()
-    path = pending_dir / token / "scan.json"
+    pending = pending_scans(pending_dir)
+    path = pending.folder(token) / "scan.json"
     if not path.is_file():
-        raise no_review()
+        raise pending.not_found()
     data = read_json_object(path, ("token", "user_id", "owner_id", "photo_suffix", "created_at", "cards"),
                             "Scan the photo again.")
     scan = PendingScan(**{**data, "cards": [PendingCard(**card) for card in data["cards"]]})
-    if scan.user_id != user_id:
-        raise no_review()
+    pending.check_user(scan.user_id, user_id)
     return scan
 
 
@@ -162,22 +153,12 @@ def photo_bytes(pending_dir: Path, scan: PendingScan) -> bytes:
 
 def crop_path(pending_dir: Path, scan: PendingScan, number: int) -> Path:
     if not 1 <= number <= len(scan.cards):
-        raise no_review()
+        raise pending_scans(pending_dir).not_found()
     return pending_dir / scan.token / f"card-{number}.jpg"
 
 
 def finish_review(pending_dir: Path, scan: PendingScan) -> None:
-    shutil.rmtree(pending_dir / scan.token, ignore_errors=True)
-
-
-def remove_old(pending_dir: Path, now: float | None = None) -> None:
-    """Delete reviews nobody finished, so abandoned photos don't pile up."""
-    if not pending_dir.is_dir():
-        return
-    cutoff = (now if now is not None else time.time()) - PENDING_DAYS * 24 * 60 * 60
-    for folder in pending_dir.iterdir():
-        if folder.is_dir() and folder.stat().st_mtime < cutoff:
-            shutil.rmtree(folder, ignore_errors=True)
+    pending_scans(pending_dir).remove(scan.token)
 
 
 @dataclass(frozen=True)

@@ -192,10 +192,10 @@ def test_old_unfinished_reviews_are_removed(tmp_path: Path) -> None:
     old, new = tmp_path / "old", tmp_path / "new"
     old.mkdir()
     new.mkdir()
-    scanning.remove_old(tmp_path, now=time.time() + 2 * 24 * 60 * 60 - 60)  # nearly 2 days later
+    scanning.pending_scans(tmp_path).remove_old(now=time.time() + 2 * 24 * 60 * 60 - 60)  # nearly 2 days later
     assert not old.exists() and not new.exists()
     new.mkdir()
-    scanning.remove_old(tmp_path)
+    scanning.pending_scans(tmp_path).remove_old()
     assert new.exists()
 
 

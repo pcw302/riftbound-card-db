@@ -40,7 +40,7 @@ Accepted, with the reasons:
   instead of `args.paths`.
 - CLAUDE.md is updated **in each step**, not at the end.
 
-## Progress (updated 2026-10-22; pick up at step 11)
+## Progress (updated 2026-10-22: the refactor is finished; bulk add is next)
 
 | Step | State |
 |---|---|
@@ -54,8 +54,8 @@ Accepted, with the reasons:
 | 8. One finish rule | **Done** (see git log; fixes CLI `scan --foil` on normal-only cards) |
 | 9. Collection loader | **Done** (see git log) |
 | 10. Many-copy writes | **Done** (see git log) |
-| 11 | Not started |
-| Bulk add ([bulk-add-plan.md](bulk-add-plan.md)) | Not started: after step 11 |
+| 11. Pending-review folder helper | **Done** (see git log) |
+| Bulk add ([bulk-add-plan.md](bulk-add-plan.md)) | Not started: next |
 
 **Tips for the next session.**
 - Scratch data for live checks: make a folder holding symlinks to `data/catalog.db`,
