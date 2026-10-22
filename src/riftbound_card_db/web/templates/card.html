@@ -6,12 +6,12 @@
                         "Epic": "var(--chaos)", "Showcase": "var(--order)", "Promo": "var(--fury)"} %}
 <main class="container">
   <p class="small"><a href="{{ back }}">← {{ "My collection" if mine else owner_name ~ "'s collection" }}</a></p>
-  <div class="panel detail" style="{{ cards.domain_style(tile.domains) }}">
+  <div class="panel detail" style="{{ cards.domain_style(tile.card.domains) }}">
     {% if tile.image %}<img src="/images/{{ tile.image }}" alt="{{ tile.card.name }}">{% endif %}
     <div>
       <h1 style="font-size:var(--fs-xl)">{{ tile.card.name }}</h1>
       <p class="chips" style="overflow:visible;flex-wrap:wrap">
-        {% for d in tile.domains %}<span class="chip" aria-pressed="true" style="--domain:var(--{{ d|lower }});cursor:default">{{ d }}</span>{% endfor %}
+        {% for d in tile.card.domains %}<span class="chip" aria-pressed="true" style="--domain:var(--{{ d|lower }});cursor:default">{{ d }}</span>{% endfor %}
       </p>
       <dl class="facts">
         <dt>Code</dt><dd>{{ tile.code }}</dd>

@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse, Response
 
-from riftbound_card_db.catalog.lookup import card_details, card_domains
+from riftbound_card_db.catalog.lookup import card_details
 from riftbound_card_db.catalog.prices import card_prices, collection_value, price_info
 from riftbound_card_db.collection import db
 from riftbound_card_db.errors import NotFound, PermissionDenied
@@ -34,7 +34,7 @@ def collection_page(request: Request, paths: DataPaths, user: User, con: sqlite3
     ids = list(quantities)
     details = card_details(paths.catalog_db, ids)
     prices = card_prices(paths.prices_db, paths.catalog_db, ids)
-    tiles = view.make_tiles(quantities, details, card_domains(paths.catalog_db, ids), paths.images, finishes, prices)
+    tiles = view.make_tiles(quantities, details, paths.images, finishes, prices)
     shown = view.filter_tiles(tiles, filters)
     prices_from = price_info(paths.prices_db)
     value = collection_value(finishes, prices) if prices_from else None
@@ -84,8 +84,7 @@ def card_page(request: Request, owner_name: str, card_id: str, st: State, user: 
     if card is None:
         raise NotFound(f"There is no card {card_id!r} in the catalog.", "Open the card from a collection page.")
     owned = db.collection_finishes(con, user.id, owner).get(card_id, {})
-    tile = view.make_tiles({card_id: sum(owned.values())}, {card_id: card},
-                           card_domains(paths.catalog_db, [card_id]), paths.images)[0]
+    tile = view.make_tiles({card_id: sum(owned.values())}, {card_id: card}, paths.images)[0]
     price = card_prices(paths.prices_db, paths.catalog_db, [card_id]).get(card_id)
     # One copies stepper per finish the card is sold in, plus any finish already owned
     # (copies saved before finishes existed are 'normal', even for foil-only cards).

@@ -113,7 +113,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - **Single cards:** exact-printing top-1/top-3, same-name top-1, time per card, and a threshold table.
   - **Whole photos:** detection recall (IoU ≥ 0.7 with the true outline), false detections, and found-and-identified share. Light and dark tables are reported separately.
   - Check changes on several seeds, since one seed of 40 photos varies by about ±2 percentage points. Results are saved in `data/benchmarks/` (gitignored). **Re-run it after any change to the model, preprocessing or `identify` logic.**
-- `catalog/lookup.py`: `card_details(ids)` and `search_by_name(text)`, plus a `CardInfo` with a `.label()` for display.
+- `catalog/lookup.py`: `card_details(ids)` and `search_by_name(text)`, plus a `CardInfo` with a `.label()` for display and `domains` (a tuple, alphabetical, from the `card_domains` table; templates read `t.card.domains`). `placeholders(n)` gives the `?,?,?` for an SQL `IN (...)` list; use it instead of building one by hand.
 - `collection/db.py`: `data/collection.db`, which holds user data (schema version 4). It must stay a **separate** file from `catalog.db` and is never rebuilt.
   - Tables: `users`, `collection_entries` (user, card, quantity), `collection_shares` (owner, viewer, `view`/`edit`), `scans` and `scan_cards` (the prediction and the user's choice, per detected card).
   - `connect()` sets `PRAGMA foreign_keys=ON`, applies `MIGRATIONS` according to `PRAGMA user_version`, and creates the default user `me`.

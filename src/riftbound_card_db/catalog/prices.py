@@ -24,7 +24,7 @@ from pathlib import Path
 
 import httpx
 
-from riftbound_card_db.catalog.lookup import open_catalog
+from riftbound_card_db.catalog.lookup import open_catalog, placeholders
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import JsonObject, read_json_object, sha256_of
 
@@ -294,10 +294,9 @@ def card_prices(prices_db: Path, catalog_db: Path, card_ids: list[str]) -> dict[
     try:
         con.execute("ATTACH DATABASE ? AS p", (str(prices_db),))
         unique_ids = sorted(set(card_ids))
-        placeholders = ",".join(["?"] * len(unique_ids))
         rows = con.execute(
             f"SELECT c.id, c.tcgplayer_id, p.finish, p.market, p.low, p.high "
-            f"FROM cards c JOIN p.prices p ON p.tcgplayer_id = c.tcgplayer_id WHERE c.id IN ({placeholders})",
+            f"FROM cards c JOIN p.prices p ON p.tcgplayer_id = c.tcgplayer_id WHERE c.id IN ({placeholders(len(unique_ids))})",
             unique_ids,
         )
         found: dict[str, CardPrice] = {}

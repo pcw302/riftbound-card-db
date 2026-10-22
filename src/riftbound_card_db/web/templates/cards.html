@@ -9,7 +9,7 @@
 
 {# href: where the tile leads (the card page), or none for a tile that isn't a link. #}
 {% macro tile(t, href=none) %}
-{% if href %}<a class="tile" href="{{ href }}" style="{{ domain_style(t.domains) }}">{% else %}<article class="tile" style="{{ domain_style(t.domains) }}">{% endif %}
+{% if href %}<a class="tile" href="{{ href }}" style="{{ domain_style(t.card.domains) }}">{% else %}<article class="tile" style="{{ domain_style(t.card.domains) }}">{% endif %}
   <div class="art">
     {% if t.image %}
     <img src="/images/{{ t.image }}" alt="{{ t.card.name }}, {{ t.code }}" loading="lazy">
@@ -21,7 +21,7 @@
   {% if t.foil %}<span class="foil" title="{{ t.foil }} foil">Foil</span>{% endif %}
   <div class="meta">
     <div class="name" title="{{ t.card.name }}">{{ t.card.name }}</div>
-    <div class="code">{{ t.code }}{% if t.domains %} · {{ t.domains|join(" / ") }}{% endif %}</div>
+    <div class="code">{{ t.code }}{% if t.card.domains %} · {{ t.card.domains|join(" / ") }}{% endif %}</div>
     {% if t.price is not none %}<div class="price">{{ t.price|money }}</div>{% endif %}
   </div>
 {% if href %}</a>{% else %}</article>{% endif %}

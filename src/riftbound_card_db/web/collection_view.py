@@ -22,8 +22,7 @@ RARITY_ORDER = ["Common", "Uncommon", "Rare", "Epic", "Showcase", "Promo"]
 
 @dataclass(frozen=True)
 class Tile:
-    card: CardInfo
-    domains: list[str]
+    card: CardInfo  # card.domains gives the strip colours and the domain filter
     quantity: int
     image: str | None  # file name in data/images/, or None if it isn't downloaded
     foil: int = 0  # how many of the copies are foil
@@ -60,7 +59,6 @@ class Filters:
 def make_tiles(
     quantities: dict[str, int],
     details: dict[str, CardInfo],
-    domains: dict[str, list[str]],
     images_dir: Path,
     finishes: dict[str, dict[str, int]] | None = None,
     prices: dict[str, CardPrice] | None = None,
@@ -76,7 +74,7 @@ def make_tiles(
         owned = (finishes or {}).get(card_id, {"normal": quantity})
         price = (prices or {}).get(card_id)
         each = [p for p in (price.for_finish(f) for f in owned) if p is not None] if price else []
-        tiles.append(Tile(card, domains.get(card_id, []), quantity, image if (images_dir / image).is_file() else None,
+        tiles.append(Tile(card, quantity, image if (images_dir / image).is_file() else None,
                           foil=owned.get("foil", 0), price=max(each) if each else None))
     return tiles
 
@@ -91,7 +89,7 @@ def matches(tile: Tile, filters: Filters) -> bool:
         filters.text.lower() in tile.card.name.lower()
         and (not filters.type or tile.card.type == filters.type)
         # A two-domain card shows up under either of its domains.
-        and (not filters.domains or not filters.domains.isdisjoint(tile.domains))
+        and (not filters.domains or not filters.domains.isdisjoint(tile.card.domains))
     )
 
 
