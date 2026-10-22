@@ -20,6 +20,8 @@ nobody's collection has to be thrown away.
 
 import re
 import sqlite3
+from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -381,33 +383,45 @@ def check_card_ids(catalog_db: Path, card_ids: list[str]) -> None:
         )
 
 
-def _add_cards_sql(con: sqlite3.Connection, owner_id: int, card_ids: list[str], finish: str = "normal") -> None:
-    """Add one copy per id (repeats add more copies), all in `finish`.
+# {(card_id, finish): how many copies to add}, e.g. {("c1", "normal"): 3, ("c1", "foil"): 1}.
+Copies = Mapping[tuple[str, str], int]
 
-    Internal (hence the underscore): it checks neither permissions nor card ids,
-    so only call it inside a transaction whose caller has already checked both.
+
+def _add_copies_sql(con: sqlite3.Connection, owner_id: int, copies: Copies) -> None:
+    """Add the copies, one SQL statement for all of them.
+
+    Internal (hence the underscore): it checks neither permissions, card ids, finishes
+    nor quantities, so only call it inside a transaction whose caller has checked them.
     """
     stamp = now()
-    for card_id in card_ids:
-        # "Upsert": add a row with quantity 1, or, if the user already has this card,
-        # add 1 to its quantity and update updated_at (`excluded` is the row we tried to insert).
-        con.execute(
-            "INSERT INTO collection_entries (user_id, card_id, finish, quantity, added_at, updated_at) "
-            "VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT (user_id, card_id, finish) "
-            "DO UPDATE SET quantity = quantity + 1, updated_at = excluded.updated_at",
-            (owner_id, card_id, finish, stamp, stamp),
-        )
+    # "Upsert": add a row with the quantity, or, if the user already has this card in this
+    # finish, add to its quantity and update updated_at (`excluded` is the row we tried to insert).
+    con.executemany(
+        "INSERT INTO collection_entries (user_id, card_id, finish, quantity, added_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, card_id, finish) "
+        "DO UPDATE SET quantity = quantity + excluded.quantity, updated_at = excluded.updated_at",
+        [(owner_id, card_id, finish, quantity, stamp, stamp) for (card_id, finish), quantity in copies.items()],
+    )
+
+
+def add_copies(con: sqlite3.Connection, viewer_id: int, owner_id: int, copies: Copies, catalog_db: Path) -> None:
+    """Add many copies to owner's collection in one transaction (all or nothing)."""
+    require(can_edit(con, viewer_id, owner_id), "change this collection")
+    for (card_id, finish), quantity in copies.items():
+        check_finish(finish)
+        if quantity < 1:
+            raise PipelineError(f"Can't add {quantity} copies of {card_id}.", "Use a quantity of 1 or more.")
+    check_card_ids(catalog_db, [card_id for card_id, _ in copies])
+    with con:
+        _add_copies_sql(con, owner_id, copies)
 
 
 def add_cards(
     con: sqlite3.Connection, viewer_id: int, owner_id: int, card_ids: list[str], catalog_db: Path, finish: str = "normal"
 ) -> None:
     """Add one copy of each card (repeats add more copies) to owner's collection, all in `finish`."""
-    require(can_edit(con, viewer_id, owner_id), "change this collection")
-    check_finish(finish)
-    check_card_ids(catalog_db, card_ids)
-    with con:
-        _add_cards_sql(con, owner_id, card_ids, finish)
+    check_finish(finish)  # checked even when card_ids is empty
+    add_copies(con, viewer_id, owner_id, Counter((card_id, finish) for card_id in card_ids), catalog_db)
 
 
 def remove_card(
@@ -480,7 +494,7 @@ def save_scan(
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             rows,
         )
-        for card in cards:
-            if card.chosen_id is not None:
-                _add_cards_sql(con, owner_id, [card.chosen_id], card.chosen_finish)
+        _add_copies_sql(con, owner_id, Counter(
+            (card.chosen_id, card.chosen_finish) for card in cards if card.chosen_id is not None
+        ))
     return scan_id

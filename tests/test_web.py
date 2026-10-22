@@ -161,7 +161,7 @@ def owned(client: TestClient, tmp_path: Path) -> sqlite3.Connection:
     alex = db.user_id(con, "alex")
     db.add_cards(con, alex, alex, ["c1", "c1", "c2", "c3", "c3", "c3"], tmp_path / "catalog.db")
     with con:
-        db._add_cards_sql(con, alex, ["gone"])  # skips the catalog check, like a card removed by an update
+        db._add_copies_sql(con, alex, {("gone", "normal"): 1})  # skips the catalog check, like a card removed by an update
     return con
 
 

@@ -249,3 +249,18 @@ def test_a_scan_records_each_cards_finish(con: sqlite3.Connection, small_catalog
     db.save_scan(con, me, me, "p.jpg", records, small_catalog_db)
     assert db.collection_finishes(con, me, me) == {"c1": {"foil": 1}}
     assert con.execute("SELECT chosen_finish FROM scan_cards ORDER BY position").fetchall() == [("foil",), (None,)]
+
+
+def test_add_copies_adds_many_at_once(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["c1"], small_catalog_db)
+    db.add_copies(con, me, me, {("c1", "normal"): 3, ("c1", "foil"): 2, ("c2", "normal"): 1}, small_catalog_db)
+    assert db.collection_finishes(con, me, me) == {"c1": {"normal": 4, "foil": 2}, "c2": {"normal": 1}}
+
+
+def test_add_copies_is_all_or_nothing(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    for bad in ({("c1", "normal"): 0}, {("c1", "shiny"): 1}, {("c1", "normal"): 1, ("nope", "normal"): 1}):
+        with pytest.raises(PipelineError):
+            db.add_copies(con, me, me, bad, small_catalog_db)
+    assert db.collection(con, me, me) == {}
