@@ -14,9 +14,12 @@ from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.catalog.prices import (
     TCGCSV_URL,
     USER_AGENT,
+    CardPrice,
+    FinishPrice,
     build_prices,
     card_prices,
     fetch_prices,
+    finish_for,
     price_info,
     read_raw_prices,
 )
@@ -52,9 +55,9 @@ def test_build_and_look_up(prices_db: Path, catalog_db: Path) -> None:
     assert set(found) == {"c1", "c2"}  # c3 has no price, c4 no TCGplayer id: no guesses
     c1, c2 = found["c1"], found["c2"]
     assert (c1.for_finish("normal"), c1.for_finish("foil")) == (0.25, 3.5)
-    assert c1.finishes["foil"].high == 9.0 and c1.default_finish == "normal"
+    assert c1.finishes["foil"].high == 9.0 and c1.finish_for("normal") == "normal" and c1.finish_for("foil") == "foil"
     # c2 is only sold in foil: a copy recorded as normal can only really be foil.
-    assert (c2.for_finish("normal"), c2.default_finish) == (120.0, "foil")
+    assert (c2.for_finish("normal"), c2.finish_for("normal")) == (120.0, "foil")  # only sold in foil
     assert c1.url == "https://www.tcgplayer.com/product/1001"
     info = price_info(prices_db)
     assert info is not None and info.updated == datetime(2026, 10, 21, 20, 5, 22, tzinfo=timezone.utc)
@@ -117,3 +120,14 @@ def test_an_empty_reply_is_explained(tmp_path: Path) -> None:
     client = httpx.Client(base_url=TCGCSV_URL, transport=httpx.MockTransport(lambda r: httpx.Response(200, text="")))
     with pytest.raises(PipelineError, match="isn't JSON"):
         fetch_prices(tmp_path / "raw_prices", client)
+
+
+def test_finish_for_is_the_one_finish_rule() -> None:
+    normal_only = CardPrice("1", {"normal": FinishPrice(0.1, None, None)})
+    foil_only = CardPrice("2", {"foil": FinishPrice(5.0, None, None)})
+    prices = {"n": normal_only, "f": foil_only}
+    # `scan --foil` used to save a normal-only card as foil; now it's saved as it's sold.
+    assert finish_for(prices, "n", "foil") == "normal"
+    assert finish_for(prices, "f", "normal") == "foil"
+    assert finish_for(prices, "unpriced", "foil") == "foil"  # no price: nothing to correct it with
+    assert finish_for(prices, None, "foil") == "foil"  # a skipped card

@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
-from riftbound_card_db.catalog.prices import card_prices, collection_value, default_finish, price_info
+from riftbound_card_db.catalog.prices import card_prices, collection_value, finish_for, price_info
 from riftbound_card_db.cli.common import acting_users, make_detector, make_reader
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import (
@@ -52,10 +52,10 @@ def cmd_scan(args: argparse.Namespace, paths: DataPaths) -> None:
             decisions = review_interactively(cards, input, print, search)
         except (EOFError, KeyboardInterrupt) as e:  # Ctrl+D / Ctrl+C while answering
             raise PipelineError("Scan cancelled; nothing was saved.", "Run the scan again when you're ready.") from e
-    # Normal or foil: --foil for a photo of foils; otherwise foil only for cards that
-    # are only printed in foil (known from the prices). The camera can't see foil.
+    # Normal or foil: --foil for a photo of foils, else normal; but a card printed in only
+    # one finish always gets that one (known from the prices). The camera can't see foil.
     prices = card_prices(paths.prices_db, catalog_db, [d for d in decisions if d is not None])
-    finishes = ["foil" if args.foil else default_finish(prices, d) if d else "normal" for d in decisions]
+    finishes = [finish_for(prices, d, "foil" if args.foil else "normal") for d in decisions]
     save_reviewed_scan(
         con,
         viewer_id=viewer,

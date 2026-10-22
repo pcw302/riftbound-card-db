@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from riftbound_card_db.catalog.lookup import search_by_name
-from riftbound_card_db.catalog.prices import card_prices
+from riftbound_card_db.catalog.prices import card_prices, finish_for
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import decode_photo, store_photo
 from riftbound_card_db.errors import PipelineError
@@ -98,9 +98,11 @@ async def review_submit(request: Request, token: str, st: State, user: SignedIn,
         return RedirectResponse(f"/scans/{token}{query}#card-{number}", status_code=303)
 
     prices = card_prices(paths.prices_db, paths.catalog_db, [card.choice for card in review.cards if card.choice])
+    # The toggle was preset for the best guess, and the user may have chosen another card
+    # since: finish_for corrects it if the chosen card is only sold in the other finish.
     records = [
         db.ScanCardRecord(json.dumps(card.corners), card.predicted_id, card.predicted_score, card.choice,
-                          scanning.saved_finish(card, prices))
+                          finish_for(prices, card.choice, card.finish))
         for card in review.cards
     ]
     # Same checks and single transaction as the command line's scan: the card ids

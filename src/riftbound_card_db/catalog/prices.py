@@ -25,6 +25,7 @@ from pathlib import Path
 import httpx
 
 from riftbound_card_db.catalog.lookup import open_catalog, placeholders
+from riftbound_card_db.collection.db import FINISHES
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import JsonObject, read_json_object, sha256_of
 
@@ -32,8 +33,9 @@ TCGCSV_URL = "https://tcgcsv.com"
 CATEGORY_ID = 89  # "Riftbound League of Legends Trading Card Game" on TCGplayer
 # tcgcsv sends an empty reply to clients without a real User-Agent.
 USER_AGENT = "riftbound-card-db (student project; prices refreshed at most daily)"
-# tcgcsv's subTypeName -> how we store it. A new finish fails validation and names this list.
-FINISHES = {"Normal": "normal", "Foil": "foil"}
+# tcgcsv's subTypeName ("Normal", "Foil") -> how we store it. Built from db.FINISHES, the one
+# list of finishes, so the two can't disagree. A new finish fails validation.
+TCGCSV_FINISHES = {finish.title(): finish for finish in FINISHES}
 MAX_SHRINK = 0.10  # like the catalog: a much shorter price list means a bad download
 OFFLINE_FIX = "Check your internet connection and run `uv run riftbound-card-db prices` again."
 REFETCH_FIX = "Delete that folder and run `uv run riftbound-card-db prices` again."
@@ -150,12 +152,12 @@ def read_raw_prices(raw_dir: Path) -> RawPrices:
             if not isinstance(item, dict) or not isinstance(item.get("productId"), int):
                 raise PipelineError(f"{where}: no numeric productId.", "tcgcsv may have changed its format.")
             sub_type = item.get("subTypeName")
-            if sub_type not in FINISHES:
+            if sub_type not in TCGCSV_FINISHES:
                 raise PipelineError(
                     f"{where}: unknown finish {sub_type!r}.",
-                    "If TCGplayer added a new finish, add it to FINISHES in catalog/prices.py.",
+                    "If TCGplayer added a new finish, add it to FINISHES in collection/db.py (and a migration for its CHECK).",
                 )
-            key = (str(item["productId"]), FINISHES[sub_type])
+            key = (str(item["productId"]), TCGCSV_FINISHES[sub_type])
             if key in seen:
                 continue  # the same product listed in two groups: one price is enough
             seen.add(key)
@@ -252,10 +254,13 @@ class CardPrice:
             return other.market
         return None
 
-    @property
-    def default_finish(self) -> str:
-        """The finish a newly scanned copy most likely is: foil only for foil-only cards."""
-        return "foil" if set(self.finishes) == {"foil"} else "normal"
+    def finish_for(self, wanted: str) -> str:
+        """The finish to record for a copy: `wanted` if the card is sold that way, else the
+        finish it is sold in. The camera can't see foil, so this is the one rule for it:
+        a foil-only card is never saved as normal, nor a normal-only card as foil."""
+        if wanted in self.finishes:
+            return wanted
+        return next(iter(self.finishes), wanted)
 
 
 @dataclass(frozen=True)
@@ -331,7 +336,7 @@ def collection_value(finishes: dict[str, dict[str, int]], prices: dict[str, Card
     return CollectionValue(round(total, 2), priced, unpriced)
 
 
-def default_finish(prices: dict[str, CardPrice], card_id: str) -> str:
-    """The finish to record for a newly scanned copy (see CardPrice.default_finish)."""
-    card = prices.get(card_id)
-    return card.default_finish if card is not None else "normal"
+def finish_for(prices: dict[str, CardPrice], card_id: str | None, wanted: str) -> str:
+    """CardPrice.finish_for for one card; a card without a price (or no card) keeps `wanted`."""
+    card = prices.get(card_id) if card_id else None
+    return card.finish_for(wanted) if card is not None else wanted

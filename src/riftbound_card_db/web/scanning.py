@@ -22,7 +22,7 @@ from PIL import Image
 
 from riftbound_card_db.catalog.images import image_file_name
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
-from riftbound_card_db.catalog.prices import CardPrice, default_finish
+from riftbound_card_db.catalog.prices import CardPrice, finish_for
 from riftbound_card_db.collection.scan import ScannedCard, scan_photo
 from riftbound_card_db.errors import NotFound, PipelineError
 from riftbound_card_db.files import read_json_object
@@ -109,7 +109,7 @@ def pending_card(card: ScannedCard, prices: dict[str, CardPrice]) -> PendingCard
         show_scores=card.show_scores,
         how=card.how,
         choice=options[0] if options else None,  # the best guess is ticked, as Enter does in the CLI
-        finish=default_finish(prices, options[0]) if options else "normal",  # foil for foil-only cards
+        finish=finish_for(prices, options[0] if options else None, "normal"),  # foil for foil-only cards
     )
 
 
@@ -164,16 +164,6 @@ def crop_path(pending_dir: Path, scan: PendingScan, number: int) -> Path:
     if not 1 <= number <= len(scan.cards):
         raise no_review()
     return pending_dir / scan.token / f"card-{number}.jpg"
-
-
-def saved_finish(card: PendingCard, prices: dict[str, CardPrice]) -> str:
-    """The finish to save for the chosen card: what the user picked, unless the card is only
-    sold in one finish (the toggle was preset for the best guess, and the user may have
-    chosen another card since)."""
-    price = prices.get(card.choice or "")
-    if price is not None and len(price.finishes) == 1:
-        return next(iter(price.finishes))
-    return card.finish
 
 
 def finish_review(pending_dir: Path, scan: PendingScan) -> None:
