@@ -11,7 +11,8 @@ from conftest import fake_tcgcsv, make_card, write_raw
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.collection import db
-from riftbound_card_db.web.app import avatar_colour, create_app
+from riftbound_card_db.web.app import create_app
+from riftbound_card_db.web.deps import avatar_colour
 from riftbound_card_db.web.auth import Account
 from riftbound_card_db.web.config import no_login_config
 from web_helpers import FakeGoogle, make_config, sign_in

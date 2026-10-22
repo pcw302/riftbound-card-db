@@ -11,7 +11,8 @@ from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.collection import db
 from riftbound_card_db.errors import PipelineError
-from riftbound_card_db.web.app import create_app, safe_next
+from riftbound_card_db.web.app import create_app
+from riftbound_card_db.web.routes.auth import safe_next
 from riftbound_card_db.web.auth import Account
 from riftbound_card_db.web.config import load_config, no_login_config
 from conftest import fake_tcgcsv, make_card, write_raw

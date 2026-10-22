@@ -40,7 +40,7 @@ Accepted, with the reasons:
   instead of `args.paths`.
 - CLAUDE.md is updated **in each step**, not at the end.
 
-## Progress (stopped 2026-10-21; pick up here)
+## Progress (updated 2026-10-22; pick up at step 6)
 
 | Step | State |
 |---|---|
@@ -48,44 +48,9 @@ Accepted, with the reasons:
 | 2. Shared error types | **Done** (`0fdf2a9`) |
 | 3. DataPaths | **Done** (`e156648`) |
 | 4. CLI package | **Done** (`de7e2f9`) |
-| 5. Split the web app | **In progress**: see below |
+| 5. Split the web app | **Done** (see git log) |
 | 6–11 | Not started |
 | Bulk add ([bulk-add-plan.md](bulk-add-plan.md)) | Not started: after step 11 |
-
-**Step 5, where it stopped.** Two new modules are written and committed, but **nothing
-uses them yet**. `web/app.py` still holds the working originals, so the app and the
-251 tests are unchanged.
-- `web/deps.py`: `AppState` + the typed `app_state()`/`State` dependency, `User`,
-  `get_db`/`Database`, `find_signed_in_user`, `current_user`/`SignedIn`, `NotSignedIn`,
-  `owner_access`, `SHARE_FIX`, `collection_filters`/`CollectionFilters`, `templates`,
-  `money`, `avatar_colour`, `page()`.
-- `web/error_pages.py`: `error_page()` and `install_error_handlers(app)`.
-
-To finish step 5:
-1. Create `web/routes/` with `__init__.py` and four routers (`router = APIRouter()`).
-   Move the route bodies from `create_app()` unchanged, except: read paths from
-   `st: State` (`st.paths.catalog_db`, `st.paths.prices_db`, `st.paths.images`,
-   `st.paths.pending_scans`, `st.paths.scans`), the login provider from `st.login`,
-   and the scanner from `st.scanner`.
-   - `routes/auth.py`: `/`, `/login`, `/login/google`, `/auth/google`, `/logout`, and `safe_next`.
-   - `routes/collection.py`: `collection_page()`, `/collection` and `/u/{owner_name}`
-     (both take `filters: CollectionFilters`), and the card page GET/POST.
-   - `routes/scan.py`: `/scan` GET/POST, `/scans/{token}` GET/POST, and the crop route.
-     `MAX_PHOTO_BYTES` moves here.
-   - `routes/sharing.py`: `/shared`, `settings_page()`, `/settings`, `/share`, `/test-user`.
-     Keep calling `db.shared_with` through the module: `tests/test_web.py`
-     monkeypatches it.
-2. Shrink `web/app.py` to `create_app(config, login=None, scanner=None)`:
-   - store `app.state.riftdex = AppState(config, config.paths, login or GoogleLogin(config), scanner)`;
-   - add the session middleware (keep its comments) and the `/static` and `/images` mounts;
-   - call `install_error_handlers(app)` and `app.include_router(...)` for each router.
-   - Remove everything that moved.
-3. Update the test imports: `avatar_colour` now comes from `web.deps`
-   (`tests/test_web_sharing.py`), and `safe_next` from `web.routes.auth` (`tests/test_web.py`).
-4. Check: `uv run pytest`, `uv run mypy`, and `uvx ruff check --select F401,F811 src tests`.
-   Then a live run of `web --no-login` on scratch data (scan, review, collection, card page, sharing).
-5. Update CLAUDE.md's `web/` section (it still describes `app.py` as holding
-   everything), then commit as "Refactor 5/11".
 
 **Tips for the next session.**
 - Scratch data for live checks: make a folder holding symlinks to `data/catalog.db`,
