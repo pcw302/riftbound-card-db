@@ -1,13 +1,14 @@
-"""Collection commands: scan, identify, collection, import, remove, user and share."""
+"""Collection commands: scan, identify, collection, key-cards, import, remove, user, share and demo-users."""
 
 import argparse
 from pathlib import Path
 
 from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
 from riftbound_card_db.catalog.match import CardMatcher
-from riftbound_card_db.catalog.prices import card_prices, finish_for
+from riftbound_card_db.catalog.prices import card_prices, finish_for, price_info
 from riftbound_card_db.cli.common import acting_users, make_detector, make_reader
-from riftbound_card_db.collection import bulk, db
+from riftbound_card_db.collection import bulk, db, demo
+from riftbound_card_db.collection.key_cards import KEY_CARD_PRICE, key_cards
 from riftbound_card_db.collection.owned import load_owned
 from riftbound_card_db.collection.scan import (
     draw_outlines,
@@ -134,6 +135,22 @@ def cmd_collection(args: argparse.Namespace, paths: DataPaths) -> None:
     if owned.missing:
         # A card can disappear from the catalog if the API removes it; keep it, but say so.
         print(f"\n{len(owned.missing)} card id(s) are no longer in the catalog: {', '.join(owned.missing)}")
+
+
+def cmd_key_cards(args: argparse.Namespace, paths: DataPaths) -> None:
+    con = db.connect(paths.collection_db)
+    viewer, owner, owner_name = acting_users(con, args)
+    threshold = KEY_CARD_PRICE if args.min_price is None else args.min_price
+    if price_info(paths.prices_db) is None:
+        raise PipelineError("There are no prices yet, so no card counts as expensive.", "Run `uv run riftbound-card-db prices`.")
+    found = key_cards(con, viewer, owner, paths.catalog_db, paths.prices_db, threshold)
+    if not found:
+        print(f"{owner_name!r} owns no card whose cheapest printing costs ${threshold:,.2f} or more.")
+        return
+    print(f"Key cards of {owner_name!r} (cheapest printing ${threshold:,.2f} or more): {len(found)}\n")
+    print(f"{'Cheapest':>9}  {'Qty':>3}  Name")
+    for card in found:
+        print(f"{card.cheapest:>9,.2f}  {card.copies:>3}  {card.name}")
 
 
 def find_in_collection(owned: dict[str, int], details: dict[str, CardInfo], text: str) -> list[str]:
@@ -265,3 +282,19 @@ def cmd_share(args: argparse.Namespace, paths: DataPaths) -> None:
     else:
         db.share(con, owner, viewer, args.level)
         print(f"{args.viewer!r} can now {args.level} the collection of {args.user!r}.")
+
+
+def cmd_demo_users(args: argparse.Namespace, paths: DataPaths) -> None:
+    con = db.connect(paths.collection_db)
+    if args.remove:
+        names = demo.remove_demo_users(con)
+        print(f"Removed {len(names)} demo user(s): {', '.join(names)}." if names else "There are no demo users.")
+        return
+    names = demo.add_demo_users(con, args.user, paths.catalog_db, paths.prices_db, args.seed)
+    print(f"Added {len(names)} demo users for {args.user!r} to try sharing with:")
+    for user in demo.DEMO_USERS:
+        theirs = f"shares {user.shares_with_you} with you" if user.shares_with_you else "shares nothing with you (403)"
+        yours = f", you share {user.you_share}" if user.you_share else ""
+        print(f"  {user.name:<10} {user.unique_cards:>2} different cards, {theirs}{yours}")
+    print("Try it: `uv run riftbound-card-db web --no-login`, then Shared, or Settings → Switch user.")
+    print("Remove them with `uv run riftbound-card-db demo-users --remove`.")

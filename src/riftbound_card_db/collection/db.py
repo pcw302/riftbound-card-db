@@ -295,6 +295,31 @@ def user_for_google_account(con: sqlite3.Connection, subject: str, email: str, e
     return cursor.lastrowid
 
 
+def delete_user(con: sqlite3.Connection, name: str) -> None:
+    """Delete a user and everything that belongs to them, in one transaction.
+
+    Only `demo-users --remove` uses this, for the fake test users. The order matters
+    because of the foreign keys: rows that point at a user go before the user.
+    Scans they made in someone else's collection stay, with scanned_by unknown (NULL);
+    imports they made are deleted, because imports.added_by can't be NULL.
+    """
+    uid = user_id(con, name)
+    with con:
+        con.execute(
+            "DELETE FROM scan_cards WHERE scan_id IN (SELECT id FROM scans WHERE user_id = ?)", (uid,)
+        )
+        con.execute("DELETE FROM scans WHERE user_id = ?", (uid,))
+        con.execute("UPDATE scans SET scanned_by = NULL WHERE scanned_by = ?", (uid,))
+        con.execute(
+            "DELETE FROM import_cards WHERE import_id IN (SELECT id FROM imports WHERE user_id = ? OR added_by = ?)",
+            (uid, uid),
+        )
+        con.execute("DELETE FROM imports WHERE user_id = ? OR added_by = ?", (uid, uid))
+        con.execute("DELETE FROM collection_shares WHERE owner_id = ? OR viewer_id = ?", (uid, uid))
+        con.execute("DELETE FROM collection_entries WHERE user_id = ?", (uid,))
+        con.execute("DELETE FROM users WHERE id = ?", (uid,))
+
+
 # --- Permissions -----------------------------------------------------------------
 
 

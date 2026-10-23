@@ -215,3 +215,46 @@ def test_import_into_someone_elses_collection_needs_edit(data_dir: Path, tmp_pat
 def test_import_missing_file(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(data_dir, "import", str(tmp_path / "nope.txt")) == 1
     assert "No such file" in capsys.readouterr().err
+
+
+def test_demo_users_cover_every_sharing_case(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "demo-users") == 0
+    assert "demo-cleo" in capsys.readouterr().out
+    con = db.connect(data_dir / "collection.db")
+    me, ana, ben, cleo, dev = (db.user_id(con, n) for n in ["me", "demo-ana", "demo-ben", "demo-cleo", "demo-dev"])
+    assert (db.permission(con, me, ana), db.permission(con, me, ben), db.permission(con, me, cleo)) == ("view", "edit", None)
+    assert db.permission(con, ana, me) == "view" and db.permission(con, ana, cleo) == "view"
+    # The catalog only has 3 cards, so the demo users own all of them (some maybe as foil).
+    assert set(db.collection(con, ana, ana)) == {"c1", "c2", "c3"}
+    assert db.collection(con, me, dev) == {}
+    con.close()
+    assert run(data_dir, "demo-users") == 1  # twice would duplicate; refuse with the fix
+    assert "--remove" in capsys.readouterr().err
+
+
+def test_demo_users_remove_deletes_only_demo_users(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "demo-users") == 0
+    con = db.connect(data_dir / "collection.db")
+    ben = db.user_id(con, "demo-ben")
+    db.add_cards(con, ben, db.user_id(con, "me"), ["c2"], data_dir / "catalog.db")  # ben has edit access to mine
+    con.close()
+    assert run(data_dir, "demo-users", "--remove") == 0
+    assert "Removed 4 demo user(s)" in capsys.readouterr().out
+    con = db.connect(data_dir / "collection.db")
+    assert db.user_names(con) == ["me", "alex"]
+    me = db.user_id(con, "me")
+    assert db.shares_of(con, me) == [] and db.shared_with(con, me) == []
+    assert db.collection(con, me, me) == {"c1": 2, "c2": 1, "c3": 1}  # my cards stay, even ones ben added
+    con.close()
+    assert run(data_dir, "demo-users", "--remove") == 0
+    assert "no demo users" in capsys.readouterr().out
+
+
+def test_demo_users_refuse_a_demo_user_as_you(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "demo-users", "--user", "demo-x") == 1
+    assert "demo user itself" in capsys.readouterr().err
+
+
+def test_key_cards_needs_prices(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "key-cards") == 1
+    assert "riftbound-card-db prices" in capsys.readouterr().err

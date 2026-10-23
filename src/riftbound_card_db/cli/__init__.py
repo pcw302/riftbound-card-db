@@ -24,8 +24,10 @@ from riftbound_card_db.cli.catalog import (
 )
 from riftbound_card_db.cli.collection import (
     cmd_collection,
+    cmd_demo_users,
     cmd_identify,
     cmd_import,
+    cmd_key_cards,
     cmd_remove,
     cmd_scan,
     cmd_share,
@@ -113,6 +115,11 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
     p.add_argument("--owner", help="show this user's collection instead (needs permission)")
 
+    p = sub.add_parser("key-cards", help="list the expensive cards (>= $10) in a collection, which top decks are built around")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
+    p.add_argument("--owner", help="show this user's key cards instead (needs permission)")
+    p.add_argument("--min-price", type=float, default=None, help="price line in dollars (default: $10)")
+
     p = sub.add_parser("import", help="add a list of cards (.txt, one per line, or .csv) to a collection")
     p.add_argument("file", help="the list: lines like '3x Jinx - Loose Cannon' or 'OGN-202 foil', or a CSV export")
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is adding (default: {db.DEFAULT_USER})")
@@ -159,6 +166,11 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("viewer", help="the user to share with")
     p.add_argument("--level", choices=["view", "edit", "none"], default="view", help="'none' removes access")
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"whose collection (default: {db.DEFAULT_USER})")
+
+    p = sub.add_parser("demo-users", help="add fake users (demo-ana, demo-ben ...) with collections, to try sharing")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"the real user they share with (default: {db.DEFAULT_USER})")
+    p.add_argument("--seed", type=int, default=0, help="random seed for their collections (default: 0)")
+    p.add_argument("--remove", action="store_true", help="delete every demo- user, with their cards and shares")
     return parser
 
 
@@ -178,9 +190,11 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, DataPaths], object]] = {
     "identify": cmd_identify,
     "collection": cmd_collection,
     "import": cmd_import,
+    "key-cards": cmd_key_cards,
     "remove": cmd_remove,
     "user": cmd_user,
     "share": cmd_share,
+    "demo-users": cmd_demo_users,
     "web": cmd_web,
     "train-detector": cmd_train_detector,
     "train-identifier": cmd_train_identifier,

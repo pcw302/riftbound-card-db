@@ -29,6 +29,8 @@ uv run riftbound-card-db collection             # list a collection (--user/--ow
 uv run riftbound-card-db web                    # web app on http://localhost:8000 (needs .env: docs/google-login.md)
 uv run riftbound-card-db web --no-login         # TEMPORARY test mode: no sign-in, everyone is --user (this computer only)
 uv run riftbound-card-db user email me you@gmail.com   # let a Google account sign in as an existing user
+uv run riftbound-card-db key-cards               # expensive cards owned (collection/key_cards.py), for deck recommendations
+uv run riftbound-card-db demo-users [--remove]        # fake users (collection/demo.py) that share view/edit/none/empty with me
 uv run python design/copy_images.py && uv run python -m http.server 8765 --bind 127.0.0.1 --directory design   # web design mockup
 uv run pytest tests/test_validate.py::test_missing_field   # a single test
 ```
@@ -152,6 +154,10 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - `CardPrice.for_finish(f)` falls back to the other finish when the card isn't sold in `f`; `finish_for(wanted)` is **the one finish rule**: `wanted` if the card is sold that way, else the finish it is sold in (module-level `finish_for(prices, card_id, wanted)` keeps `wanted` for an unpriced card). `db.FINISHES` is the one list of finishes; prices builds `TCGCSV_FINISHES` from it; `collection_value(finishes, prices)` sums copies × price per finish. Pages only read prices.db, never fetch.
 - **Finishes (schema v4):** `collection_entries` has `finish` ('normal'/'foil') in its primary key, `scan_cards.chosen_finish` records the choice. `db.collection()` sums finishes; `db.collection_finishes()` keeps them apart; `add_cards`/`remove_card` take `finish=`. Scans start from `finish_for(..., "normal")` (CLI `scan --foil` asks for foil); the web review page has a Normal/Foil toggle; both save `finish_for(chosen card, wanted)`, so a card sold in one finish only always gets that one. The card page has a stepper per finish.
 - `collection/owned.py`: `load_owned(con, viewer, owner, catalog_db, prices_db) -> OwnedCollection` (`finishes`, `quantities`, `details`, `prices`, `prices_from`, `value`, `missing`) loads a whole collection for display, through `db.collection_finishes` (so the permission check applies). Used by the collection page and CLI `collection`; the card page (one card) and `/shared` (counts only) read `db` directly.
+- `collection/key_cards.py` (groundwork for recommending top decks, plan in `docs/top-decks-plan.md`): `key_cards(con, viewer, owner, catalog_db, prices_db, threshold=KEY_CARD_PRICE)` lists the owned card **names** whose cheapest printing and finish is ≥ $10, most expensive first. It is **computed on demand, never stored** (decided with the user: prices and collections change daily; store it only if it ever slows pages down).
+  - `deck_names(catalog_db)` gives each card id the name a decklist uses: `printed_name` without the tag, grouped by `normalise`, because VEN writes "Rengar, Trophy Hunter" where other sets write "Rengar - Trophy Hunter" (16 champions). The display spelling is the alphabetically first (" - ").
+  - Cheapest-way-to-own, so a common with a $15 foil isn't a key card. A name without any price is never a key card. On 2026-10-23 data: 24 key names out of 849 priced.
+  - `collection/demo.py` (`demo-users`): four `demo-` users for trying sharing; `db.delete_user` (only used by `--remove`) deletes a user and every row pointing at them.
 - `collection/scan.py`: `load_photo` (JPG, PNG or HEIC, with EXIF rotation applied) → `scan_photo` → `review_interactively` / `review_automatically` → `save_reviewed_scan`.
   - Saving stores the photo once (named by its sha256) and writes the scan and the chosen cards in one transaction.
   - The review functions take `ask`/`show`/`search` callables, so the web app can reuse them and tests can fake them.
