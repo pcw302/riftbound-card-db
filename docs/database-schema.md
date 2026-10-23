@@ -103,6 +103,8 @@ erDiagram
     users ||--o{ collection_shares : "is shared with (as viewer)"
     users ||--o{ scans : "owns / made"
     scans ||--|{ scan_cards : "found"
+    users ||--o{ imports : "owns / added"
+    imports ||--|{ import_cards : "added"
 
     users {
         INTEGER id PK
@@ -141,6 +143,21 @@ erDiagram
         TEXT chosen_id "what the user confirmed, NULL = skipped"
         TEXT chosen_finish "normal or foil (version 4); NULL = skipped or older scan"
     }
+    imports {
+        INTEGER id PK
+        INTEGER user_id FK "whose collection (version 5)"
+        INTEGER added_by FK "who added the list"
+        TEXT source "text, csv or set"
+        INTEGER line_count
+        TEXT created_at
+        TEXT undone_at "NULL until undone"
+    }
+    import_cards {
+        INTEGER import_id PK,FK
+        TEXT card_id PK "cards.id in catalog.db"
+        TEXT finish PK "normal or foil"
+        INTEGER quantity "copies this import added"
+    }
 ```
 
 - **`users`:** everyone who can own a collection. The web app signs people in with Google, so there are no passwords here: `google_sub` links a user to a Google account, and `email` lets an existing user (like `me`) be claimed by the Google account with that verified email (`user email NAME EMAIL`). See [google-login.md](google-login.md).
@@ -150,6 +167,7 @@ erDiagram
   - Sharing is one-way: A sharing with B doesn't let A see B's collection.
   - Everyone always has full access to their own collection, so that needs no row.
   - Every read and write of a collection goes through `can_view` / `can_edit` in `collection/db.py`.
+- **`imports` + `import_cards`:** bulk add ([bulk-add-plan.md](bulk-add-plan.md)). Each pasted list, CSV or filled-in set is one import, saved in one transaction with the copies it adds. `db.undo_import` removes exactly those copies within a day (`UNDO_WINDOW`), never more than are still there, and sets `undone_at` so it can't run twice.
 - **`scans` + `scan_cards`:** the history of every scan. Comparing `predicted_id` with `chosen_id` across real scans gives real accuracy numbers.
 
 ### Rules the database itself enforces
@@ -160,7 +178,7 @@ erDiagram
 
 ### Schema versions
 
-`PRAGMA user_version` stores the schema version (currently **4**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename). When the schema needs to change:
+`PRAGMA user_version` stores the schema version (currently **5**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename; version 5 added `imports` and `import_cards` for bulk add). When the schema needs to change:
 
 1. Append the SQL for the change to `MIGRATIONS` in `collection/db.py`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.
 2. `connect()` notices the older version and applies the new step, inside a transaction.

@@ -23,15 +23,19 @@ import sqlite3
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from riftbound_card_db.catalog.lookup import card_details
-from riftbound_card_db.errors import PermissionDenied, PipelineError
+from riftbound_card_db.errors import NotFound, PermissionDenied, PipelineError
 
 DEFAULT_USER = "me"
 PERMISSIONS = ("view", "edit")
 FINISHES = ("normal", "foil")  # how a copy is printed; TCGplayer prices each separately
+IMPORT_SOURCES = ("text", "csv", "set")  # a pasted list, a CSV file, or "fill in a set"
+# An import can be undone for this long. Later, the collection has probably changed for
+# other reasons (trades, scans), and removing "what the import added" could surprise.
+UNDO_WINDOW = timedelta(days=1)
 
 SCHEMA_V1 = """
 CREATE TABLE users (
@@ -116,6 +120,30 @@ ALTER TABLE collection_entries_v4 RENAME TO collection_entries;
 ALTER TABLE scan_cards ADD COLUMN chosen_finish TEXT CHECK (chosen_finish IN ('normal', 'foil'));
 """
 
+# Version 5: bulk add (docs/bulk-add-plan.md) records each import, so it can be listed
+# and undone. imports.user_id is whose collection, added_by who did it (like scans).
+# import_cards is what the import added; undo removes exactly that (as far as the copies
+# are still there). undone_at stays NULL until the import is undone, so it can't be undone twice.
+SCHEMA_V5 = """
+CREATE TABLE imports (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    added_by   INTEGER NOT NULL REFERENCES users(id),
+    source     TEXT NOT NULL CHECK (source IN ('text', 'csv', 'set')),
+    line_count INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    undone_at  TEXT
+);
+CREATE TABLE import_cards (
+    import_id INTEGER NOT NULL REFERENCES imports(id),
+    card_id   TEXT NOT NULL,                       -- cards.id in catalog.db
+    finish    TEXT NOT NULL CHECK (finish IN ('normal', 'foil')),
+    quantity  INTEGER NOT NULL CHECK (quantity > 0),
+    PRIMARY KEY (import_id, card_id, finish)
+);
+CREATE INDEX imports_user ON imports(user_id, created_at);
+"""
+
 # MIGRATIONS[i] is the SQL that upgrades a database from version i to i + 1.
 # Never edit an existing step (databases out there already ran it); add a new one.
 MIGRATIONS: list[str] = [
@@ -123,6 +151,7 @@ MIGRATIONS: list[str] = [
     SCHEMA_V2,  # 1 -> 2: scans.scanned_by
     SCHEMA_V3,  # 2 -> 3: users.google_sub and users.email, for signing in with Google
     SCHEMA_V4,  # 3 -> 4: collection_entries.finish and scan_cards.chosen_finish (Normal / Foil)
+    SCHEMA_V5,  # 4 -> 5: imports and import_cards, for bulk add and its undo
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -404,14 +433,19 @@ def _add_copies_sql(con: sqlite3.Connection, owner_id: int, copies: Copies) -> N
     )
 
 
-def add_copies(con: sqlite3.Connection, viewer_id: int, owner_id: int, copies: Copies, catalog_db: Path) -> None:
-    """Add many copies to owner's collection in one transaction (all or nothing)."""
-    require(can_edit(con, viewer_id, owner_id), "change this collection")
+def check_copies(copies: Copies, catalog_db: Path) -> None:
+    """Refuse unknown finishes, quantities below 1 and card ids that aren't in the catalog."""
     for (card_id, finish), quantity in copies.items():
         check_finish(finish)
         if quantity < 1:
             raise PipelineError(f"Can't add {quantity} copies of {card_id}.", "Use a quantity of 1 or more.")
     check_card_ids(catalog_db, [card_id for card_id, _ in copies])
+
+
+def add_copies(con: sqlite3.Connection, viewer_id: int, owner_id: int, copies: Copies, catalog_db: Path) -> None:
+    """Add many copies to owner's collection in one transaction (all or nothing)."""
+    require(can_edit(con, viewer_id, owner_id), "change this collection")
+    check_copies(copies, catalog_db)
     with con:
         _add_copies_sql(con, owner_id, copies)
 
@@ -498,3 +532,105 @@ def save_scan(
             (card.chosen_id, card.chosen_finish) for card in cards if card.chosen_id is not None
         ))
     return scan_id
+
+
+# --- Imports (bulk add) ----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ImportRecord:
+    id: int
+    added_by: str  # user name
+    source: str  # one of IMPORT_SOURCES
+    line_count: int
+    copies: int  # copies added in all
+    created_at: str
+    undone_at: str | None
+
+
+def save_import(
+    con: sqlite3.Connection,
+    viewer_id: int,
+    owner_id: int,
+    copies: Copies,
+    source: str,
+    line_count: int,
+    catalog_db: Path,
+) -> int:
+    """Add a bulk list's copies and record the import, in one transaction. Returns its id."""
+    require(can_edit(con, viewer_id, owner_id), "change this collection")
+    if source not in IMPORT_SOURCES:
+        raise PipelineError(f"Unknown import source {source!r}.", f"Use one of: {', '.join(IMPORT_SOURCES)}.")
+    if not copies:
+        raise PipelineError("There are no cards to add.", "Check that at least one line matched a card.")
+    check_copies(copies, catalog_db)
+    with con:
+        cursor = con.execute(
+            "INSERT INTO imports (user_id, added_by, source, line_count, created_at) VALUES (?, ?, ?, ?, ?)",
+            (owner_id, viewer_id, source, line_count, now()),
+        )
+        import_id = cursor.lastrowid
+        assert import_id is not None
+        con.executemany(
+            "INSERT INTO import_cards (import_id, card_id, finish, quantity) VALUES (?, ?, ?, ?)",
+            [(import_id, card_id, finish, quantity) for (card_id, finish), quantity in copies.items()],
+        )
+        _add_copies_sql(con, owner_id, copies)
+    return import_id
+
+
+def recent_imports(con: sqlite3.Connection, viewer_id: int, owner_id: int, limit: int = 20) -> list[ImportRecord]:
+    """Owner's imports, newest first, if viewer may see the collection."""
+    require(can_view(con, viewer_id, owner_id), "view this collection")
+    rows = con.execute(
+        "SELECT i.id, u.name, i.source, i.line_count, SUM(c.quantity), i.created_at, i.undone_at "
+        "FROM imports i JOIN users u ON u.id = i.added_by JOIN import_cards c ON c.import_id = i.id "
+        "WHERE i.user_id = ? GROUP BY i.id ORDER BY i.created_at DESC, i.id DESC LIMIT ?",
+        (owner_id, limit),
+    )
+    return [ImportRecord(*row) for row in rows]
+
+
+def undo_import(con: sqlite3.Connection, viewer_id: int, import_id: int) -> int:
+    """Remove the copies an import added, as far as they're still there. Returns how many were removed.
+
+    A copy removed by hand since the import is not removed twice: each card loses at most
+    what's left of it. Copies added later by other means stay unless the import's own
+    copies are gone (copies of one card in one finish can't be told apart).
+    """
+    row = con.execute("SELECT user_id, created_at, undone_at FROM imports WHERE id = ?", (import_id,)).fetchone()
+    # An import in a collection you can't see gets the same answer as no import at all,
+    # so nobody can find out which import numbers exist in other people's collections.
+    if row is None or not can_view(con, viewer_id, row[0]):
+        raise NotFound(f"There is no import {import_id}.", "Check Settings > Recent imports for the imports you can undo.")
+    owner_id, created_at, undone_at = row
+    require(can_edit(con, viewer_id, owner_id), "change this collection")
+    if undone_at is not None:
+        raise PipelineError(f"Import {import_id} was already undone.", "Nothing to do: its cards were removed then.")
+    if datetime.now(timezone.utc) - datetime.fromisoformat(created_at) > UNDO_WINDOW:
+        raise PipelineError(
+            f"Import {import_id} was more than a day ago, so it can't be undone any more.",
+            "Remove the cards you don't want one by one from their card pages.",
+        )
+    removed = 0
+    with con:
+        imported = con.execute("SELECT card_id, finish, quantity FROM import_cards WHERE import_id = ?", (import_id,))
+        for card_id, finish, quantity in imported.fetchall():
+            key = (owner_id, card_id, finish)
+            have = con.execute(
+                "SELECT quantity FROM collection_entries WHERE user_id = ? AND card_id = ? AND finish = ?", key
+            ).fetchone()
+            take = min(quantity, have[0]) if have else 0
+            if take == 0:
+                continue
+            removed += take
+            if take == have[0]:
+                con.execute("DELETE FROM collection_entries WHERE user_id = ? AND card_id = ? AND finish = ?", key)
+            else:
+                con.execute(
+                    "UPDATE collection_entries SET quantity = quantity - ?, updated_at = ? "
+                    "WHERE user_id = ? AND card_id = ? AND finish = ?",
+                    (take, now(), *key),
+                )
+        con.execute("UPDATE imports SET undone_at = ? WHERE id = ?", (now(), import_id))
+    return removed

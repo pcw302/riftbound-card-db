@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from riftbound_card_db.collection import db
-from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.errors import NotFound, PermissionDenied, PipelineError
 
 
 @pytest.fixture
@@ -222,7 +222,7 @@ def test_version_3_upgrades_to_finishes(tmp_path: Path) -> None:
     old.close()
 
     con = db.connect(path)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 4
+    assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     assert con.execute("SELECT card_id, finish, quantity, added_at FROM collection_entries ORDER BY card_id").fetchall() == [
         ("c1", "normal", 3, "added"), ("c2", "normal", 1, "a"),
     ]
@@ -264,3 +264,64 @@ def test_add_copies_is_all_or_nothing(con: sqlite3.Connection, small_catalog_db:
         with pytest.raises(PipelineError):
             db.add_copies(con, me, me, bad, small_catalog_db)
     assert db.collection(con, me, me) == {}
+
+
+# --- Imports (bulk add) ------------------------------------------------------------------
+
+
+def test_an_import_adds_copies_and_is_recorded(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    import_id = db.save_import(con, me, me, {("c1", "normal"): 3, ("c2", "foil"): 1}, "text", 2, small_catalog_db)
+    assert db.collection_finishes(con, me, me) == {"c1": {"normal": 3}, "c2": {"foil": 1}}
+    [record] = db.recent_imports(con, me, me)
+    assert (record.id, record.source, record.line_count, record.copies, record.added_by) == (import_id, "text", 2, 4, "me")
+    assert record.undone_at is None
+
+
+def test_an_import_checks_like_any_add(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    for copies, source in (({("nope", "normal"): 1}, "text"), ({("c1", "normal"): 0}, "csv"),
+                           ({("c1", "normal"): 1}, "fax"), ({}, "text")):
+        with pytest.raises(PipelineError):
+            db.save_import(con, me, me, copies, source, 1, small_catalog_db)
+    assert db.collection(con, me, me) == {}
+    assert db.recent_imports(con, me, me) == []
+
+
+def test_undo_removes_exactly_what_the_import_added(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["c1"], small_catalog_db)  # owned before the import: stays
+    import_id = db.save_import(con, me, me, {("c1", "normal"): 2, ("c2", "normal"): 2}, "csv", 2, small_catalog_db)
+    db.remove_card(con, me, me, "c2", count=1)  # one imported copy already removed by hand
+    assert db.undo_import(con, me, import_id) == 3  # 2 of c1, and the 1 c2 still there
+    assert db.collection(con, me, me) == {"c1": 1}
+    assert db.recent_imports(con, me, me)[0].undone_at is not None
+    with pytest.raises(PipelineError, match="already undone"):
+        db.undo_import(con, me, import_id)
+
+
+def test_undo_is_refused_after_a_day(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me = db.user_id(con, "me")
+    import_id = db.save_import(con, me, me, {("c1", "normal"): 1}, "text", 1, small_catalog_db)
+    con.execute("UPDATE imports SET created_at = '2020-01-01T00:00:00+00:00'")
+    with pytest.raises(PipelineError, match="more than a day"):
+        db.undo_import(con, me, import_id)
+    assert db.collection(con, me, me) == {"c1": 1}
+
+
+def test_imports_follow_sharing(con: sqlite3.Connection, small_catalog_db: Path) -> None:
+    me, viewer, editor, stranger = (db.user_id(con, "me"), db.add_user(con, "viewer"),
+                                    db.add_user(con, "editor"), db.add_user(con, "stranger"))
+    db.share(con, me, viewer, "view")
+    db.share(con, me, editor, "edit")
+    with pytest.raises(PermissionDenied):
+        db.save_import(con, viewer, me, {("c1", "normal"): 1}, "text", 1, small_catalog_db)
+    import_id = db.save_import(con, editor, me, {("c1", "normal"): 1}, "text", 1, small_catalog_db)
+    assert db.recent_imports(con, viewer, me)[0].added_by == "editor"
+    with pytest.raises(PermissionDenied):
+        db.undo_import(con, viewer, import_id)
+    with pytest.raises(NotFound):
+        db.undo_import(con, stranger, import_id)  # can't even see it: same answer as no such import
+    with pytest.raises(NotFound):
+        db.undo_import(con, me, 999)
+    assert db.undo_import(con, editor, import_id) == 1

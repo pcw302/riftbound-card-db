@@ -1,7 +1,7 @@
 # Bulk add plan
 
 **Goal:** let people add an existing collection (often hundreds or thousands of cards)
-without photographing every card. Status: **step 1 done** (`collection/bulk.py`: reading and matching). Built after the refactor in
+without photographing every card. Status: **steps 1–2 done** (`collection/bulk.py`: reading and matching; schema v5 with `db.save_import` / `undo_import`). Built after the refactor in
 [refactor-plan.md](refactor-plan.md), which prepares the code for it.
 
 ## Three ways in, one review step
