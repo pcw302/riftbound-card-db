@@ -24,7 +24,7 @@ def cmd_web(args: argparse.Namespace, paths: DataPaths) -> None:
                 "Drop --host, or set up Google sign-in (docs/google-login.md) to open the app to other devices.",
             )
         db.user_id(db.connect(paths.collection_db), args.user)  # fails now if the user doesn't exist
-        config = no_login_config(args.user, paths.root)
+        config = no_login_config(args.user, paths.root, args.port)
         print(f"TEST MODE: no sign-in, everyone is {args.user!r}. Only for this computer.")
     else:
         config = load_config(data_dir=paths.root)

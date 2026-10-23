@@ -99,12 +99,13 @@ def check_google_keys(client_id: str, client_secret: str) -> None:
         raise PipelineError("The Google client ID or secret in .env contains a space or line break.", CLIENT_FIX)
 
 
-def no_login_config(user: str, data_dir: Path = DATA_DIR) -> WebConfig:
+def no_login_config(user: str, data_dir: Path = DATA_DIR, port: int = 8000) -> WebConfig:
     """Settings for `web --no-login`: no Google keys needed, everyone is `user`."""
     return WebConfig(
         google_client_id="",
         google_client_secret="",
-        public_url=DEFAULT_PUBLIC_URL,
+        # No Google redirect to match in test mode, so the address simply follows --port.
+        public_url=f"http://localhost:{port}",
         session_secret=session_secret(data_dir),
         data_dir=data_dir,
         no_login_user=user,
