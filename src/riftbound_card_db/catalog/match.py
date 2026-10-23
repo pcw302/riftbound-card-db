@@ -19,6 +19,9 @@ MIN_NAME_LENGTH = 4  # shorter text (e.g. "A") matches too many things to be use
 # Short OCR fragments match names by accident ("hunr" is 0.8 similar to "Hunter"), so
 # text with fewer letters than this must match a name exactly.
 EXACT_MATCH_BELOW_LENGTH = 6
+# Code prefixes of promotional printings (organized play, prizes, judges). When a typed
+# name could be several printings, the ordinary set's printing is the better guess.
+PROMO_PREFIXES = ("opp", "pr", "jdg")
 
 # "UNL·125/219", "SFD D-130/221", "OGN • 007a/298": a set code, a number (maybe with a
 # letter or * for special printings), a slash, and the set's total.
@@ -45,6 +48,11 @@ def name_keys(name: str) -> list[str]:
     return [normalise(key) for key in keys if len(normalise(key)) >= MIN_NAME_LENGTH]
 
 
+def printed_name(name: str) -> str:
+    """A catalog name without its printing tag: "Jinx - Loose Cannon (Metal)" -> "Jinx - Loose Cannon"."""
+    return name.split(" (")[0]
+
+
 def catalog_number(number: str) -> str:
     """A collector number as the catalog writes it: "7a" -> "007a", "T03" -> "t03"."""
     number = number.lower()
@@ -60,7 +68,10 @@ class CardMatcher:
     def __init__(self, catalog_db: Path) -> None:
         con = sqlite3.connect(catalog_db)
         try:
-            rows = con.execute("SELECT id, riftbound_id, name, tcgplayer_id FROM cards").fetchall()
+            rows = con.execute(
+                "SELECT c.id, c.riftbound_id, c.name, c.tcgplayer_id, s.published_on"
+                " FROM cards c JOIN sets s USING (set_id)"
+            ).fetchall()
         finally:
             con.close()
         self.ids_by_code: dict[str, list[str]] = {}
@@ -68,7 +79,8 @@ class CardMatcher:
         self.ids_by_name_key: dict[str, list[str]] = {}
         self.ids_by_full_name: dict[str, list[str]] = {}
         self.ids_by_tcgplayer_id: dict[str, list[str]] = {}
-        for card_id, riftbound_id, name, tcgplayer_id in rows:
+        self.ids_by_printed_name: dict[str, list[str]] = {}
+        for card_id, riftbound_id, name, tcgplayer_id, _ in self.best_guess_first(rows):
             self.ids_by_code.setdefault(riftbound_id, []).append(card_id)
             # riftbound_id is "set-number-total" ("ogn-202-298"); a typed code has no total.
             set_code, number = riftbound_id.split("-")[:2]
@@ -76,8 +88,22 @@ class CardMatcher:
             for key in name_keys(name):
                 self.ids_by_name_key.setdefault(key, []).append(card_id)
             self.ids_by_full_name.setdefault(normalise(name), []).append(card_id)
+            self.ids_by_printed_name.setdefault(normalise(printed_name(name)), []).append(card_id)
             if tcgplayer_id:
                 self.ids_by_tcgplayer_id.setdefault(str(tcgplayer_id), []).append(card_id)
+
+    @staticmethod
+    def best_guess_first(rows: list[tuple[str, str, str, str | None, str]]) -> list[tuple[str, str, str, str | None, str]]:
+        """Catalog rows in the order to guess between printings that share a name.
+
+        Someone typing "Jinx - Loose Cannon" most likely owns the plain printing (no
+        "(Metal)" or "(Signature)" tag), from an ordinary set rather than a promo, and
+        the newest one (runes are reprinted in every set). Every dictionary is filled in
+        this order, so each list of ids comes out best guess first.
+        """
+        newest_first = sorted(rows, key=lambda row: row[4], reverse=True)
+        # sorted() is stable, so within each (tagged, promo) group the newest stays first.
+        return sorted(newest_first, key=lambda row: (" (" in row[2], row[1].split("-")[0] in PROMO_PREFIXES))
 
     def cards_for_code(self, text: str) -> list[str]:
         """Card ids for a printed code found in `text`; promo printings first if a "P" marker follows."""
@@ -134,6 +160,18 @@ class CardMatcher:
         takes milliseconds. get_close_matches skips clearly different names quickly."""
         close = difflib.get_close_matches(normalise(text), self.ids_by_full_name, n=count, cutoff=MIN_NAME_SIMILARITY)
         return [card_id for key in close for card_id in self.ids_by_full_name[key]]
+
+    def cards_for_printed_name(self, text: str) -> list[str]:
+        """Card ids of every printing whose name, without its "(Metal)"-style tag, is `text`.
+
+        Best guess first (see best_guess_first). Like cards_for_full_name, case, spaces
+        and punctuation are ignored."""
+        return self.ids_by_printed_name.get(normalise(text), [])
+
+    def close_printed_names(self, text: str, cutoff: float = MIN_NAME_SIMILARITY) -> list[str]:
+        """Card ids of every printing of the name closest to `text` (a typo), best guess first."""
+        close = difflib.get_close_matches(normalise(text), self.ids_by_printed_name, n=1, cutoff=cutoff)
+        return self.ids_by_printed_name[close[0]] if close else []
 
     def cards_for_tcgplayer_id(self, tcgplayer_id: str | int) -> list[str]:
         """Card ids sold as this TCGplayer product (sometimes two, e.g. 678054)."""
