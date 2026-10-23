@@ -28,6 +28,9 @@ def cmd_web(args: argparse.Namespace, paths: DataPaths) -> None:
         print(f"TEST MODE: no sign-in, everyone is {args.user!r}. Only for this computer.")
     else:
         config = load_config(data_dir=paths.root)
+        # The one value that must match Google's console exactly; printing it saves guessing.
+        print(f"Google sign-in: {config.public_url}/auth/google must be listed under the client's "
+              "Authorized redirect URIs (docs/google-login.md, step 5).")
     from riftbound_card_db.web.scanning import ModelScanner
 
     print("Loading the recognition models (a few seconds)...")

@@ -1,10 +1,12 @@
 """The web app's sign-in and pages, with a fake Google so no network is needed."""
 
+import asyncio
 import re
 import sqlite3
 from pathlib import Path
 
 import pytest
+from authlib.integrations.base_client import MismatchingStateError, OAuthError
 from fastapi.testclient import TestClient
 
 from riftbound_card_db.catalog.build import build_db
@@ -13,10 +15,12 @@ from riftbound_card_db.collection import db
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.web.app import create_app
 from riftbound_card_db.web.routes.auth import safe_next
-from riftbound_card_db.web.auth import Account
+from riftbound_card_db.web.auth import Account, GoogleLogin, LoginFailed
 from riftbound_card_db.web.config import load_config, no_login_config
 from conftest import fake_tcgcsv, make_card, write_raw
 from web_helpers import FakeGoogle, make_config, sign_in
+
+CLIENT_ID = "1234-abcd.apps.googleusercontent.com"  # the shape of a real Google client ID
 
 
 @pytest.fixture
@@ -247,13 +251,27 @@ def test_config_from_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("PUBLIC_URL", raising=False)
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "from-environment")  # the environment wins over .env
-    (tmp_path / ".env").write_text("GOOGLE_CLIENT_ID=abc\nGOOGLE_CLIENT_SECRET=from-file\n")
+    (tmp_path / ".env").write_text(f"GOOGLE_CLIENT_ID={CLIENT_ID}\nGOOGLE_CLIENT_SECRET=from-file\n")
     config = load_config(tmp_path / ".env", tmp_path)
-    assert (config.google_client_id, config.google_client_secret) == ("abc", "from-environment")
+    assert (config.google_client_id, config.google_client_secret) == (CLIENT_ID, "from-environment")
     assert config.public_url == "http://localhost:8000"
     # The session secret is made once and kept, so restarting doesn't sign everyone out.
     assert load_config(tmp_path / ".env", tmp_path).session_secret == config.session_secret
     assert (tmp_path / "session_secret").stat().st_mode & 0o077 == 0
+
+
+@pytest.mark.parametrize("client_id, secret, message", [
+    ("1234-abcd", "GOCSPX-x", "doesn't look like a Google client ID"),  # half pasted
+    ("GOCSPX-x", CLIENT_ID, "swapped"),
+    ("1234 -abcd.apps.googleusercontent.com", "GOCSPX-x", "contains a space"),
+])
+def test_mistyped_google_keys_are_caught(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                         client_id: str, secret: str, message: str) -> None:
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PUBLIC_URL"):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".env").write_text(f'GOOGLE_CLIENT_ID="{client_id}"\nGOOGLE_CLIENT_SECRET="{secret}"\n')
+    with pytest.raises(PipelineError, match=message):
+        load_config(tmp_path / ".env", tmp_path)
 
 
 def test_a_lan_address_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -302,3 +320,19 @@ def test_a_crash_is_a_page_not_a_traceback(client: TestClient, monkeypatch: pyte
     response = crashing.get("/shared")
     assert response.status_code == 500
     assert "Something went wrong in the app." in response.text and "database on fire" not in response.text
+
+
+@pytest.mark.parametrize("error, says", [
+    (MismatchingStateError(), "Open http://localhost:8000 (exactly that address)"),
+    (OAuthError(error="access_denied"), "cancelled"),
+    (OAuthError(error="invalid_client", description="The OAuth client was not found."), "client was not found"),
+])
+def test_google_errors_are_explained(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OAuthError, says: str) -> None:
+    login = GoogleLogin(make_config(tmp_path))
+
+    async def refuse(request: object) -> None:
+        raise error
+
+    monkeypatch.setattr(login.oauth.google, "authorize_access_token", refuse)  # no network: Google "answers" `error`
+    with pytest.raises(LoginFailed, match=re.escape(says)):
+        asyncio.run(login.finish(None))  # type: ignore[arg-type]  # the request isn't used once refuse() raises

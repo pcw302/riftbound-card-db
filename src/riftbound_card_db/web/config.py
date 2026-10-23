@@ -17,6 +17,9 @@ from riftbound_card_db.paths import DATA_DIR, PROJECT_ROOT, DataPaths
 ENV_FILE = PROJECT_ROOT / ".env"
 REQUIRED = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")
 DEFAULT_PUBLIC_URL = "http://localhost:8000"
+# Every Google OAuth client ID ends like this, e.g. "1234-abcd.apps.googleusercontent.com".
+CLIENT_ID_END = ".apps.googleusercontent.com"
+CLIENT_FIX = "Copy it again from Google Auth Platform → Clients → your client (docs/google-login.md, step 5)."
 
 
 @dataclass(frozen=True)
@@ -62,9 +65,10 @@ def load_config(env_file: Path = ENV_FILE, data_dir: Path = DATA_DIR) -> WebConf
     values.update({key: value for key, value in os.environ.items() if value})
     missing = [key for key in REQUIRED if key not in values]
     if missing:
+        start = f"Fill them in in {env_file}" if env_file.is_file() else f"Copy .env.example to {env_file} and fill it in"
         raise PipelineError(
             f"The web app needs Google sign-in keys; missing: {', '.join(missing)}.",
-            f"Copy .env.example to {env_file} and fill it in; docs/google-login.md shows how to get the keys.",
+            f"{start}; docs/google-login.md shows how to get the keys.",
         )
     public_url = values.get("PUBLIC_URL", DEFAULT_PUBLIC_URL).rstrip("/")
     if not public_url.startswith(("http://localhost", "http://127.0.0.1", "https://")):
@@ -72,6 +76,7 @@ def load_config(env_file: Path = ENV_FILE, data_dir: Path = DATA_DIR) -> WebConf
             f"PUBLIC_URL is {public_url!r}, but Google only signs people in to localhost or https:// addresses.",
             "Use http://localhost:8000 on this computer, or an HTTPS tunnel address for phones (docs/google-login.md).",
         )
+    check_google_keys(values["GOOGLE_CLIENT_ID"], values["GOOGLE_CLIENT_SECRET"])
     return WebConfig(
         google_client_id=values["GOOGLE_CLIENT_ID"],
         google_client_secret=values["GOOGLE_CLIENT_SECRET"],
@@ -79,6 +84,19 @@ def load_config(env_file: Path = ENV_FILE, data_dir: Path = DATA_DIR) -> WebConf
         session_secret=session_secret(data_dir),
         data_dir=data_dir,
     )
+
+
+def check_google_keys(client_id: str, client_secret: str) -> None:
+    """Catch the usual copy-paste mistakes now, with a fix, rather than as Google's vaguer
+    `invalid_client` error after someone has already tried to sign in."""
+    if client_secret.endswith(CLIENT_ID_END):
+        raise PipelineError("GOOGLE_CLIENT_SECRET holds a client ID: the two values are swapped.",
+                            "In .env, put the value ending in .apps.googleusercontent.com in GOOGLE_CLIENT_ID.")
+    if not client_id.endswith(CLIENT_ID_END):
+        raise PipelineError(f"GOOGLE_CLIENT_ID doesn't look like a Google client ID (they end in {CLIENT_ID_END}).",
+                            CLIENT_FIX)
+    if any(character.isspace() for character in client_id + client_secret):
+        raise PipelineError("The Google client ID or secret in .env contains a space or line break.", CLIENT_FIX)
 
 
 def no_login_config(user: str, data_dir: Path = DATA_DIR) -> WebConfig:

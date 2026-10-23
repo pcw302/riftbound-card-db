@@ -45,11 +45,17 @@ These steps follow the current layout (checked October 2026).
    the dialog that opens after Create. Afterwards the console only shows its last four
    characters. If you lose it, open the client, click **Add secret**, put the new one in
    `.env`, then **Disable** and delete the old one.
-7. Put the **Client ID** and **Client secret** in `.env`:
+7. Put the **Client ID** and **Client secret** in `.env` in the project folder (if it
+   doesn't exist yet, make it with `cp .env.example .env`):
 
    ```bash
-   cp .env.example .env    # then edit .env and paste the two values
+   GOOGLE_CLIENT_ID=1234567890-abc123.apps.googleusercontent.com   # the ID ends like this
+   GOOGLE_CLIENT_SECRET=GOCSPX-...
    ```
+
+   `web` checks them when it starts: a missing value, swapped values, an ID that doesn't
+   end in `.apps.googleusercontent.com`, or a stray space stops it with a suggested fix.
+   It also prints the exact redirect URI that must be in step 5's list.
 
    `.env` is gitignored. Never commit it: the client secret proves that a sign-in
    request really comes from this app. A new client can take a few minutes to work;
@@ -75,7 +81,8 @@ These steps follow the current layout (checked October 2026).
 | **Error 403: access_denied** / "has not completed the Google verification process" | That account isn't a test user. Add it under Google Auth Platform → **Audience → Test users**. |
 | **Error 400: redirect_uri_mismatch** | The address the app sent isn't in the client's **Authorized redirect URIs**. It must be exactly `PUBLIC_URL/auth/google` (check `http` vs `https`, the port, and no trailing `/`). Changes can take a few minutes. |
 | **Error 401: invalid_client** | The Client ID or secret in `.env` is wrong or was disabled. Copy the ID again; if the secret is lost, add a new one (step 6). |
-| The app says the keys are missing | `.env` isn't in the project folder or a value is empty: see `.env.example`. |
+| The app says the keys are missing, swapped, or not a client ID | `.env` isn't in the project folder, a value is empty, or it was pasted wrongly: copy both values again (step 5). |
+| The app says the sign-in "came back to a different address" | You opened the app at another address than `PUBLIC_URL` (e.g. `127.0.0.1` instead of `localhost`). Browsers keep the sign-in cookie per address: open exactly `PUBLIC_URL`. |
 
 ## How a Google account becomes a user
 

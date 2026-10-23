@@ -46,6 +46,7 @@ class LoginProvider(Protocol):
 
 class GoogleLogin:
     def __init__(self, config: WebConfig) -> None:
+        self.public_url = config.public_url
         self.oauth = OAuth()
         self.oauth.register(
             "google",
@@ -64,8 +65,19 @@ class GoogleLogin:
         try:
             token = await self.oauth.google.authorize_access_token(request)
         except OAuthError as e:
-            raise LoginFailed(e.description or e.error or "Google refused the sign-in.") from e
+            raise LoginFailed(self.explain(e)) from e
         info = token.get("userinfo") or {}
         if not info.get("sub") or not info.get("email"):
             raise LoginFailed("Google didn't say which account signed in.")
         return Account(subject=str(info["sub"]), email=str(info["email"]), email_verified=bool(info.get("email_verified")))
+
+    def explain(self, error: OAuthError) -> str:
+        """Authlib's message, in words that say what to do, for the failures people actually hit."""
+        if error.error == "mismatching_state":
+            # The random `state` lives in the session cookie, and browsers keep cookies per
+            # address: starting at 127.0.0.1 and coming back to localhost loses it.
+            return (f"The sign-in came back to a different address or browser session. Open {self.public_url} "
+                    "(exactly that address) and sign in again.")
+        if error.error == "access_denied":
+            return "The sign-in was cancelled at Google."
+        return error.description or error.error or "Google refused the sign-in."
