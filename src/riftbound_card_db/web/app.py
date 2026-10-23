@@ -16,7 +16,6 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from starlette.middleware.sessions import SessionMiddleware
 
 from riftbound_card_db.web import scanning
 from riftbound_card_db.web.auth import GoogleLogin, LoginProvider
@@ -24,6 +23,7 @@ from riftbound_card_db.web.config import WebConfig
 from riftbound_card_db.web.deps import AppState
 from riftbound_card_db.web.error_pages import install_error_handlers
 from riftbound_card_db.web.routes import auth, collection, scan, sharing
+from riftbound_card_db.web.sessions import ClockSafeSessionMiddleware
 
 HERE = Path(__file__).parent
 SESSION_DAYS = 30
@@ -36,7 +36,7 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
     # Read back by deps.app_state(), which hands it to routes as a typed `State`.
     app.state.riftdex = AppState(config, config.paths, login or GoogleLogin(config), scanner)
     app.add_middleware(
-        SessionMiddleware,
+        ClockSafeSessionMiddleware,  # Starlette's, but survives the clock stepping back (sessions.py)
         secret_key=config.session_secret,
         max_age=SESSION_DAYS * 24 * 60 * 60,
         # "lax": the browser sends the cookie when Google redirects back here (a normal
