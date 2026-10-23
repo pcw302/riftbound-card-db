@@ -70,3 +70,24 @@ a:focus-visible, button:focus-visible, .row:focus-visible {
   background: rgba(10, 12, 18, .85); border: 1px solid var(--order); color: var(--order);
   border-radius: var(--radius-sm); padding: 0 6px; font-size: var(--fs-xs); font-weight: 700;
 }
+
+/* Bulk add: the list box, and one row per line on the preview */
+textarea { width: 100%; font: inherit; font-family: ui-monospace, monospace; font-size: var(--fs-sm);
+  background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: var(--space-3); }
+textarea:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.field { display: grid; gap: var(--space-2); }
+.badge.danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
+.import-row { display: flex; gap: var(--space-3); align-items: flex-start; }
+.import-row.unsure { border-color: color-mix(in srgb, var(--warning) 45%, var(--border)); }
+.import-thumb { flex: 0 0 56px; }
+.import-thumb img, .import-thumb .empty { width: 56px; aspect-ratio: 5 / 7; object-fit: cover; border-radius: var(--radius-sm); display: grid; place-items: center; }
+.import-body { flex: 1; min-width: 0; display: grid; gap: var(--space-2); }
+.import-body header { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; }
+.import-body .typed { font-family: ui-monospace, monospace; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.import-fields { display: grid; grid-template-columns: 1fr 5em 7em; gap: var(--space-2); }
+.import-fields select { width: 100%; min-width: 0; }
+.import-fields input[type=number] { width: 100%; font: inherit; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-2); }
+@media (max-width: 480px) { .import-fields { grid-template-columns: 1fr 1fr; } .import-fields select:first-child { grid-column: 1 / -1; } }
+.import-list details > summary { list-style: none; width: 100%; }

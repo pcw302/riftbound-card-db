@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Check your list · Riftdex{% endblock %}
+
+{% macro row(r) %}
+{% set n = r.number %}
+{% set p = r.pending %}
+<section class="panel import-row{% if p.status != EXACT %} unsure{% endif %}" id="row-{{ n }}">
+  <div class="import-thumb">
+    {% if r.image %}<img src="/images/{{ r.image }}" alt="" loading="lazy">{% else %}<div class="empty small">?</div>{% endif %}
+  </div>
+  <div class="import-body">
+    <header>
+      <span class="typed">{{ p.text }}</span>
+      {% if p.status == EXACT %}<span class="badge ok">Exact</span>
+      {% elif p.status == CHECK %}<span class="badge warn">Check</span>
+      {% else %}<span class="badge danger">Not found</span>{% endif %}
+    </header>
+    {% if p.how == "close name" %}<p class="small" style="color:var(--warning);margin:0">Did you mean one of these? Pick it to add it.</p>
+    {% elif p.status == CHECK %}<p class="small muted" style="margin:0">{{ r.options|length }} printings share this name: is it the right one?</p>{% endif %}
+    <div class="import-fields">
+      <select name="choice-{{ n }}" aria-label="Card for line {{ p.line }}">
+        {% for card in r.options %}
+        <option value="{{ card.id }}"{% if p.choice == card.id %} selected{% endif %}>{{ card.label() }}</option>
+        {% endfor %}
+        <option value="skip"{% if p.choice is none %} selected{% endif %}>Skip this line</option>
+      </select>
+      <input type="number" name="quantity-{{ n }}" value="{{ p.quantity }}" min="1" max="999" inputmode="numeric"
+        aria-label="Copies for line {{ p.line }}">
+      <select name="finish-{{ n }}" aria-label="Finish for line {{ p.line }}">
+        <option value="normal"{% if p.finish == "normal" %} selected{% endif %}>Normal</option>
+        <option value="foil"{% if p.finish == "foil" %} selected{% endif %}>Foil</option>
+      </select>
+    </div>
+    {% if p.status != EXACT %}
+    <div class="search-row">
+      <input type="search" name="search-{{ n }}" value="{{ p.search }}" placeholder="Not listed? Search by name…" aria-label="Search line {{ p.line }} by name">
+      <button class="btn" type="submit" name="action" value="search-{{ n }}">Search</button>
+    </div>
+    {% if nothing == n %}<p class="small" style="color:var(--warning);margin:0">No card name contains “{{ p.search }}”. Try part of the name.</p>{% endif %}
+    {% endif %}
+  </div>
+</section>
+{% endmacro %}
+
+{% block body %}
+<main class="container">
+  <h1>Check your list</h1>
+  {% set c = preview.counts %}
+  <p class="summary">{{ pending.rows|length }} line{{ "s" if pending.rows|length != 1 }}
+    · {{ c[EXACT] }} exact · {{ c[CHECK] }} to check · {{ c[NOT_FOUND] }} not found
+    {%- if preview.value is not none %} · est. {{ preview.value|money }}{% endif %}</p>
+  {% if pending.ignored %}<p class="small muted">Columns not used: {{ pending.ignored|join(", ") }}.</p>{% endif %}
+
+  <form method="post" class="stack import-list">
+    {% for r in preview.problems %}{{ row(r) }}{% endfor %}
+    {% if preview.exact %}
+      {% if preview.fold_exact %}
+      <details>
+        <summary class="btn">Show all {{ preview.exact|length }} exact matches</summary>
+        <div class="stack">{% for r in preview.exact %}{{ row(r) }}{% endfor %}</div>
+      </details>
+      {% else %}
+      {% for r in preview.exact %}{{ row(r) }}{% endfor %}
+      {% endif %}
+    {% endif %}
+    <div class="sticky-bar">
+      <span class="small muted">{{ preview.copies }} cop{{ "ies" if preview.copies != 1 else "y" }} to add</span>
+      <button class="btn primary" type="submit" name="action" value="save">Add to collection</button>
+    </div>
+  </form>
+</main>
+<script>
+  // Enter in a search box searches for that line instead of adding the whole list.
+  document.querySelectorAll('.import-list input[type="search"]').forEach((box) => box.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") { event.preventDefault(); box.nextElementSibling.click(); }
+  }));
+</script>
+{% endblock %}

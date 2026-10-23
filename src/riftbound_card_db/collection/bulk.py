@@ -76,6 +76,16 @@ class Match:
     status: str  # EXACT, CHECK or NOT_FOUND
     how: str  # what matched: "product id", "code", "name", "close name" or ""
 
+    @property
+    def best_guess(self) -> str | None:
+        """The card to add unless the person picks another; None = skip the line.
+
+        A close name is only a suggestion ("Did you mean ...?"): a typo can just as well
+        be another card, so it is never added without the person choosing it."""
+        if not self.card_ids or self.how == "close name":
+            return None
+        return self.card_ids[0]
+
 
 def check_size(data: str | bytes) -> None:
     size = len(data.encode("utf-8")) if isinstance(data, str) else len(data)

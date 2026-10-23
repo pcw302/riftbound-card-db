@@ -28,7 +28,8 @@ router = APIRouter()
 
 
 def collection_page(request: Request, paths: DataPaths, user: User, con: sqlite3.Connection, owner: int,
-                    owner_name: str, level: str, filters: view.Filters, added: int | None) -> Response:
+                    owner_name: str, level: str, filters: view.Filters, added: int | None,
+                    imported: int | None = None) -> Response:
     """My collection and someone else's share one page; `level` decides the edit controls."""
     owned = load_owned(con, user.id, owner, paths.catalog_db, paths.prices_db)
     tiles = view.make_tiles(owned.quantities, owned.details, paths.images, owned.finishes, owned.prices)
@@ -43,7 +44,7 @@ def collection_page(request: Request, paths: DataPaths, user: User, con: sqlite3
         title="My collection" if mine else f"{owner_name}'s collection", mine=mine, owner_name=owner_name,
         level=level, tiles=shown, filters=filters, total_unique=len(tiles),
         shown_copies=sum(t.quantity for t in shown), missing=owned.missing,
-        domains=view.DOMAINS, types=view.TYPES, sorts=view.SORTS, added=added,
+        domains=view.DOMAINS, types=view.TYPES, sorts=view.SORTS, added=added, imported=imported,
         value=value, shown_value=shown_value, prices_from=owned.prices_from,
     )
 
@@ -56,8 +57,9 @@ def collection(
     con: Database,
     filters: CollectionFilters,
     added: int | None = None,  # set by the review page after a scan is saved
+    imported: int | None = None,  # set by the bulk-add preview: copies added from a list
 ) -> Response:
-    return collection_page(request, st.paths, user, con, user.id, user.name, "edit", filters, added)
+    return collection_page(request, st.paths, user, con, user.id, user.name, "edit", filters, added, imported)
 
 
 @router.get("/u/{owner_name}")

@@ -1,12 +1,13 @@
-"""Collection commands: scan, identify, collection, remove, user and share."""
+"""Collection commands: scan, identify, collection, import, remove, user and share."""
 
 import argparse
 from pathlib import Path
 
 from riftbound_card_db.catalog.lookup import CardInfo, card_details, search_by_name
+from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.catalog.prices import card_prices, finish_for
 from riftbound_card_db.cli.common import acting_users, make_detector, make_reader
-from riftbound_card_db.collection import db
+from riftbound_card_db.collection import bulk, db
 from riftbound_card_db.collection.owned import load_owned
 from riftbound_card_db.collection.scan import (
     draw_outlines,
@@ -146,6 +147,67 @@ def find_in_collection(owned: dict[str, int], details: dict[str, CardInfo], text
         if info is not None and wanted in info.name.lower():
             matches.append(card_id)
     return matches
+
+
+def cmd_import(args: argparse.Namespace, paths: DataPaths) -> None:
+    """Bulk add from a .txt list or a .csv file (docs/bulk-add-plan.md): show what each
+    line matched, then add after asking (or straight away with --auto, exact matches only)."""
+    con = db.connect(paths.collection_db)
+    viewer, owner, owner_name = acting_users(con, args)
+    if not args.dry_run:
+        db.require(db.can_edit(con, viewer, owner), "change this collection")  # before reading the list
+    path = Path(args.file)
+    try:
+        data = path.read_bytes()
+    except OSError as e:
+        raise PipelineError(f"Can't read {path}: {e.strerror}.", "Check the file name and folder.") from None
+    is_csv = path.suffix.lower() == ".csv"
+    if is_csv:
+        lines, ignored = bulk.read_csv(data)
+    else:
+        lines, ignored = bulk.read_text(data.decode("utf-8-sig", errors="replace")), []
+    matches = bulk.match_lines(lines, CardMatcher(paths.catalog_db))
+    details = card_details(paths.catalog_db, [m.card_ids[0] for m in matches if m.card_ids])
+
+    for m in matches:
+        if not m.card_ids:
+            print(f"  {m.status:<10} line {m.line.number}: {m.line.text}")
+            continue
+        foil = " foil" if m.line.finish == "foil" else ""
+        note = ""
+        if m.best_guess is None:
+            note = "  (did you mean? not added unless chosen)"
+        elif len(m.card_ids) > 1:
+            note = f"  (likeliest of {len(m.card_ids)} printings)"
+        print(f"  {m.status:<10} {m.line.quantity}{foil} x {details[m.card_ids[0]].label()}{note}  <- {m.line.text}")
+    counts = {status: sum(1 for m in matches if m.status == status) for status in (bulk.EXACT, bulk.CHECK, bulk.NOT_FOUND)}
+    print(f"{len(matches)} lines: {counts[bulk.EXACT]} exact, {counts[bulk.CHECK]} to check, {counts[bulk.NOT_FOUND]} not found.")
+    if ignored:
+        print(f"Columns not used: {', '.join(ignored)}.")
+    if args.dry_run:
+        return
+
+    if args.auto:
+        chosen = [m for m in matches if m.status == bulk.EXACT]
+    else:
+        chosen = [m for m in matches if m.best_guess]
+        total = sum(m.line.quantity for m in chosen)
+        question = (f"Add {total} copies to the collection of {owner_name!r}? Lines to check use the likeliest "
+                    "printing; close names and lines not found are skipped. [y/N] ")
+        if not chosen or input(question).strip().lower() not in ("y", "yes"):
+            print("Nothing added. (Change the list, or use the web app's preview to pick each card.)")
+            return
+    # The same finish rule as scanning and the web preview: a foil-only card is saved as foil.
+    prices = card_prices(paths.prices_db, paths.catalog_db, [m.card_ids[0] for m in chosen])
+    copies: dict[tuple[str, str], int] = {}
+    for m in chosen:
+        key = (m.card_ids[0], finish_for(prices, m.card_ids[0], m.line.finish))
+        copies[key] = copies.get(key, 0) + m.line.quantity
+    if not copies:
+        print("Nothing added: no line matched exactly.")
+        return
+    db.save_import(con, viewer, owner, copies, "csv" if is_csv else "text", len(lines), paths.catalog_db)
+    print(f"Added {sum(copies.values())} copies to the collection of {owner_name!r}.")
 
 
 def cmd_remove(args: argparse.Namespace, paths: DataPaths) -> None:

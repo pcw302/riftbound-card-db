@@ -158,3 +158,60 @@ def test_foil_copies_in_scan_less_commands(data_dir: Path, capsys: pytest.Captur
     assert run(data_dir, "remove", "rebel", "--foil") == 0
     assert "Removed 1 foil x Jinx - Rebel (TST #1, Common); 0 foil left" in capsys.readouterr().out
     assert db.collection_finishes(con, me, me)["c1"] == {"normal": 2}
+
+
+# --- import (bulk add) -------------------------------------------------------------------
+
+
+def write_list(tmp_path: Path, text: str, name: str = "list.txt") -> str:
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def test_import_dry_run_shows_the_preview_and_saves_nothing(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(data_dir, "import", write_list(tmp_path, "2 Lux\nJinx - Rebl\nNope"), "--dry-run") == 0
+    out = capsys.readouterr().out
+    assert "exact" in out and "Lux" in out
+    assert "check" in out and "Jinx - Rebel" in out  # close name: a suggestion
+    assert "not found" in out and "Nope" in out
+    assert "3 lines: 1 exact, 1 to check, 1 not found" in out
+    con = db.connect(data_dir / "collection.db")
+    me = db.user_id(con, "me")
+    assert db.collection(con, me, me) == {"c1": 2, "c3": 1}
+
+
+def test_import_auto_adds_exact_matches_only(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "import", write_list(tmp_path, "2 Lux foil\nJinx - Rebl"), "--auto") == 0
+    assert "Added 2 copies" in capsys.readouterr().out
+    con = db.connect(data_dir / "collection.db")
+    me = db.user_id(con, "me")
+    assert db.collection_finishes(con, me, me) == {"c1": {"normal": 2}, "c3": {"normal": 1, "foil": 2}}
+    assert db.recent_imports(con, me, me)[0].source == "text"
+
+
+def test_import_asks_before_adding(
+    data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    csv = write_list(tmp_path, "Quantity,Name\n1,Jinx - Loose Cannon\n", "list.csv")
+    monkeypatch.setattr("builtins.input", lambda prompt: "n")
+    assert run(data_dir, "import", csv, "--user", "alex") == 0
+    assert "Nothing added" in capsys.readouterr().out
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    assert run(data_dir, "import", csv, "--user", "alex") == 0
+    con = db.connect(data_dir / "collection.db")
+    alex = db.user_id(con, "alex")
+    assert db.collection(con, alex, alex) == {"c2": 1}
+    assert db.recent_imports(con, alex, alex)[0].source == "csv"
+
+
+def test_import_into_someone_elses_collection_needs_edit(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "import", write_list(tmp_path, "Lux"), "--auto", "--user", "alex", "--owner", "me") == 1
+    assert "permission to change" in capsys.readouterr().err
+
+
+def test_import_missing_file(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "import", str(tmp_path / "nope.txt")) == 1
+    assert "No such file" in capsys.readouterr().err

@@ -25,6 +25,7 @@ from riftbound_card_db.cli.catalog import (
 from riftbound_card_db.cli.collection import (
     cmd_collection,
     cmd_identify,
+    cmd_import,
     cmd_remove,
     cmd_scan,
     cmd_share,
@@ -112,6 +113,13 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
     p.add_argument("--owner", help="show this user's collection instead (needs permission)")
 
+    p = sub.add_parser("import", help="add a list of cards (.txt, one per line, or .csv) to a collection")
+    p.add_argument("file", help="the list: lines like '3x Jinx - Loose Cannon' or 'OGN-202 foil', or a CSV export")
+    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is adding (default: {db.DEFAULT_USER})")
+    p.add_argument("--owner", help="add to this user's collection instead (needs 'edit' permission)")
+    p.add_argument("--auto", action="store_true", help="don't ask: add exact matches only, list the rest")
+    p.add_argument("--dry-run", action="store_true", help="only show what each line matched")
+
     p = sub.add_parser("remove", help="remove copies of a card from a collection")
     p.add_argument("card", help="the card's name (or part of it), or its card id")
     p.add_argument("--count", type=positive_int, default=1, help="how many copies to remove (default: 1)")
@@ -169,6 +177,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, DataPaths], object]] = {
     "scan": cmd_scan,
     "identify": cmd_identify,
     "collection": cmd_collection,
+    "import": cmd_import,
     "remove": cmd_remove,
     "user": cmd_user,
     "share": cmd_share,

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Add a list · Riftdex{% endblock %}
+{% block body %}
+<main class="container">
+  <h1>Add a list</h1>
+  <p class="muted">Already have a collection? Paste it, or upload a CSV, instead of photographing every card.
+    You'll check the matches before anything is added.</p>
+  <form method="post" action="/add" enctype="multipart/form-data" class="stack">
+    <label class="field">
+      <span class="small muted">One card per line</span>
+      <textarea name="list" rows="10" spellcheck="false"
+        placeholder="3x Jinx - Loose Cannon&#10;OGN-202 foil&#10;2 Lunar Boon"></textarea>
+    </label>
+    <details class="small muted">
+      <summary>What can a line look like?</summary>
+      <ul class="tips">
+        <li>A name: <code>Jinx - Loose Cannon</code>, with a quantity before or after: <code>3x …</code>, <code>… x3</code></li>
+        <li>A printed code: <code>OGN-202</code> or <code>OGN 202/298</code></li>
+        <li><code>foil</code> anywhere on the line for foil copies</li>
+        <li>Lines starting with <code>#</code> or <code>//</code> are ignored</li>
+      </ul>
+    </details>
+    <p class="small muted">or upload a CSV (for example the TCGplayer app's collection export):
+      <input type="file" name="file" accept=".csv,text/csv"></p>
+    <button class="btn primary" type="submit">Check the list</button>
+  </form>
+</main>
+{% endblock %}

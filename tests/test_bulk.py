@@ -167,3 +167,11 @@ def test_a_line_of_text_matches_end_to_end(matcher: CardMatcher) -> None:
     assert [(m.line.quantity, m.line.finish, m.status, m.card_ids) for m in matches] == [
         (3, "foil", EXACT, ["c3"]), (1, "normal", EXACT, ["c4"]), (1, "normal", NOT_FOUND, []),
     ]
+
+
+def test_best_guess_is_never_a_close_name(matcher: CardMatcher) -> None:
+    exact, printings, close, missing = match_lines(read_text("OGN-251\nJinx - Loose Cannon\nLunar Bon\nPikachu"), matcher)
+    assert exact.best_guess == "c3"
+    assert printings.best_guess == "c3"  # several printings: the likeliest one
+    assert close.best_guess is None  # a typo might be another card: the person must pick it
+    assert missing.best_guess is None

@@ -38,6 +38,7 @@ class DataPaths:
         # Scanning
         self.scans = root / "scans"  # photos of saved scans
         self.pending_scans = root / "pending_scans"  # web scans waiting for review
+        self.pending_imports = root / "pending_imports"  # bulk-add lists waiting for review
         self.identify_result = root / "identify_result.jpg"
         # Benchmarks and training
         self.real_photos = root / "real_photos"
