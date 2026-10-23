@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ set_name }} · Add a set · Riftdex{% endblock %}
+{% block body %}
+<main class="container">
+  <h1>{{ set_name }}</h1>
+  <p class="muted">Type how many copies you have of each card. Empty boxes add nothing.
+    <a href="/add">Other sets</a></p>
+  {% if error %}<div class="panel error-box" role="alert"><p style="margin:0">{{ error }}</p></div>{% endif %}
+  <form method="post" class="set-list">
+    {% for card in cards %}
+    {% set have = owned.get(card.id, {}) %}
+    <div class="set-row">
+      <span class="num small muted">#{{ card.collector_number }}</span>
+      <div class="grow"><b>{{ card.name }}</b>
+        <div class="small muted">{{ card.rarity }}
+          {%- if have %} · You have {{ have.get("normal", 0) + have.get("foil", 0) }}{% endif %}</div></div>
+      {% for finish in finishes %}
+      {% set key = finish ~ "-" ~ card.id %}
+      <label class="count-box"><span class="small muted">{{ finish|capitalize }}</span>
+        <input type="number" name="{{ key }}" value="{{ values.get(key, "") }}" min="0" max="999" inputmode="numeric"
+          placeholder="0" aria-label="{{ card.name }}, {{ finish }} copies"></label>
+      {% endfor %}
+    </div>
+    {% endfor %}
+    <div class="sticky-bar">
+      <span class="small muted" id="set-count"></span>
+      <button class="btn primary" type="submit">Add to collection</button>
+    </div>
+  </form>
+</main>
+<script>
+  // Show how many copies the boxes add up to.
+  const form = document.querySelector(".set-list");
+  function count() {
+    let total = 0;
+    form.querySelectorAll('input[type="number"]').forEach((box) => { total += parseInt(box.value, 10) || 0; });
+    document.getElementById("set-count").textContent = `${total} cop${total === 1 ? "y" : "ies"} to add`;
+  }
+  form.addEventListener("input", count);
+  count();
+</script>
+{% endblock %}

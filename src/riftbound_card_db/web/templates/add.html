@@ -24,5 +24,15 @@
       <input type="file" name="file" accept=".csv,text/csv"></p>
     <button class="btn primary" type="submit">Check the list</button>
   </form>
+  {% if sets %}
+  <h2>Or fill in a set</h2>
+  <p class="small muted">Every card of one set with a Normal and a Foil box: quickest for a binder sorted by set.</p>
+  <div class="rows">
+    {% for s in sets %}
+    <a class="row" href="/add/set/{{ s.set_id }}"><div class="grow"><b>{{ s.name }}</b>
+      <div class="small muted">{{ s.set_id }} · {{ s.cards }} cards</div></div><span aria-hidden="true">→</span></a>
+    {% endfor %}
+  </div>
+  {% endif %}
 </main>
 {% endblock %}

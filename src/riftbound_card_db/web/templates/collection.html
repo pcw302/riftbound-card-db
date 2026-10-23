@@ -62,7 +62,8 @@
   <div class="banner added" role="status"><span class="small">Scan saved: {{ added }} card{{ "s" if added != 1 }} added to your collection.</span></div>
   {% endif %}
   {% if imported is not none %}
-  <div class="banner added" role="status"><span class="small">List added: {{ imported }} cop{{ "ies" if imported != 1 else "y" }} added to your collection.</span></div>
+  <div class="banner added" role="status"><span class="small">List added: {{ imported }} cop{{ "ies" if imported != 1 else "y" }} added to your collection.
+    Added the wrong thing? <a href="/settings#imports">Undo it in Settings</a>.</span></div>
   {% endif %}
 
   {% if missing %}

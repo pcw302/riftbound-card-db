@@ -90,3 +90,35 @@ def search_by_name(catalog_db: Path, text: str, limit: int = 10) -> list[CardInf
         return cards_from_rows(con, rows.fetchall())
     finally:
         con.close()
+
+
+@dataclass(frozen=True)
+class SetInfo:
+    set_id: str  # e.g. "OGN"
+    name: str  # e.g. "Origins"
+    cards: int  # cards of this set in the catalog
+
+
+def all_sets(catalog_db: Path) -> list[SetInfo]:
+    """Every set that has cards, newest first (the one people are most likely adding)."""
+    con = open_catalog(catalog_db)
+    try:
+        rows = con.execute(
+            "SELECT s.set_id, s.name, count(*) FROM sets s JOIN cards c USING (set_id) "
+            "GROUP BY s.set_id ORDER BY s.published_on DESC, s.set_id"
+        )
+        return [SetInfo(*row) for row in rows]
+    finally:
+        con.close()
+
+
+def cards_in_set(catalog_db: Path, set_id: str) -> list[CardInfo]:
+    """The set's cards in collector-number order, as in a binder; [] for an unknown set."""
+    con = open_catalog(catalog_db)
+    try:
+        rows = con.execute(
+            f"SELECT {COLUMNS} FROM cards WHERE set_id = ? ORDER BY collector_number, riftbound_id, name", (set_id,)
+        )
+        return cards_from_rows(con, rows.fetchall())
+    finally:
+        con.close()

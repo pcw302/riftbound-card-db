@@ -303,7 +303,9 @@ def test_undo_removes_exactly_what_the_import_added(con: sqlite3.Connection, sma
 def test_undo_is_refused_after_a_day(con: sqlite3.Connection, small_catalog_db: Path) -> None:
     me = db.user_id(con, "me")
     import_id = db.save_import(con, me, me, {("c1", "normal"): 1}, "text", 1, small_catalog_db)
+    assert db.recent_imports(con, me, me)[0].can_undo()
     con.execute("UPDATE imports SET created_at = '2020-01-01T00:00:00+00:00'")
+    assert not db.recent_imports(con, me, me)[0].can_undo()  # Settings hides its Undo button
     with pytest.raises(PipelineError, match="more than a day"):
         db.undo_import(con, me, import_id)
     assert db.collection(con, me, me) == {"c1": 1}

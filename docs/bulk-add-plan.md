@@ -1,7 +1,7 @@
 # Bulk add plan
 
 **Goal:** let people add an existing collection (often hundreds or thousands of cards)
-without photographing every card. Status: **steps 1–3 done** (`collection/bulk.py`: reading and matching; schema v5 with `db.save_import` / `undo_import`; `/add` + preview and the `import` command). Decided while building: a close name is never pre-chosen (the row starts on Skip); a name with several printings starts on the likeliest (`CardMatcher.best_guess_first`); bulk add goes into your own collection only, like scanning. Built after the refactor in
+without photographing every card. Status: **all 5 steps done** (`collection/bulk.py`: reading and matching; schema v5 with `db.save_import` / `undo_import`; `/add` + preview and the `import` command). Decided while building: a close name is never pre-chosen (the row starts on Skip); a name with several printings starts on the likeliest (`CardMatcher.best_guess_first`); bulk add goes into your own collection only, like scanning; filling in a set skips the preview (every box is already one exact card) and a mistyped box brings the page back with every count kept. Built after the refactor in
 [refactor-plan.md](refactor-plan.md), which prepares the code for it.
 
 ## Three ways in, one review step

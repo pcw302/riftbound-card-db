@@ -547,6 +547,11 @@ class ImportRecord:
     created_at: str
     undone_at: str | None
 
+    def can_undo(self, now: datetime | None = None) -> bool:
+        """Not undone yet, and still within UNDO_WINDOW."""
+        age = (now or datetime.now(timezone.utc)) - datetime.fromisoformat(self.created_at)
+        return self.undone_at is None and age <= UNDO_WINDOW
+
 
 def save_import(
     con: sqlite3.Connection,

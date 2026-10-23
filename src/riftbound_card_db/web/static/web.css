@@ -91,3 +91,12 @@ textarea:focus-visible { outline: 2px solid var(--accent-hover); outline-offset:
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-2); }
 @media (max-width: 480px) { .import-fields { grid-template-columns: 1fr 1fr; } .import-fields select:first-child { grid-column: 1 / -1; } }
 .import-list details > summary { list-style: none; width: 100%; }
+
+/* Fill in a set: one compact row per card with a Normal and a Foil box */
+.set-list { display: grid; gap: var(--space-1); }
+.set-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.set-row .num { width: 3.2em; flex: none; font-variant-numeric: tabular-nums; }
+.set-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.count-box { display: grid; justify-items: center; gap: 2px; flex: none; }
+.count-box input { width: 4.2em; font: inherit; text-align: center; background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-2) 0; }

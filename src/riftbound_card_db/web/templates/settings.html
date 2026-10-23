@@ -38,6 +38,31 @@
       </div>
     </form>
 
+    <div class="panel" id="imports">
+      <h2>Recent imports</h2>
+      {% if undone is not none %}<div class="banner added" role="status"><span class="small">Undone: {{ undone }} cop{{ "ies" if undone != 1 else "y" }} removed from your collection.</span></div>{% endif %}
+      {% if imports %}
+      <p class="small muted">Lists and sets you added. An import can be undone for a day: it removes the copies it added that are still there.</p>
+      <div class="rows">
+        {% for i in imports %}
+        <div class="row">
+          <div class="grow"><b>{{ {"text": "Pasted list", "csv": "CSV file", "set": "Set"}[i.source] }}</b>
+            <div class="small muted">{{ i.created_at[:16]|replace("T", " ") }} UTC · {{ i.copies }} cop{{ "ies" if i.copies != 1 else "y" }}
+              {%- if i.added_by != user.name %} · by {{ i.added_by }}{% endif %}</div></div>
+          {% if i.undone_at %}<span class="badge warn">Undone</span>
+          {% elif i.can_undo() %}
+          <form class="inline-form" method="post" action="/undo-import/{{ i.id }}">
+            <button class="btn danger" type="submit">Undo</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="small muted">Nothing yet. <a href="/add">Add a list</a> of cards you already own.</p>
+      {% endif %}
+    </div>
+
     <div class="panel">
       <h2>Account</h2>
       {% if no_login %}

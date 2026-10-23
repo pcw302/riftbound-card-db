@@ -1,4 +1,4 @@
-"""Collections shared with me, Settings (who I share with), and test mode's user switch."""
+"""Collections shared with me, Settings (who I share with, recent imports), and test mode's user switch."""
 
 import sqlite3
 from typing import Annotated
@@ -25,17 +25,19 @@ def shared(request: Request, user: SignedIn, con: Database) -> Response:
 
 
 def settings_page(request: Request, config: WebConfig, user: User, con: sqlite3.Connection,
-                  error: str | None = None, status_code: int = 200) -> Response:
+                  error: str | None = None, status_code: int = 200, undone: int | None = None) -> Response:
     test_mode = config.no_login_user is not None
     return page(request, "settings.html", user, status_code=status_code, active="settings",
                 no_login=test_mode, shares=db.shares_of(con, user.id), error=error,
+                imports=db.recent_imports(con, user.id, user.id), undone=undone,
                 # Only in test mode: who to switch to. A real app never lists every user.
                 test_users=db.user_names(con) if test_mode else [])
 
 
 @router.get("/settings")
-def settings(request: Request, st: State, user: SignedIn, con: Database) -> Response:
-    return settings_page(request, st.config, user, con)
+def settings(request: Request, st: State, user: SignedIn, con: Database, undone: int | None = None) -> Response:
+    """undone: set after undoing an import, the number of copies it removed."""
+    return settings_page(request, st.config, user, con, undone=undone)
 
 
 @router.post("/share")

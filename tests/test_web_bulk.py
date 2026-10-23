@@ -127,3 +127,85 @@ def test_someone_elses_preview_is_not_found(client: TestClient, google: FakeGoog
     sign_in(client)
     assert client.get(preview).status_code == 404
     assert client.post(preview, data={"action": "save"}).status_code == 404
+
+
+# --- Fill in a set -----------------------------------------------------------------------
+
+
+def test_add_page_links_to_each_set(client: TestClient) -> None:
+    assert 'href="/add/set/TST"' in client.get("/add").text
+
+
+def test_set_page_has_a_normal_and_foil_box_per_card(client: TestClient) -> None:
+    html = client.get("/add/set/TST").text
+    for card_id in ("c1", "c2", "c3", "c7"):
+        assert f'name="normal-{card_id}"' in html and f'name="foil-{card_id}"' in html
+
+
+def test_filling_in_a_set_adds_the_counts(client: TestClient, tmp_path: Path) -> None:
+    response = client.post("/add/set/TST", data={"normal-c3": "2", "foil-c7": "1", "normal-c1": "", "foil-c1": "0"},
+                           follow_redirects=False)
+    assert response.headers["location"] == "/collection?imported=3"
+    assert collection_of(tmp_path) == {"c3": {"normal": 2}, "c7": {"foil": 1}}
+    con = db.connect(tmp_path / "collection.db")
+    alex = db.user_id(con, "alex")
+    assert db.recent_imports(con, alex, alex)[0].source == "set"
+
+
+def test_set_page_shows_what_you_already_have(client: TestClient) -> None:
+    client.post("/add/set/TST", data={"normal-c3": "2"})
+    assert "You have 2" in client.get("/add/set/TST").text
+
+
+def test_set_counts_must_be_numbers(client: TestClient, tmp_path: Path) -> None:
+    response = client.post("/add/set/TST", data={"normal-c3": "two"})
+    assert response.status_code == 400
+    assert "0 to 999" in response.text
+    assert client.post("/add/set/TST", data={"normal-c3": ""}).status_code == 400  # nothing filled in
+    assert collection_of(tmp_path) == {}
+
+
+def test_unknown_set_is_not_found(client: TestClient) -> None:
+    assert client.get("/add/set/NOPE").status_code == 404
+    assert client.post("/add/set/NOPE", data={"normal-c3": "1"}).status_code == 404
+
+
+def test_cards_from_another_set_are_ignored(client: TestClient, tmp_path: Path) -> None:
+    client.post("/add/set/TST", data={"normal-c3": "1", "normal-zzz": "5"})
+    assert collection_of(tmp_path) == {"c3": {"normal": 1}}
+
+
+# --- Recent imports and undo -------------------------------------------------------------
+
+
+def import_id(tmp_path: Path) -> int:
+    con = db.connect(tmp_path / "collection.db")
+    alex = db.user_id(con, "alex")
+    return db.recent_imports(con, alex, alex)[0].id
+
+
+def test_settings_lists_recent_imports_with_undo(client: TestClient, tmp_path: Path) -> None:
+    client.post(paste(client, "2 OGN-251\n"), data={"action": "save"})
+    html = client.get("/settings").text
+    assert "Recent imports" in html and "2 copies" in html
+    assert f'action="/undo-import/{import_id(tmp_path)}"' in html
+
+
+def test_undo_removes_the_imported_copies(client: TestClient, tmp_path: Path) -> None:
+    client.post(paste(client, "2 OGN-251\n"), data={"action": "save"})
+    response = client.post(f"/undo-import/{import_id(tmp_path)}", follow_redirects=False)
+    assert response.headers["location"] == "/settings?undone=2"
+    assert collection_of(tmp_path) == {}
+    html = client.get("/settings?undone=2").text
+    assert "Undone" in html and "2 copies removed" in html
+    assert f'action="/undo-import/' not in html  # can't be undone twice
+
+
+def test_someone_else_cannot_undo_my_import(client: TestClient, google: FakeGoogle, tmp_path: Path) -> None:
+    client.post(paste(client, "OGN-251\n"), data={"action": "save"})
+    number = import_id(tmp_path)
+    client.post("/logout")
+    google.account = Account("google-2", "sam@example.com", email_verified=True)
+    sign_in(client)
+    assert client.post(f"/undo-import/{number}").status_code == 404
+    assert collection_of(tmp_path) == {"c3": {"normal": 1}}

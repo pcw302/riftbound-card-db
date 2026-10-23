@@ -4,11 +4,11 @@ from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
-from riftbound_card_db.catalog.lookup import search_by_name
+from riftbound_card_db.catalog.lookup import all_sets, cards_in_set, search_by_name
 from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.catalog.prices import card_prices, finish_for
 from riftbound_card_db.collection import bulk, db
-from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.errors import NotFound, PipelineError
 from riftbound_card_db.web import importing
 from riftbound_card_db.web.deps import Database, SignedIn, State, page
 
@@ -16,8 +16,8 @@ router = APIRouter()
 
 
 @router.get("/add")
-def add_page(request: Request, user: SignedIn) -> Response:
-    return page(request, "add.html", user, active="scan")
+def add_page(request: Request, st: State, user: SignedIn) -> Response:
+    return page(request, "add.html", user, active="scan", sets=all_sets(st.paths.catalog_db))
 
 
 @router.post("/add")
@@ -109,3 +109,69 @@ async def preview_submit(request: Request, token: str, st: State, user: SignedIn
     db.save_import(con, user.id, pending.owner_id, copies, pending.source, len(pending.rows), paths.catalog_db)
     importing.finish_import(pending_dir, pending)
     return RedirectResponse(f"/collection?imported={sum(copies.values())}", status_code=303)
+
+
+# --- Fill in a set ------------------------------------------------------------------------
+# Every card of one set with a Normal and a Foil box: the quickest way to enter a binder
+# sorted by set. Each box already names one exact card, so there is nothing to match and
+# no preview: the counts are added straight away (and can be undone in Settings).
+
+
+def set_page(request: Request, st: State, user: SignedIn, con: Database, set_id: str,
+             values: dict[str, str] | None = None, error: str | None = None, status_code: int = 200) -> Response:
+    cards = cards_in_set(st.paths.catalog_db, set_id)
+    if not cards:
+        raise NotFound(f"There is no set {set_id!r} in the catalog.", "Pick a set on the Add a list page.")
+    name = next((s.name for s in all_sets(st.paths.catalog_db) if s.set_id == set_id), set_id)
+    return page(request, "add_set.html", user, status_code=status_code, active="scan", set_id=set_id, set_name=name,
+                cards=cards, owned=db.collection_finishes(con, user.id, user.id), values=values or {}, error=error,
+                finishes=db.FINISHES)
+
+
+@router.get("/add/set/{set_id}")
+def add_set_page(request: Request, set_id: str, st: State, user: SignedIn, con: Database) -> Response:
+    return set_page(request, st, user, con, set_id)
+
+
+@router.post("/add/set/{set_id}")
+async def add_set(request: Request, set_id: str, st: State, user: SignedIn, con: Database) -> Response:
+    paths = st.paths
+    cards = cards_in_set(paths.catalog_db, set_id)
+    if not cards:
+        raise NotFound(f"There is no set {set_id!r} in the catalog.", "Pick a set on the Add a list page.")
+    form = await request.form()
+    # Only this set's boxes are read; anything else in the form is ignored.
+    values = {f"{finish}-{card.id}": str(form.get(f"{finish}-{card.id}") or "").strip()
+              for card in cards for finish in db.FINISHES}
+    counts: dict[tuple[str, str], int] = {}
+    for card in cards:
+        for finish in db.FINISHES:
+            text = values[f"{finish}-{card.id}"]
+            if not text:
+                continue
+            if not text.isdigit() or int(text) > bulk.MAX_COPIES:
+                # The page comes back with every box as typed, so one typo doesn't lose a whole set.
+                error = f"{card.label()}: “{text}” isn't a number of {finish} copies. Use a whole number from 0 to {bulk.MAX_COPIES}."
+                return set_page(request, st, user, con, set_id, values, error, status_code=400)
+            if int(text) > 0:
+                counts[(card.id, finish)] = int(text)
+    if not counts:
+        return set_page(request, st, user, con, set_id, values, "No counts were filled in: type how many copies "
+                        "you have in a card's Normal or Foil box.", status_code=400)
+    # The same finish rule as scanning: a card sold only in foil is never saved as normal.
+    prices = card_prices(paths.prices_db, paths.catalog_db, [card_id for card_id, _ in counts])
+    copies: dict[tuple[str, str], int] = {}
+    for (card_id, finish), count in counts.items():
+        key = (card_id, finish_for(prices, card_id, finish))
+        copies[key] = copies.get(key, 0) + count
+    db.save_import(con, user.id, user.id, copies, "set", len(counts), paths.catalog_db)
+    return RedirectResponse(f"/collection?imported={sum(copies.values())}", status_code=303)
+
+
+# --- Undo (listed on Settings) --------------------------------------------------------------
+
+
+@router.post("/undo-import/{import_id}")
+def undo(import_id: int, user: SignedIn, con: Database) -> Response:
+    removed = db.undo_import(con, user.id, import_id)  # checks it's yours (or shared for editing) and recent
+    return RedirectResponse(f"/settings?undone={removed}", status_code=303)
