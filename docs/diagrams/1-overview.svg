@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa3b5"/></marker><marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b7cf6"/></marker></defs>
+<rect width="1920" height="1080" fill="#0f1117"/>
+<text x="100" y="105" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="50" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Riftbound Card DB: the whole pipeline</text>
+<text x="100" y="152" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="25" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Photograph your cards → each one is identified → added to your collection</text>
+<text x="100" y="228" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="bold" fill="#8b7cf6" text-anchor="start" letter-spacing="2.5">① BUILD THE CATALOG · WHEN A NEW SET COMES OUT</text>
+<rect x="100" y="248" width="300" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="100" y="248" width="300" height="8" rx="4" fill="#4aa3f0"/>
+<text x="124" y="307" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Riftcodex API</text>
+<text x="124" y="352" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Every official card</text>
+<text x="124" y="384" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">and set, as JSON</text>
+<rect x="455" y="248" width="300" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="455" y="248" width="300" height="8" rx="4" fill="#b36bf0"/>
+<text x="479" y="307" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Fetch &amp; check</text>
+<text x="479" y="352" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Saved untouched,</text>
+<text x="479" y="384" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">checksummed,</text>
+<text x="479" y="416" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">validated</text>
+<path d="M810,270 L810,426 A150.0,22 0 0 0 1110,426 L1110,270" fill="#161a23" stroke="#4fc38a" stroke-width="3"/>
+<ellipse cx="960.0" cy="270" rx="150.0" ry="22" fill="#1e2330" stroke="#4fc38a" stroke-width="3"/>
+<text x="960.0" y="334" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="28" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">catalog.db</text>
+<text x="960.0" y="374" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">1,320 cards</text>
+<text x="960.0" y="404" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">8 sets</text>
+<rect x="1165" y="248" width="300" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1165" y="248" width="300" height="8" rx="4" fill="#f59a3d"/>
+<text x="1189" y="307" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Card pictures</text>
+<text x="1189" y="352" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">1,172 official</text>
+<text x="1189" y="384" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">images, 520 px</text>
+<rect x="1520" y="248" width="300" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1520" y="248" width="300" height="8" rx="4" fill="#e8c547"/>
+<text x="1544" y="307" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">CLIP index</text>
+<text x="1544" y="352" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">512 numbers that</text>
+<text x="1544" y="384" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">describe each picture</text>
+<path d="M404,348.0 L449,348.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M759,348.0 L804,348.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1114,348.0 L1159,348.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1469,348.0 L1514,348.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="100" y="658" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="bold" fill="#8b7cf6" text-anchor="start" letter-spacing="2.5">② SCAN CARDS · EVERY PHOTO</text>
+<rect x="100" y="678" width="300" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="100" y="678" width="300" height="8" rx="4" fill="#4aa3f0"/>
+<text x="124" y="737" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Phone photo</text>
+<text x="124" y="782" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Several cards,</text>
+<text x="124" y="814" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">any angle</text>
+<rect x="455" y="678" width="300" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="455" y="678" width="300" height="8" rx="4" fill="#b36bf0"/>
+<text x="479" y="737" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Find the cards</text>
+<text x="479" y="782" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">AI detector draws</text>
+<text x="479" y="814" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">a box around each</text>
+<rect x="810" y="678" width="300" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="810" y="678" width="300" height="8" rx="4" fill="#8b7cf6"/>
+<text x="834" y="737" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Identify</text>
+<text x="834" y="782" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Printed code →</text>
+<text x="834" y="814" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">printed name →</text>
+<text x="834" y="846" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">picture</text>
+<rect x="1165" y="678" width="300" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1165" y="678" width="300" height="8" rx="4" fill="#f59a3d"/>
+<text x="1189" y="737" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Review</text>
+<text x="1189" y="782" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">You confirm, or</text>
+<text x="1189" y="814" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">pick the printing</text>
+<path d="M1520,700 L1520,856 A150.0,22 0 0 0 1820,856 L1820,700" fill="#161a23" stroke="#4fc38a" stroke-width="3"/>
+<ellipse cx="1670.0" cy="700" rx="150.0" ry="22" fill="#1e2330" stroke="#4fc38a" stroke-width="3"/>
+<text x="1670.0" y="764" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="28" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">collection.db</text>
+<text x="1670.0" y="804" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">Your cards,</text>
+<text x="1670.0" y="834" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">per user</text>
+<path d="M404,778.0 L449,778.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M759,778.0 L804,778.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1114,778.0 L1159,778.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1469,778.0 L1514,778.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M920,452 L920,670" fill="none" stroke="#8b7cf6" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
+<rect x="847.1171875" y="554" width="145.765625" height="30" rx="8" fill="#0f1117"/>
+<text x="920" y="575" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="normal" fill="#8b7cf6" text-anchor="middle" letter-spacing="0">names &amp; codes</text>
+<path d="M1670.0,452 L1670.0,560 L1040,560 L1040,670" fill="none" stroke="#8b7cf6" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
+<rect x="1402.140625" y="547" width="155.71875" height="30" rx="8" fill="#0f1117"/>
+<text x="1480" y="568" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="normal" fill="#8b7cf6" text-anchor="middle" letter-spacing="0">picture numbers</text>
+<rect x="100" y="928" width="1720" height="74" rx="16" fill="#1e2330"/>
+<text x="960" y="974" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="23" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">Used from a phone web app (Google sign-in) or the command line  ·  collections can be shared with view or edit permission</text>
+</svg>

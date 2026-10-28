@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa3b5"/></marker><marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b7cf6"/></marker></defs>
+<rect width="1920" height="1080" fill="#0f1117"/>
+<text x="100" y="105" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="50" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">How each card is identified</text>
+<text x="100" y="152" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="25" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Three sources of evidence, most reliable first; the first confident answer wins</text>
+<rect x="100" y="210" width="520" height="330" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="100" y="210" width="520" height="8" rx="4" fill="#4aa3f0"/>
+<circle cx="143" cy="259" r="19" fill="#4aa3f0"/>
+<text x="143" y="267" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">1</text>
+<text x="174" y="269" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Printed code</text>
+<text x="124" y="314" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Only if the card is ≥ 500 px tall</text>
+<text x="124" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Read bottom-left with OCR</text>
+<text x="124" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">UNL · 125/219  →  unl-125-219</text>
+<text x="124" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">The /219 total checks the reading</text>
+<text x="124" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">A “P” marks a promo printing</text>
+<rect x="700" y="210" width="520" height="330" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="700" y="210" width="520" height="8" rx="4" fill="#b36bf0"/>
+<circle cx="743" cy="259" r="19" fill="#b36bf0"/>
+<text x="743" y="267" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">2</text>
+<text x="774" y="269" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Printed name</text>
+<text x="724" y="314" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Big text: works on blurry photos</text>
+<text x="724" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Forgiving match to catalog names</text>
+<text x="724" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">“Ava Achjever”  →  Ava Achiever</text>
+<text x="724" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Under 6 letters: exact match only</text>
+<text x="724" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Picture orders the printings</text>
+<rect x="1300" y="210" width="520" height="330" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1300" y="210" width="520" height="8" rx="4" fill="#e8c547"/>
+<circle cx="1343" cy="259" r="19" fill="#e8c547"/>
+<text x="1343" y="267" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">3</text>
+<text x="1374" y="269" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Picture</text>
+<text x="1324" y="314" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">CLIP turns the card into 512 numbers</text>
+<text x="1324" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Our trained layer adapts them</text>
+<text x="1324" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Nearest official picture wins</text>
+<text x="1324" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Tried at 0°, 90°, 180°, 270°</text>
+<text x="1324" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Sideways only for battlefields</text>
+<path d="M624,375.0 L694,375.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="615.2421875" y="332.0" width="89.515625" height="30" rx="8" fill="#0f1117"/>
+<text x="660.0" y="353.0" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">not read</text>
+<path d="M1224,375.0 L1294,375.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="1215.2421875" y="332.0" width="89.515625" height="30" rx="8" fill="#0f1117"/>
+<text x="1260.0" y="353.0" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">not read</text>
+<path d="M360.0,544 L360.0,616" fill="none" stroke="#8b7cf6" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
+<rect x="377.5234375" y="563" width="68.953125" height="30" rx="8" fill="#0f1117"/>
+<text x="412.0" y="584" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="normal" fill="#8b7cf6" text-anchor="middle" letter-spacing="0">found</text>
+<rect x="100" y="622" width="520" height="90" rx="16" fill="#161a23" stroke="#4ade80" stroke-width="3"/>
+<text x="360.0" y="678" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="26" font-weight="bold" fill="#4ade80" text-anchor="middle" letter-spacing="0">Exact card: always confident</text>
+<path d="M360.0,716 L360.0,806" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M960.0,544 L960.0,616" fill="none" stroke="#8b7cf6" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
+<rect x="977.5234375" y="563" width="68.953125" height="30" rx="8" fill="#0f1117"/>
+<text x="1012.0" y="584" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="normal" fill="#8b7cf6" text-anchor="middle" letter-spacing="0">found</text>
+<rect x="700" y="622" width="520" height="90" rx="16" fill="#161a23" stroke="#4ade80" stroke-width="3"/>
+<text x="960.0" y="678" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="26" font-weight="bold" fill="#4ade80" text-anchor="middle" letter-spacing="0">Confident if ≥ 90% similar</text>
+<path d="M960.0,716 L960.0,806" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1560.0,544 L1560.0,616" fill="none" stroke="#8b7cf6" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow-accent)"/>
+<rect x="1577.5234375" y="563" width="68.953125" height="30" rx="8" fill="#0f1117"/>
+<text x="1612.0" y="584" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="normal" fill="#8b7cf6" text-anchor="middle" letter-spacing="0">found</text>
+<rect x="1300" y="622" width="520" height="90" rx="16" fill="#161a23" stroke="#4ade80" stroke-width="3"/>
+<text x="1560.0" y="678" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="26" font-weight="bold" fill="#4ade80" text-anchor="middle" letter-spacing="0">Confident if score ≥ 0.50</text>
+<path d="M1560.0,716 L1560.0,806" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="812" width="1720" height="130" rx="16" fill="#161a23" stroke="#fbbf24" stroke-width="3"/>
+<text x="960" y="864" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="30" font-weight="bold" fill="#fbbf24" text-anchor="middle" letter-spacing="0">Review: you have the final say</text>
+<text x="960" y="908" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="23" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">Unsure answers ask you  ·  printings that share one picture (normal vs “Metal”) let you choose</text>
+</svg>

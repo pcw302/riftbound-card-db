@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa3b5"/></marker><marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b7cf6"/></marker></defs>
+<rect width="1920" height="1080" fill="#0f1117"/>
+<text x="100" y="105" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="50" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">② Scanning a photo of cards</text>
+<text x="100" y="152" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="25" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">From one phone photo to cards in your collection, with you checking every answer</text>
+<rect x="50" y="230" width="270" height="280" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="50" y="230" width="270" height="8" rx="4" fill="#4aa3f0"/>
+<circle cx="93" cy="279" r="19" fill="#4aa3f0"/>
+<text x="93" y="287" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">1</text>
+<text x="124" y="289" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Photo</text>
+<text x="74" y="334" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">JPG, PNG or</text>
+<text x="74" y="366" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">HEIC</text>
+<text x="74" y="398" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Phone rotation</text>
+<text x="74" y="430" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">applied</text>
+<rect x="360" y="230" width="270" height="280" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="360" y="230" width="270" height="8" rx="4" fill="#b36bf0"/>
+<circle cx="403" cy="279" r="19" fill="#b36bf0"/>
+<text x="403" y="287" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">2</text>
+<text x="434" y="289" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Find cards</text>
+<text x="384" y="334" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">AI detector</text>
+<text x="384" y="366" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">YOLO11n-OBB</text>
+<text x="384" y="398" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">A tilted box</text>
+<text x="384" y="430" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">around each card</text>
+<rect x="670" y="230" width="270" height="280" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="670" y="230" width="270" height="8" rx="4" fill="#4fc38a"/>
+<circle cx="713" cy="279" r="19" fill="#4fc38a"/>
+<text x="713" y="287" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">3</text>
+<text x="744" y="289" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Flatten</text>
+<text x="694" y="334" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Each box → an</text>
+<text x="694" y="366" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">upright card</text>
+<text x="694" y="398" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="start" letter-spacing="0">372 × 520 px</text>
+<text x="694" y="430" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">In reading order</text>
+<rect x="980" y="230" width="270" height="280" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="980" y="230" width="270" height="8" rx="4" fill="#8b7cf6"/>
+<circle cx="1023" cy="279" r="19" fill="#8b7cf6"/>
+<text x="1023" y="287" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">4</text>
+<text x="1054" y="289" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Identify</text>
+<text x="1004" y="334" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">1  Printed code</text>
+<text x="1004" y="366" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">2  Printed name</text>
+<text x="1004" y="398" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">3  Picture</text>
+<text x="1004" y="430" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">First confident</text>
+<text x="1004" y="462" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">answer wins</text>
+<rect x="1290" y="230" width="270" height="280" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1290" y="230" width="270" height="8" rx="4" fill="#f59a3d"/>
+<circle cx="1333" cy="279" r="19" fill="#f59a3d"/>
+<text x="1333" y="287" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">5</text>
+<text x="1364" y="289" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Review</text>
+<text x="1314" y="334" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Confirm, or pick</text>
+<text x="1314" y="366" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">the printing</text>
+<text x="1314" y="398" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Normal / Foil</text>
+<text x="1314" y="430" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Search by name</text>
+<rect x="1600" y="230" width="270" height="280" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1600" y="230" width="270" height="8" rx="4" fill="#4ade80"/>
+<circle cx="1643" cy="279" r="19" fill="#4ade80"/>
+<text x="1643" y="287" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">6</text>
+<text x="1674" y="289" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Save</text>
+<text x="1624" y="334" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Permission check</text>
+<text x="1624" y="366" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">One transaction</text>
+<text x="1624" y="398" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="start" letter-spacing="0">collection.db</text>
+<path d="M323,370.0 L355,370.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M633,370.0 L665,370.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M943,370.0 L975,370.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1253,370.0 L1285,370.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1563,370.0 L1595,370.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="50" y="632" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="bold" fill="#8b7cf6" text-anchor="start" letter-spacing="2.5">HOW IT PERFORMS</text>
+<rect x="50" y="652" width="580" height="160" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<text x="82" y="742" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="64" font-weight="bold" fill="#8b7cf6" text-anchor="start" letter-spacing="0">≈ 4 s</text>
+<text x="82" y="784" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="23" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">to load the AI models, once at start-up</text>
+<rect x="670" y="652" width="580" height="160" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<text x="702" y="742" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="64" font-weight="bold" fill="#8b7cf6" text-anchor="start" letter-spacing="0">≈ 0.3 s</text>
+<text x="702" y="784" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="23" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">per card to read its printed text</text>
+<rect x="1290" y="652" width="580" height="160" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<text x="1322" y="742" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="64" font-weight="bold" fill="#8b7cf6" text-anchor="start" letter-spacing="0">9 / 9</text>
+<text x="1322" y="784" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="23" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">cards right on real phone photos</text>
+<rect x="100" y="870" width="1720" height="74" rx="16" fill="#1e2330"/>
+<text x="130" y="916" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="23" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Web: a scan waiting for review is kept in a folder, so refreshing never rescans.</text>
+<text x="1790" y="916" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="23" font-weight="normal" fill="#c9c2ff" text-anchor="end" letter-spacing="0">uv run riftbound-card-db scan PHOTO</text>
+</svg>

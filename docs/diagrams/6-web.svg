@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa3b5"/></marker><marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b7cf6"/></marker></defs>
+<rect width="1920" height="1080" fill="#0f1117"/>
+<text x="100" y="105" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="50" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Many users, shared collections</text>
+<text x="100" y="152" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="25" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Everyone signs in with Google; every read or write passes one permission check</text>
+<rect x="100" y="230" width="320" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="100" y="230" width="320" height="8" rx="4" fill="#4aa3f0"/>
+<text x="124" y="289" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Phone browser</text>
+<text x="124" y="334" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Any phone, over</text>
+<text x="124" y="366" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">HTTPS</text>
+<rect x="100" y="600" width="320" height="200" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="100" y="600" width="320" height="8" rx="4" fill="#4aa3f0"/>
+<text x="124" y="659" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Command line</text>
+<text x="124" y="704" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="start" letter-spacing="0">--user me</text>
+<text x="124" y="736" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="start" letter-spacing="0">--owner ana</text>
+<rect x="540" y="200" width="440" height="300" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="540" y="200" width="440" height="8" rx="4" fill="#8b7cf6"/>
+<text x="564" y="259" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">FastAPI web app</text>
+<text x="564" y="304" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Collection &amp; card pages</text>
+<text x="564" y="336" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Scan a photo</text>
+<text x="564" y="368" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Add a list or a whole set</text>
+<text x="564" y="400" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Sharing settings</text>
+<rect x="540" y="590" width="440" height="170" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="540" y="590" width="440" height="8" rx="4" fill="#f59a3d"/>
+<text x="564" y="649" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Google sign-in</text>
+<text x="564" y="694" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">OAuth2 / OpenID Connect</text>
+<text x="564" y="726" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Cookie holds only user_id</text>
+<path d="M424,330 L534,330" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M760,504 L760,584" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-dasharray="10 8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M760,586 L760,506" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-dasharray="10 8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="1100" y="220" width="360" height="420" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1100" y="220" width="360" height="8" rx="4" fill="#f87171"/>
+<text x="1124" y="279" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Permission check</text>
+<text x="1124" y="324" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="start" letter-spacing="0">collection/db.py</text>
+<text x="1124" y="356" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0"></text>
+<text x="1124" y="388" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">can_view</text>
+<text x="1124" y="420" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">can_edit</text>
+<text x="1124" y="452" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0"></text>
+<text x="1124" y="484" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Every read and write</text>
+<text x="1124" y="516" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">goes through here</text>
+<text x="1124" y="548" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Not allowed → 403</text>
+<path d="M984,350 L1094,350" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M424,700 L500,700 L500,830 L1280,830 L1280,646" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1570,252 L1570,448 A125.0,22 0 0 0 1820,448 L1820,252" fill="#161a23" stroke="#4fc38a" stroke-width="3"/>
+<ellipse cx="1695.0" cy="252" rx="125.0" ry="22" fill="#1e2330" stroke="#4fc38a" stroke-width="3"/>
+<text x="1695.0" y="316" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="28" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">collection</text>
+<text x="1695.0" y="356" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">users, cards,</text>
+<text x="1695.0" y="386" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">shares, scans</text>
+<text x="1695" y="500" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">collection.db</text>
+<path d="M1464,350 L1564,350" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1570,582 L1570,778 A125.0,22 0 0 0 1820,778 L1820,582" fill="#161a23" stroke="#9aa3b5" stroke-width="3"/>
+<ellipse cx="1695.0" cy="582" rx="125.0" ry="22" fill="#1e2330" stroke="#9aa3b5" stroke-width="3"/>
+<text x="1695.0" y="646" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="28" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">catalog</text>
+<text x="1695.0" y="686" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">cards + prices</text>
+<text x="1695.0" y="716" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">read-only</text>
+<text x="1695" y="830" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">catalog.db · prices.db</text>
+<rect x="100" y="910" width="1720" height="74" rx="16" fill="#1e2330"/>
+<text x="960" y="956" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="23" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">Sharing:  me → ana can VIEW  ·  me → ben can EDIT  ·  no share → the collection stays private</text>
+</svg>

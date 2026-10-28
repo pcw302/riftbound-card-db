@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa3b5"/></marker><marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b7cf6"/></marker></defs>
+<rect width="1920" height="1080" fill="#0f1117"/>
+<text x="100" y="105" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="50" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">① Building the card catalog</text>
+<text x="100" y="152" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="25" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">One command downloads, checks and indexes every official card, reproducibly</text>
+<rect x="100" y="210" width="300" height="340" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="100" y="210" width="300" height="8" rx="4" fill="#4aa3f0"/>
+<circle cx="143" cy="259" r="19" fill="#4aa3f0"/>
+<text x="143" y="267" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">1</text>
+<text x="174" y="269" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Fetch</text>
+<text x="124" y="314" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Riftcodex API</text>
+<text x="124" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">100 cards a page,</text>
+<text x="124" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">in a fixed order</text>
+<text x="124" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0"></text>
+<text x="124" y="442" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="start" letter-spacing="0">offline:</text>
+<text x="124" y="474" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="start" letter-spacing="0">data/snapshot/</text>
+<path d="M250.0,554 L250.0,606" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="612" width="300" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
+<text x="250.0" y="645" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">data/raw/&lt;time&gt;/</text>
+<rect x="455" y="210" width="300" height="340" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="455" y="210" width="300" height="8" rx="4" fill="#b36bf0"/>
+<circle cx="498" cy="259" r="19" fill="#b36bf0"/>
+<text x="498" y="267" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">2</text>
+<text x="529" y="269" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Validate</text>
+<text x="479" y="314" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Checksums match</text>
+<text x="479" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Fields &amp; values OK</text>
+<text x="479" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Count = API total</text>
+<text x="479" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Ids unique</text>
+<text x="479" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Drops 131 stale</text>
+<text x="479" y="474" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">duplicates</text>
+<path d="M605.0,554 L605.0,606" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="455" y="612" width="300" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
+<text x="605.0" y="645" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#e8ebf2" text-anchor="middle" letter-spacing="0">every problem + fix</text>
+<rect x="810" y="210" width="300" height="340" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="810" y="210" width="300" height="8" rx="4" fill="#4fc38a"/>
+<circle cx="853" cy="259" r="19" fill="#4fc38a"/>
+<text x="853" y="267" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">3</text>
+<text x="884" y="269" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Build</text>
+<text x="834" y="314" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Rebuilt from</text>
+<text x="834" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">scratch in a .tmp</text>
+<text x="834" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">file, then swapped</text>
+<text x="834" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">in when complete</text>
+<text x="834" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">1,320 cards, 8 sets</text>
+<path d="M960.0,554 L960.0,606" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="810" y="612" width="300" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
+<text x="960.0" y="645" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">data/catalog.db</text>
+<rect x="1165" y="210" width="300" height="340" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1165" y="210" width="300" height="8" rx="4" fill="#f59a3d"/>
+<circle cx="1208" cy="259" r="19" fill="#f59a3d"/>
+<text x="1208" y="267" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">4</text>
+<text x="1239" y="269" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Pictures</text>
+<text x="1189" y="314" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Each image once</text>
+<text x="1189" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Shrunk to 520 px</text>
+<text x="1189" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Resumes if</text>
+<text x="1189" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">interrupted</text>
+<text x="1189" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">1,172 pictures</text>
+<path d="M1315.0,554 L1315.0,606" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="1165" y="612" width="300" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
+<text x="1315.0" y="645" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">data/images/</text>
+<rect x="1520" y="210" width="300" height="340" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1520" y="210" width="300" height="8" rx="4" fill="#e8c547"/>
+<circle cx="1563" cy="259" r="19" fill="#e8c547"/>
+<text x="1563" y="267" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#0f1117" text-anchor="middle" letter-spacing="0">5</text>
+<text x="1594" y="269" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Index</text>
+<text x="1544" y="314" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">CLIP ViT-B-32:</text>
+<text x="1544" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">512 numbers per</text>
+<text x="1544" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">picture</text>
+<text x="1544" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Reuses old ones</text>
+<text x="1544" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Tied to its catalog</text>
+<path d="M1670.0,554 L1670.0,606" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="1520" y="612" width="300" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
+<text x="1670.0" y="645" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">data/index/</text>
+<path d="M404,380.0 L449,380.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M759,380.0 L804,380.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1114,380.0 L1159,380.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1469,380.0 L1514,380.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="100" y="732" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="bold" fill="#8b7cf6" text-anchor="start" letter-spacing="2.5">PRICES · ALSO RUN BY UPDATE</text>
+<rect x="100" y="752" width="300" height="150" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="100" y="752" width="300" height="8" rx="4" fill="#4aa3f0"/>
+<text x="124" y="811" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">tcgcsv.com</text>
+<text x="124" y="856" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">TCGplayer market</text>
+<text x="124" y="888" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">prices, each set</text>
+<rect x="455" y="752" width="300" height="150" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="455" y="752" width="300" height="8" rx="4" fill="#b36bf0"/>
+<text x="479" y="811" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Check &amp; build</text>
+<text x="479" y="856" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Unknown finish or</text>
+<text x="479" y="888" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">shrunk list → stop</text>
+<rect x="810" y="802" width="300" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
+<text x="960.0" y="835" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">data/prices.db</text>
+<text x="960" y="884" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="20" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">1,197 of 1,320 cards priced</text>
+<path d="M404,827.0 L449,827.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M759,827.0 L804,827.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<text x="1165" y="732" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="bold" fill="#4ade80" text-anchor="start" letter-spacing="2.5">SAFETY RULES</text>
+<rect x="1165" y="752" width="655" height="170" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1165" y="752" width="655" height="8" rx="4" fill="#4ade80"/>
+<text x="1189" y="811" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="27" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">A failed run never breaks anything</text>
+<text x="1189" y="856" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Raw downloads are never edited</text>
+<text x="1189" y="888" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">New database swapped in only when complete</text>
+<rect x="100" y="960" width="1720" height="74" rx="16" fill="#1e2330"/>
+<text x="130" y="1006" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="23" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Run whenever a new set is released:</text>
+<text x="1790" y="1006" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="23" font-weight="normal" fill="#c9c2ff" text-anchor="end" letter-spacing="0">uv run riftbound-card-db update</text>
+</svg>

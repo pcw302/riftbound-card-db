@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9aa3b5"/></marker><marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b7cf6"/></marker></defs>
+<rect width="1920" height="1080" fill="#0f1117"/>
+<text x="100" y="105" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="50" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Training and measuring the AI</text>
+<text x="100" y="152" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="25" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Real labelled photos are scarce, so both models learn from simulated phone photos</text>
+<rect x="100" y="420" width="300" height="210" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="100" y="420" width="300" height="8" rx="4" fill="#f59a3d"/>
+<text x="124" y="479" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Official images</text>
+<text x="124" y="524" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">1,172 card pictures</text>
+<text x="124" y="556" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">from the catalog</text>
+<rect x="470" y="330" width="380" height="390" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="470" y="330" width="380" height="8" rx="4" fill="#b36bf0"/>
+<text x="494" y="389" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Photo simulator</text>
+<text x="494" y="434" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Perspective, glare, foil</text>
+<text x="494" y="466" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Blur, noise, dim light</text>
+<text x="494" y="498" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Playmats, clutter,</text>
+<text x="494" y="530" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">overlapping cards</text>
+<text x="494" y="562" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0"></text>
+<text x="494" y="594" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Seeded: same seed,</text>
+<text x="494" y="626" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">same photos</text>
+<path d="M404,525 L464,525" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="940" y="190" width="440" height="300" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="940" y="190" width="440" height="8" rx="4" fill="#4aa3f0"/>
+<text x="964" y="249" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Card detector</text>
+<text x="964" y="294" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">YOLO11n-OBB, pretrained</text>
+<text x="964" y="326" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">1,200 + 200 scene photos</text>
+<text x="964" y="358" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">30 epochs · ≈ 2 h on CPU</text>
+<rect x="964" y="416" width="392" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
+<text x="1160.0" y="449" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">models/card_detector.pt</text>
+<rect x="940" y="560" width="440" height="300" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="940" y="560" width="440" height="8" rx="4" fill="#e8c547"/>
+<text x="964" y="619" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Identification layer</text>
+<text x="964" y="664" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">512 × 512 on top of CLIP</text>
+<text x="964" y="696" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">15% of cards held out</text>
+<text x="964" y="728" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">≈ 7 minutes on CPU</text>
+<rect x="964" y="786" width="392" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
+<text x="1160.0" y="819" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">models/identify_head.npy</text>
+<path d="M854,470 L897,470 L897,340 L934,340" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M854,580 L897,580 L897,710 L934,710" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="1470" y="280" width="350" height="480" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
+<rect x="1470" y="280" width="350" height="8" rx="4" fill="#4ade80"/>
+<text x="1494" y="339" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Measure</text>
+<text x="1494" y="384" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Simulated photos</text>
+<text x="1494" y="416" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">98.0% right first try</text>
+<text x="1494" y="448" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">100% in the top 3</text>
+<text x="1494" y="480" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0"></text>
+<text x="1494" y="512" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Held-out new cards</text>
+<text x="1494" y="544" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">78.6% → 90.0%</text>
+<text x="1494" y="576" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0"></text>
+<text x="1494" y="608" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Real phone photos</text>
+<text x="1494" y="640" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">9 / 9 cards</text>
+<path d="M1384,340 L1464,340" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M1384,710 L1464,710" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="100" y="930" width="1720" height="74" rx="16" fill="#1e2330"/>
+<text x="960" y="976" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="23" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">A new model is only used after --install: training never replaces the committed one on its own.</text>
+</svg>
