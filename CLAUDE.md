@@ -1,12 +1,33 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for anyone working on this code: a person, or an AI coding assistant of any kind (Claude Code reads this file automatically; with ChatGPT/Codex or another LLM, upload or paste it at the start of a session). It is written to stand on its own: everything an assistant needs to make progress is here or in a file it names. Last checked against the code on **2026-10-28** (338 tests pass, `mypy` clean).
 
 ## What this is
 
-This is a class project: a phone-friendly app where the user photographs several Riftbound cards. The app identifies each card and adds it to their personal collection. The course rules are in `~/CLAUDE.md`: uv only, one or two commands that run the whole workflow, loud validation with a suggested fix, reproducibility, and every decision must be explainable.
+This is a class project, built by two people: a phone-friendly app where the user photographs several Riftbound cards. The app identifies each card and adds it to their personal collection.
 
-The design is in `README.md`. The web app (step 6) is planned as FastAPI + Jinja2 templates + CSS, with no Streamlit. **The design is chosen: `docs/web-design-plan.md`, with a clickable mockup in `design/` (dark theme, `design/tokens.css` holds every colour and size, and the user likes it). Build the real pages to match it.** **Steps 1–5 are built, plus an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo, and identification by printed code → printed name → CLIP picture with a trained layer:** the catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, and the collection database with the `scan` command.
+**Course rules (apply to every change):**
+- **uv only:** `uv sync` / `uv run` / `uv add`. No pip, conda, or `requirements.txt`.
+- **One or two commands run the whole workflow** (`update`, then `scan` or `web`).
+- **Loud validation with a suggested fix:** bad input or data stops with a message that says what is wrong and how to fix it (`PipelineError(message, fix)`), never a silent skip or a bare traceback.
+- **Reproducibility:** raw downloads are kept untouched with checksums, randomness is seeded, builds are rebuilt from scratch.
+- **Every decision must be explainable:** prefer simple code, and comment any non-obvious choice.
+
+The design is in `README.md`, with slide diagrams of the pipelines in `docs/diagrams/` (PNG/SVG; redraw with `uv run --with cairosvg python docs/diagrams/make_diagrams.py`). The web app is FastAPI + Jinja2 templates + CSS, with no Streamlit. **The design is chosen: `docs/web-design-plan.md`, with a clickable mockup in `design/` (dark theme, `design/tokens.css` holds every colour and size, and the user likes it). Build new pages to match it.**
+
+## Status (2026-10-28) and what's next
+
+- **Built:** steps 1–5 (catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, the collection database with `scan`), an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo, identification by printed code → printed name → CLIP picture with a trained layer, and the step 6 web app: sign-in, collection page with filters, scan and review, sharing, card page, error pages, TCGplayer prices with Normal/Foil, bulk add (lists, CSVs, whole sets, undo), demo users and key cards.
+- **Not set up yet:** Google sign-in keys (no `.env` on the main machine), so the web app runs in `--no-login` test mode. Remove test mode once sign-in works (see the web section).
+- **Next:** top decks (`docs/top-decks-plan.md`: planned and decided, **nothing built**; step 1 needs a TopDeck.gg API key), then step 7 (benchmark on more real photos). `README.md` still says "steps 1–5 of 7 are done" and calls the web app next: update it when you next touch it.
+- **New set:** Radiance (RAD) went on sale 2026-10-23 and is on TCGplayer, but the Riftcodex API doesn't list it yet (checked 2026-10-28). Once it does, `uv run riftbound-card-db update` adds it; validation may stop and name an `ALLOWED_*` list in `catalog/models.py` to extend.
+
+## Working together
+
+- One branch, `master`, on GitHub (`pcw302/riftbound-card-db`). `git pull` before starting; run `uv run pytest` and `uv run mypy` before every commit; keep commits small, one idea each, with a message that says why.
+- `data/` is gitignored and per machine: each person runs `uv sync` then `uv run riftbound-card-db update` once to build `catalog.db`, the images and the index. Collections (`data/collection.db`), real test photos (`data/real_photos/`) and `.env` are never committed.
+- The committed models (`models/card_detector.pt`, `models/identify_head.npy`) are shared; only replace them with `train-detector --install` / `train-identifier --install` after `evaluate-real` shows no loss, and say so in the commit.
+- When a change makes something in this file wrong, fix this file in the same commit. Both people (and their assistants) rely on it.
 
 **Product requirement: multiple users who can see each other's collections with permission.** The web app signs people in with Google (OAuth2); the CLI picks a user with `--user`. Collections and scans belong to a `user_id`, and every collection read or write goes through `collection/db.py` permission checks (`can_view` / `can_edit` via `collection_shares`). Never query `collection_entries` directly from the CLI or app.
 
@@ -16,6 +37,7 @@ The design is in `README.md`. The web app (step 6) is planned as FastAPI + Jinja
 uv sync                                        # install
 uv run riftbound-card-db update                # fetch -> validate -> build catalog.db -> images -> index
 uv run riftbound-card-db update --source snapshot --catalog-only   # fully offline
+uv run riftbound-card-db fetch | validate | build | index   # the steps of update, one at a time
 uv run pytest                                  # all tests (no network or model needed)
 uv run mypy                                    # type-check src/ and tests/
 uv run riftbound-card-db evaluate              # accuracy benchmark (~1.5 min, needs the index)
@@ -28,7 +50,11 @@ uv run riftbound-card-db prices                # TCGplayer prices -> data/prices
 uv run riftbound-card-db collection             # list a collection (--user/--owner for other users)
 uv run riftbound-card-db web                    # web app on http://localhost:8000 (needs .env: docs/google-login.md)
 uv run riftbound-card-db web --no-login         # TEMPORARY test mode: no sign-in, everyone is --user (this computer only)
+uv run riftbound-card-db user list | user add NAME     # users
 uv run riftbound-card-db user email me you@gmail.com   # let a Google account sign in as an existing user
+uv run riftbound-card-db share VIEWER --level view|edit|none [--user OWNER]   # share a collection
+uv run riftbound-card-db train-detector [--install]     # retrain the card detector (~2 h CPU)
+uv run riftbound-card-db train-identifier [--install]   # retrain the identification layer (~7 min)
 uv run riftbound-card-db key-cards               # expensive cards owned (collection/key_cards.py), for deck recommendations
 uv run riftbound-card-db demo-users [--remove]        # fake users (collection/demo.py) that share view/edit/none/empty with me
 uv run python design/copy_images.py && uv run python -m http.server 8765 --bind 127.0.0.1 --directory design   # web design mockup
@@ -133,8 +159,8 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - Card ids refer to `catalog.db`, which can't be enforced with a foreign key across two files. They're valid because they come from the catalog, and `collection` reports any id that's no longer in it.
 - `web/` (step 6, FastAPI + Jinja2): `app.py::create_app(config, login=None, scanner=None)` only puts the app together: it stores a frozen `deps.AppState` (config, paths, login provider, scanner) on `app.state.riftdex`, adds the session middleware and the `/static` and `/images` mounts, calls `error_pages.install_error_handlers(app)` and includes the routers.
   - `web/deps.py` holds what every page shares: the typed `State` dependency (routes read `st.paths`, `st.login`, `st.scanner`, `st.config`, never `app.state` directly), `Database`, `User`, `SignedIn`, `owner_access`, `CollectionFilters`, `SHARE_FIX`, the templates with `money`/`avatar_colour`, and `page()`.
-  - `web/routes/`: one `APIRouter` per area: `auth.py` (`/`, sign-in and out, `safe_next`), `collection.py` (`/collection`, `/u/{owner}`, the card page), `scan.py` (`/scan`, `/scans/{token}`, crops, `MAX_PHOTO_BYTES`) and `sharing.py` (`/shared`, Settings, `/share`, `/test-user`). Exception handlers can't live on a router, which is why they're in `error_pages.py`.
-  - **Sign-in is Google OAuth2 / OpenID Connect (chosen by the user)** through Authlib (`web/auth.py::GoogleLogin`, scope `openid email`). The app talks to a `LoginProvider` protocol, so tests use `FakeGoogle` in `tests/test_web.py`.
+  - `web/routes/`: one `APIRouter` per area: `auth.py` (`/`, sign-in and out, `safe_next`), `collection.py` (`/collection`, `/u/{owner}`, the card page), `scan.py` (`/scan`, `/scans/{token}`, crops, `MAX_PHOTO_BYTES`), `bulk_add.py` (`/add`, `/imports/{token}`, `/add/set/{set_id}`, `/undo-import/{id}`) and `sharing.py` (`/shared`, Settings, `/share`, `/test-user`). Exception handlers can't live on a router, which is why they're in `error_pages.py`.
+  - **Sign-in is Google OAuth2 / OpenID Connect (chosen by the user)** through Authlib (`web/auth.py::GoogleLogin`, scope `openid email`). The app talks to a `LoginProvider` protocol, so tests use `FakeGoogle` in `tests/web_helpers.py`.
   - `web/config.py::load_config` reads `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PUBLIC_URL` from `.env` (gitignored; `.env.example` is committed), with environment variables winning. `check_google_keys` refuses swapped keys, an ID not ending in `.apps.googleusercontent.com`, and whitespace; `cli web` prints the redirect URI to register. `GoogleLogin.explain` turns Authlib's `mismatching_state` (app opened at another address than `PUBLIC_URL`) and `access_denied` into messages with a fix. Google only redirects to localhost or `https://`, so a LAN address is refused; phones need an HTTPS tunnel. The session-cookie key is made once in `data/session_secret`.
   - The session cookie is signed by `web/sessions.py::ClockSafeSessionMiddleware` (Starlette's, with a signer that accepts a timestamp up to 60 s in the future: WSL steps its clock back by seconds, which used to sign people out and made web tests flaky). The cookie holds only `user_id`. Pages take `user: SignedIn` (the `current_user` dependency), which redirects to `/login` when nobody is signed in. Sign-in clears the session first (no session fixation), and `safe_next` only allows same-site paths.
   - **Temporary test mode** (`web --no-login [--user U]`, until Google sign-in is set up): `WebConfig.no_login_user` makes `current_user` return that user without a session (or `session["test_user"]`, set by Settings → Switch user via `POST /test-user`, which 404s outside test mode). It needs no Google keys and refuses any `--host` but localhost. Remove it once sign-in works.
@@ -176,3 +202,13 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - `fake_card` / `card_like_fake` for generated card images (the trained detector needs the card-like fakes);
   - `rectangle`, and `HalvesEmbedder` (a fake embedder that notices rotation).
 - **Catalog safety:** an empty download is a validation error, and `build_db` refuses a catalog more than 10% smaller than the current one unless given `--allow-shrink`.
+
+## Where to read more (`docs/`)
+
+An assistant that can't open the repo should ask for the file it needs from this list.
+
+- `code-guide.md`: every module, file by file, and how the AI models work. `code-walkthrough.md`: what happens, step by step, for each command.
+- `database-schema.md`: the three SQLite files (`catalog.db`, `collection.db`, `prices.db`) and their tables.
+- Plans with their recorded decisions: `web-design-plan.md` (step 6, done), `price-plan.md` (done), `bulk-add-plan.md` (done), `refactor-plan.md` (done), `top-decks-plan.md` (**next, not built**).
+- `google-login.md`: setting up the Google sign-in keys in `.env`.
+- `diagrams/`: six presentation slides of the pipelines (overview, catalog, scan, identification, training, multi-user web).
