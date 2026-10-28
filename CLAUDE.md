@@ -19,7 +19,7 @@ The design is in `README.md`, with slide diagrams of the pipelines in `docs/diag
 
 - **Built:** steps 1–5 (catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, the collection database with `scan`), an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo, identification by printed code → printed name → CLIP picture with a trained layer, and the step 6 web app: sign-in, collection page with filters, scan and review, sharing, card page, error pages, TCGplayer prices with Normal/Foil, bulk add (lists, CSVs, whole sets, undo), demo users and key cards.
 - **Not set up yet:** Google sign-in keys (no `.env` on the main machine), so the web app runs in `--no-login` test mode. Remove test mode once sign-in works (see the web section).
-- **Next:** top decks (`docs/top-decks-plan.md`: planned and decided, **nothing built**; step 1 needs a TopDeck.gg API key), then step 7 (benchmark on more real photos). `README.md` still says "steps 1–5 of 7 are done" and calls the web app next: update it when you next touch it.
+- **Next:** top decks (`docs/top-decks-plan.md`: planned and decided, **nothing built**; step 1 needs a TopDeck.gg API key), then step 7 (benchmark on more real photos). The README's Status line and Roadmap (steps 1–8) list the same; keep them in step with this section.
 - **New set:** Radiance (RAD) went on sale 2026-10-23 and is on TCGplayer, but the Riftcodex API doesn't list it yet (checked 2026-10-28). Once it does, `uv run riftbound-card-db update` adds it; validation may stop and name an `ALLOWED_*` list in `catalog/models.py` to extend.
 
 ## Working together

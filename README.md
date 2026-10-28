@@ -2,7 +2,7 @@
 
 Photograph your Riftbound cards and the app identifies each one and adds it to your personal collection.
 
-**Status:** steps 1–5 of 7 are done. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, and builds the image-search index used to recognise cards. `scan` finds every card in a photo, identifies it (from its printed code, its printed name, or its picture), lets you confirm each one, and adds them to your personal collection. `evaluate` measures how accurately it works. The web app comes next (see [Roadmap](#roadmap)).
+**Status (2026-10-28):** steps 1–6 of 8 are done, plus card prices and bulk add. `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, builds the image-search index used to recognise cards, and fetches TCGplayer prices. `scan` (or the **web app**, on a phone) finds every card in a photo, identifies it (from its printed code, its printed name, or its picture), lets you confirm each one, and adds them to your personal collection. You can also add a list, a CSV or a whole set at once, and share your collection with other users. `evaluate` measures how accurately it works. Next: recommending top tournament decks from the cards you own, and more real-photo testing (see [Roadmap](#roadmap)). The newest set, Radiance (2026-10-23), isn't in the Riftcodex API yet; `update` adds it once it is.
 
 ## Quickstart
 
@@ -202,7 +202,8 @@ Raw downloads are never modified, and `build` reads only from them. Building twi
 1. ~~Card catalog pipeline~~
 2. ~~Download card images and build an image-embedding index (CLIP)~~
 3. ~~Identify a single cropped card photo, plus an automated accuracy benchmark~~
-4. ~~Find several cards in one photo (OpenCV)~~
+4. ~~Find several cards in one photo (first OpenCV, now an AI detector, YOLO11n-OBB)~~
 5. ~~Personal collection database and a `scan` command~~
-6. Web app (FastAPI + Jinja2, sign in with Google): take a photo, confirm the matches, browse your collection. Steps 6.1 (pages, navigation, sign-in), 6.2 (the collection page with filters) 6.3 (scan and review) 6.4 (sharing, other people's collections, the card page) and 6.5 (error pages, focus styles, contrast checks) are done; see [docs/web-design-plan.md](docs/web-design-plan.md)
+6. ~~Web app (FastAPI + Jinja2, sign in with Google): take a photo, confirm the matches, browse and share your collection; see [docs/web-design-plan.md](docs/web-design-plan.md)~~. Also done: TCGplayer prices with Normal/Foil copies ([docs/price-plan.md](docs/price-plan.md)) and bulk add with undo ([docs/bulk-add-plan.md](docs/bulk-add-plan.md)). Still to do: set up the Google sign-in keys ([docs/google-login.md](docs/google-login.md)), then remove the temporary `--no-login` test mode.
 7. Benchmark on real photos
+8. Recommend top tournament decks built around the expensive cards you own (planned: [docs/top-decks-plan.md](docs/top-decks-plan.md))
