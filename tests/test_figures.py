@@ -92,7 +92,7 @@ def test_damaged_inputs_skip_only_their_own_figure(tmp_path: Path, con: sqlite3.
     result = make_figures(paths, con)
     assert result["scans-by-week.png"] is None
     for name in ("confirm-threshold.png", "detector-training.png", "identifier-before-after.png"):
-        assert result[name] and "damaged" in result[name], name
+        assert "damaged" in (result[name] or ""), name
     assert result["benchmark-history.png"] and "damaged" in result["benchmark-history.png"]  # top3 missing in the bad file
     saved = json.loads((paths.figures / "skipped.json").read_text())
     assert set(saved) == {n for n, r in result.items() if r} and not (paths.figures / "confirm-threshold.png").exists()
