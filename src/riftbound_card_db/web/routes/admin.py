@@ -39,6 +39,8 @@ def newest(folder: Path, pattern: str) -> tuple[str, JsonObject] | None:
 
 @router.get("/admin")
 def admin(request: Request, st: State, user: AdminUser, con: Database) -> Response:
+    found_real = newest(st.paths.benchmarks_real, "*.json")
+    real = None if found_real is None else stats.real_summary(*found_real)
     curve = stats.detector_curve(st.paths.detector_runs / "card_detector" / "results.csv")
     return page(
         request, "admin.html", user, active="admin",
@@ -48,7 +50,7 @@ def admin(request: Request, st: State, user: AdminUser, con: Database) -> Respon
         # "Not run yet" and shows the command that makes it.
         scans=stats.scan_stats(db.scan_outcomes(con)),
         simulated=newest(st.paths.benchmarks, "*.json"),
-        real=newest(st.paths.benchmarks_real, "*.json"),
+        real=real,
         identifier=stats.latest_json(st.paths.identifier_runs / "seed0", "report.json"),
         detector_epochs=curve[-1] if curve else None,  # (last epoch, its mAP50-95)
     )

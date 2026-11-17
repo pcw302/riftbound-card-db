@@ -19,9 +19,10 @@ smaller of "times labelled" and "times predicted".
 """
 
 import json
+import os
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from riftbound_card_db.collection.scan import load_photo, scan_photo
@@ -132,3 +133,24 @@ def format_real_report(results: list[PhotoResult]) -> str:
     if labelled:
         lines.append(f"  TOTAL  cards found {found}/{expected}   names right {right}/{labelled} = {right / labelled:.0%}")
     return "\n".join(lines)
+
+
+def save_real_results(results: list[PhotoResult], scans: JsonObject | None, models: dict[str, str], out: Path) -> Path:
+    """Write one run to `out` as JSON and return `out`; the admin page reads it.
+
+    {"models": {...}, "photos": [PhotoResult fields...], "scans": {...} or null}
+
+    `models` says which files were scored, so a later step can check that a candidate
+    file is still the one that was measured. Keys: "head" (the identification layer's
+    resolved path, or "none" for plain CLIP) and "head_sha256" (absent for "none");
+    "detector" (the detector weights' resolved path, or "classic") and "detector_sha256"
+    (absent for "classic"). `scans` is the held-out-scans score (cards, right, skipped),
+    or None when it was not measured.
+
+    Written to a .tmp file first and then renamed, so a crash never leaves half a file."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    data = {"models": models, "photos": [asdict(r) for r in results], "scans": scans}
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    os.replace(tmp, out)
+    return out

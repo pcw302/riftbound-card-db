@@ -62,6 +62,34 @@ def latest_json(folder: Path, pattern: str) -> tuple[Path, JsonObject] | None:
 
 
 @dataclass(frozen=True)
+class RealSummary:
+    date: str  # from the file name's UTC stamp, e.g. "2026-11-17"
+    found: int  # cards the detector found
+    expected: int
+    right: int  # names right
+    labelled: int
+    models: list[str]  # file names of the head and detector scored ("none"/"classic" when unused)
+    scans: JsonObject | None  # held-out scans score (cards, right, skipped), when measured
+
+
+def real_summary(file_name: str, data: JsonObject) -> RealSummary:
+    """Totals of one `evaluate-real` result file (see evaluate_real.save_real_results)."""
+    photos = data.get("photos") or []
+    models = data.get("models") or {}
+    stamp = file_name[:8]
+    date = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}" if stamp.isdigit() else file_name
+    return RealSummary(
+        date=date,
+        found=sum(p["found_cards"] for p in photos),
+        expected=sum(p["expected_cards"] for p in photos),
+        right=sum(p["names_right"] for p in photos),
+        labelled=sum(p["labelled"] for p in photos),
+        models=[Path(str(models.get(key, "?"))).name for key in ("head", "detector")],
+        scans=data.get("scans"),
+    )
+
+
+@dataclass(frozen=True)
 class DataStatus:
     sets: list[tuple[str, str, int]]  # (set id, name, cards in the catalog)
     cards: int

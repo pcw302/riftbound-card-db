@@ -8,7 +8,7 @@ from riftbound_card_db.cli.common import make_detector, make_reader
 from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.vision.detect import CardDetector, ClassicDetector
 from riftbound_card_db.vision.embed import Embedder
-from riftbound_card_db.vision.index import load_index
+from riftbound_card_db.vision.index import HEAD_PATH, load_index
 
 
 def cmd_evaluate(args: argparse.Namespace, paths: DataPaths) -> None:
@@ -39,15 +39,45 @@ def cmd_evaluate(args: argparse.Namespace, paths: DataPaths) -> None:
 
 
 def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
-    from riftbound_card_db.vision.evaluate_real import format_real_report, run_real_benchmark  # imports scan_photo
+    from datetime import datetime, timezone
+
+    from riftbound_card_db.errors import PipelineError
+    from riftbound_card_db.files import sha256_of
+    from riftbound_card_db.vision.evaluate_real import format_real_report, run_real_benchmark, save_real_results
+
+    train_first = "Train one first from the admin page or with `train-identifier`/`train-detector`."
+    # An explicit --head / --detector-weights must exist (checked before the slow model loading).
+    # The default head may be absent: that means plain CLIP, as everywhere else.
+    if args.head is not None and not args.head.is_file():
+        raise PipelineError(f"The identification layer {args.head} does not exist.", train_first)
+    if args.detector_weights is not None and not args.detector_weights.is_file():
+        raise PipelineError(f"The detector weights {args.detector_weights} do not exist.", train_first)
+    head_path = args.head or HEAD_PATH
+    models: dict[str, str] = {"head": "none", "detector": "classic"}
+    if head_path.is_file():
+        models["head"] = str(head_path.resolve())
+        models["head_sha256"] = sha256_of(head_path)
+
+    detector: CardDetector
+    if args.detector == "ai":
+        from riftbound_card_db.vision.ai_detect import AIDetector  # slow imports, see the note at the top
+        from riftbound_card_db.vision.train_detector import DETECTOR_PATH
+
+        weights = args.detector_weights or DETECTOR_PATH
+        detector = AIDetector(weights)
+        models["detector"] = str(weights.resolve())
+        models["detector_sha256"] = sha256_of(weights)
+    else:
+        detector = ClassicDetector()
 
     catalog_db = paths.catalog_db
-    index = load_index(catalog_db, paths.index)
+    index = load_index(catalog_db, paths.index, head_path)
     print("Identifying the cards in every labelled real photo...")
-    results = run_real_benchmark(
-        paths.real_photos, index, Embedder(), catalog_db, make_detector(args.detector), make_reader(args, catalog_db)
-    )
+    results = run_real_benchmark(paths.real_photos, index, Embedder(), catalog_db, detector, make_reader(args, catalog_db))
     print(format_real_report(results))
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    saved_to = save_real_results(results, None, models, args.out or paths.benchmarks_real / f"{stamp}.json")
+    print(f"\nSaved to {saved_to}")
 
 
 def cmd_train_identifier(args: argparse.Namespace, paths: DataPaths) -> None:

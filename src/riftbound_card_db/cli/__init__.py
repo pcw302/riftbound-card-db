@@ -94,6 +94,9 @@ def make_parser() -> argparse.ArgumentParser:
     # on the command line; --owner picks someone else's collection to act on.
     p = sub.add_parser("evaluate-real", help="measure accuracy on labelled real photos in data/real_photos/")
     p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
+    p.add_argument("--head", type=Path, help="identification layer to score (default: models/identify_head.npy)")
+    p.add_argument("--detector-weights", type=Path, help="detector weights to score, with --detector ai (default: models/card_detector.pt)")
+    p.add_argument("--out", type=Path, help="where to save the results (default: data/benchmarks/real/<UTC time>.json)")
     p.add_argument("--no-text", action="store_true", help="don't read the printed code/name; use the picture only")
 
     p = sub.add_parser("scan", help="find and identify the cards in a photo and add them to a collection")

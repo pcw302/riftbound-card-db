@@ -209,8 +209,9 @@ def build_index(
     return len(new)
 
 
-def load_index(catalog_db: Path, index_dir: Path) -> Index:
-    """Load the index, refusing one that is missing, damaged, or built for another catalog."""
+def load_index(catalog_db: Path, index_dir: Path, head_path: Path = HEAD_PATH) -> Index:
+    """Load the index, refusing one that is missing, damaged, or built for another catalog.
+    `head_path` picks the identification layer, so a candidate can be scored without installing it."""
     if not (index_dir / "manifest.json").is_file():
         raise PipelineError(f"No search index found in {index_dir}.", UPDATE_FIX)
     manifest = read_json_object(
@@ -234,7 +235,7 @@ def load_index(catalog_db: Path, index_dir: Path) -> Index:
         raise PipelineError(f"The search index's entries.json is unreadable ({e}).", UPDATE_FIX) from e
     if embeddings.shape != (manifest["count"], 512) or len(entries) != manifest["count"]:
         raise PipelineError("The search index files don't agree on the number of cards.", UPDATE_FIX)
-    head = load_head(HEAD_PATH)
+    head = load_head(head_path)
     if head is None:
         return Index(embeddings=embeddings, entries=entries)
     return Index(embeddings=project(embeddings, head), entries=entries, raw_embeddings=embeddings, head=head)

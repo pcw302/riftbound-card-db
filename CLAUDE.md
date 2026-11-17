@@ -42,7 +42,8 @@ uv run pytest                                  # all tests (no network or model 
 uv run mypy                                    # type-check src/ and tests/
 uv run riftbound-card-db evaluate              # accuracy benchmark (~1.5 min, needs the index)
 uv run riftbound-card-db identify PHOTO         # test recognition on a photo; saves nothing (--no-text: picture only)
-uv run riftbound-card-db evaluate-real          # accuracy on labelled real photos in data/real_photos/
+uv run riftbound-card-db evaluate-real          # accuracy on labelled real photos in data/real_photos/; saves data/benchmarks/real/<time>.json
+uv run riftbound-card-db evaluate-real --head H.npy --detector-weights W.pt [--out F.json]   # score a candidate model without installing it
 uv run riftbound-card-db scan PHOTO [--auto]    # detect + identify + review + add to collection
 uv run riftbound-card-db remove NAME_OR_ID      # remove copies of a card from a collection (--foil for foil copies)
 uv run riftbound-card-db import LIST.txt|.csv   # bulk add a list (--dry-run: preview only, --auto: exact matches only)
@@ -124,7 +125,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - 15% of cards are held out to measure new-set performance.
   - It saves to `data/identifier_runs/` and only installs to `models/identify_head.npy` (committed, 1 MB) with `--install`.
   - `vision/index.py::load_head`/`project` apply it with NumPy at load time, and `Index.raw_embeddings` keeps the plain CLIP vectors.
-- `vision/evaluate_real.py` (`cli evaluate-real`) scores real photos in `data/real_photos/` (gitignored) against `labels.json` names, ignoring order. **Judge identification changes on this first**, because the simulated benchmarks flatter anything trained on the simulator.
+- `vision/evaluate_real.py` (`cli evaluate-real`) scores real photos in `data/real_photos/` (gitignored) against `labels.json` names, ignoring order. `save_real_results` writes each run to `data/benchmarks/real/<UTC time>.json` (`models` with the head/detector paths and sha256, `photos`, `scans` or null); `--head` / `--detector-weights` score a candidate file (`load_index(..., head_path)`) and a missing one is a `PipelineError`. **Judge identification changes on this first**, because the simulated benchmarks flatter anything trained on the simulator.
 - **Two detectors share the `CardDetector` protocol** (`name` plus `detect(photo) -> list[Detection]`). Callers (`scan_photo`, `run_scene_benchmark`) take a detector argument, and the CLI's `make_detector` picks one (`--detector ai|classic`, default `ai`).
 - `vision/ai_detect.py`: `AIDetector` runs the trained YOLO11n-OBB model (`models/card_detector.pt`, committed, about 5.6 MB) with confidence ≥ 0.5 at 640 px, then reuses `order_corners`/`flatten`/`reading_order` from `detect.py`. If the weights are missing, it raises a `PipelineError`.
 - `vision/train_detector.py`, run with `cli train-detector`:

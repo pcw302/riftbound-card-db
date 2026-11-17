@@ -271,3 +271,10 @@ def test_user_admin(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "user add" in capsys.readouterr().err
     assert run(data_dir, "user", "admin") == 1
     assert "needs a user" in capsys.readouterr().err
+
+
+def test_missing_head_is_explained(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    missing = tmp_path / "nope.npy"
+    assert run(data_dir, "evaluate-real", "--head", str(missing)) == 1
+    error = capsys.readouterr().err
+    assert str(missing) in error and "train-identifier" in error

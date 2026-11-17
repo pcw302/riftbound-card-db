@@ -67,8 +67,12 @@
 
     <h3>Real photos</h3>
     {% if real %}
-    <p class="small muted">{{ real[0] }}</p>
-    <ul class="plain">{% for key, value in real[1].items() if value is number %}<li>{{ key }}: <b>{{ value }}</b></li>{% endfor %}</ul>
+    <p class="small muted">{{ real.date }} · head {{ real.models[0] }}, detector {{ real.models[1] }}</p>
+    <div class="stats">
+      <div class="stat"><b>{{ real.found }}/{{ real.expected }}</b><span>cards found</span></div>
+      <div class="stat"><b>{{ real.right }}/{{ real.labelled }}{% if real.labelled %} ({{ pct(real.right / real.labelled) }}){% endif %}</b><span>names right</span></div>
+    </div>
+    {% if real.scans %}<p>Held-out scans: <b>{{ real.scans.right }}/{{ real.scans.cards }}</b> right, {{ real.scans.skipped }} skipped.</p>{% endif %}
     {% else %}{{ not_run("uv run riftbound-card-db evaluate-real") }}{% endif %}
 
     <h3>Identification layer</h3>

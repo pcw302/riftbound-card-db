@@ -189,3 +189,16 @@ def test_clip_weights_come_from_the_saved_copy_when_present(monkeypatch: pytest.
 
     monkeypatch.setattr(huggingface_hub, "try_to_load_from_cache", lambda repo, filename: None)
     assert embed.weights_source() == embed.PRETRAINED  # not downloaded yet: open_clip downloads it
+
+
+def test_load_index_uses_given_head(catalog_db: Path, images: Path, tmp_path: Path) -> None:
+    build_index(catalog_db, images, tmp_path / "index", FakeEmbedder)
+    identity = tmp_path / "identity.npy"
+    swap = tmp_path / "swap.npy"
+    np.save(identity, np.eye(512, dtype=np.float32))
+    permuting = np.eye(512, dtype=np.float32)[np.roll(np.arange(512), 1)]  # moves coordinate 0 to 1
+    np.save(swap, permuting)
+    plain = load_index(catalog_db, tmp_path / "index", identity)
+    moved = load_index(catalog_db, tmp_path / "index", swap)
+    assert not np.allclose(plain.embeddings, moved.embeddings)
+    assert plain.head is not None and moved.head is not None
