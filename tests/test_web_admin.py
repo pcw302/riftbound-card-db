@@ -371,4 +371,12 @@ def test_page_lists_written_and_skipped_figures(admin: TestClient, tmp_path: Pat
     (tmp_path / "figures" / "scans-by-week.png").write_bytes(b"png")
     text = admin.get("/admin").text
     assert 'href="/admin/figures/scans-by-week.png"' in text
-    assert "Not drawn yet" in text and "Redraw figures" in text
+    assert "Not drawn: press Redraw figures" in text and "Redraw figures" in text
+
+
+def test_page_shows_why_a_figure_was_skipped(admin: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "figures").mkdir(parents=True)
+    (tmp_path / "figures" / "skipped.json").write_text(json.dumps({"scans-by-week.png": "no scans yet"}))
+    assert "Not drawn: no scans yet" in admin.get("/admin").text
+    (tmp_path / "figures" / "skipped.json").write_text("{broken")
+    assert admin.get("/admin").status_code == 200

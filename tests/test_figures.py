@@ -76,3 +76,46 @@ def test_figures_are_reproducible(tmp_path: Path, con: sqlite3.Connection) -> No
     first = {n: (paths.figures / n).read_bytes() for n in ("benchmark-history.png", "scans-by-week.png")}
     make_figures(paths, con)
     assert first == {n: (paths.figures / n).read_bytes() for n in first}
+
+
+def test_damaged_inputs_skip_only_their_own_figure(tmp_path: Path, con: sqlite3.Connection) -> None:
+    paths = DataPaths(tmp_path / "data")
+    write_benchmark(paths, "20261101T000000Z", 0.95)
+    write_benchmark(paths, "20261101T093000Z", 0.96)  # same day as the first: still told apart
+    (paths.benchmarks / "20261103T000000Z-seed0.json").write_text(json.dumps(
+        {"single_cards": {"top1": 1, "threshold_table": [[0.5]], "confirm_below": 0.5}, "photos": []}))
+    add_scans(con)
+    (paths.detector_runs / "card_detector").mkdir(parents=True)
+    (paths.detector_runs / "card_detector" / "results.csv").write_text("epoch, wrong\n1, x\n")
+    (paths.identifier_runs / "seed0").mkdir(parents=True)
+    (paths.identifier_runs / "seed0" / "report.json").write_text("{not json")
+    result = make_figures(paths, con)
+    assert result["scans-by-week.png"] is None
+    for name in ("confirm-threshold.png", "detector-training.png", "identifier-before-after.png"):
+        assert result[name] and "damaged" in result[name], name
+    assert result["benchmark-history.png"] and "damaged" in result["benchmark-history.png"]  # top3 missing in the bad file
+    saved = json.loads((paths.figures / "skipped.json").read_text())
+    assert set(saved) == {n for n, r in result.items() if r} and not (paths.figures / "confirm-threshold.png").exists()
+
+
+def test_damaged_comparison_skips_its_figure(tmp_path: Path, con: sqlite3.Connection) -> None:
+    from riftbound_card_db.admin import jobs
+
+    paths = DataPaths(tmp_path / "data")
+    folder = paths.admin_jobs / "20261117T090000Z"
+    folder.mkdir(parents=True)
+    jobs.write_job(folder, jobs.Job("20261117T090000Z", "train-identifier", "me", "2026-11-17T09:00:00+00:00", None,
+                                    "2026-11-17T09:10:00+00:00", 0, 1))
+    (folder / "installed.json").write_text("{bad")
+    (folder / "candidate.json").write_text("{bad")
+    add_scans(con)
+    result = make_figures(paths, con)
+    assert result["candidate-vs-installed.png"] and "damaged" in result["candidate-vs-installed.png"]
+    assert result["scans-by-week.png"] is None
+
+
+def test_run_labels_tell_same_day_runs_apart() -> None:
+    from riftbound_card_db.admin.figures import run_label
+
+    assert run_label("20261101T000000Z-seed0.json") != run_label("20261101T093000Z-seed0.json")
+    assert run_label("20261101T093000Z-seed2.json") == "11-01 09:30 s2"

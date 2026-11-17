@@ -9,6 +9,7 @@ Reproducible: the same inputs give the same bytes. Fixed size and dpi, the Agg b
 Colours come from the web app's tokens.css, so the figures match the app and the slides.
 """
 
+import json
 import os
 import re
 import sqlite3
@@ -81,9 +82,20 @@ def save_png(fig: Any, destination: Path, colours: dict[str, str]) -> None:
     fig.tight_layout()
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(destination.name + ".tmp")
-    fig.savefig(temporary, format="png", facecolor=colours["bg"], metadata={"Software": None})
-    plt.close(fig)
+    try:
+        fig.savefig(temporary, format="png", facecolor=colours["bg"], metadata={"Software": None})
+    finally:
+        plt.close(fig)
     os.replace(temporary, destination)
+
+
+def run_label(file_name: str) -> str:
+    """"20261101T093000Z-seed2.json" -> "11-01 09:30 s2": two runs on one day still differ."""
+    match = re.match(r"\d{4}(\d\d)(\d\d)T(\d\d)(\d\d)\d\dZ-seed(\d+)", file_name)
+    if match is None:
+        return file_name[:12]
+    month, day, hour, minute, seed = match.groups()
+    return f"{month}-{day} {hour}:{minute} s{seed}"
 
 
 def benchmark_history(paths: DataPaths, con: sqlite3.Connection, colours: dict[str, str]) -> Any:
@@ -91,7 +103,7 @@ def benchmark_history(paths: DataPaths, con: sqlite3.Connection, colours: dict[s
     if not files:
         raise Skip("no benchmark run yet")
     fix = "Delete the file and run `uv run riftbound-card-db evaluate` again."
-    runs = [(f.name[:8], read_json_object(f, ("single_cards",), fix)["single_cards"]) for f in files]
+    runs = [(run_label(f.name), read_json_object(f, ("single_cards",), fix)["single_cards"]) for f in files]
     fig, ax = new_figure(colours, FIGURES["benchmark-history.png"])
     x = list(range(len(runs)))
     for key, label, colour in (("top1", "top-1", "accent"), ("top3", "top-3", "success"), ("same_name_top1", "same name top-1", "warning")):
@@ -218,20 +230,37 @@ DRAWERS: dict[str, Callable[[DataPaths, sqlite3.Connection, dict[str, str]], Any
 }
 
 
+SKIPPED_FILE = "skipped.json"  # name -> reason for the figures not drawn, so the admin page can say why
+
+
 def make_figures(paths: DataPaths, con: sqlite3.Connection) -> dict[str, str | None]:
     """Draw every figure that has data. Per figure: None when written, else why it was skipped.
     A skipped figure's old picture is removed, so the page never shows a picture that no
-    longer matches the results."""
+    longer matches the results. A damaged input file skips only its own figure (with the
+    reason), never the others. The reasons are also saved in skipped.json for the page."""
     import matplotlib
 
     matplotlib.use("Agg")  # no window: draw straight to files
+    from matplotlib import pyplot as plt
+
     colours = read_colours()
     results: dict[str, str | None] = {}
     for name, draw in DRAWERS.items():
         try:
             save_png(draw(paths, con, colours), paths.figures / name, colours)
             results[name] = None
+            continue
         except Skip as skip:
-            (paths.figures / name).unlink(missing_ok=True)
             results[name] = str(skip)
+        except PipelineError as e:
+            results[name] = f"an input file is damaged: {e.message} {e.fix}"
+        except (KeyError, TypeError, ValueError, IndexError, AttributeError) as e:
+            results[name] = f"an input file is damaged ({e!r}); run the command that made it again"
+        plt.close("all")  # a drawer that failed half way must not leak its figure
+        (paths.figures / name).unlink(missing_ok=True)
+    paths.figures.mkdir(parents=True, exist_ok=True)
+    reasons = {name: reason for name, reason in results.items() if reason}
+    temporary = paths.figures / (SKIPPED_FILE + ".tmp")
+    temporary.write_text(json.dumps(reasons, indent=1, sort_keys=True), encoding="utf-8")
+    os.replace(temporary, paths.figures / SKIPPED_FILE)
     return results

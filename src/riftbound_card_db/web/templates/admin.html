@@ -104,12 +104,12 @@
   <section class="panel" aria-label="Figures">
     <h2>Figures</h2>
     <div class="figure-grid">
-      {% for name, title, drawn in figures %}
+      {% for name, title, drawn, why in figures %}
       <figure class="figure-card">
         {% if drawn %}
         <a href="/admin/figures/{{ name }}"><img src="/admin/figures/{{ name }}" alt="{{ title }}" loading="lazy" width="400"></a>
         {% else %}
-        <p class="muted">Not drawn yet. It needs results this page can read; press Redraw figures, and see its reason with <code>uv run riftbound-card-db figures</code>.</p>
+        <p class="muted">Not drawn: {{ why or "press Redraw figures to draw it." }}</p>
         {% endif %}
         <figcaption class="small">{{ title }}</figcaption>
       </figure>

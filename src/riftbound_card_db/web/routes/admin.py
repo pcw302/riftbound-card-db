@@ -25,9 +25,9 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from riftbound_card_db.admin import compare, jobs, stats
 from riftbound_card_db.collection import db
-from riftbound_card_db.admin.figures import FIGURES
+from riftbound_card_db.admin.figures import FIGURES, SKIPPED_FILE
 from riftbound_card_db.errors import NotFound, PipelineError
-from riftbound_card_db.files import JsonObject
+from riftbound_card_db.files import JsonObject, read_json_object
 from riftbound_card_db.web.deps import AdminUser, Database, State, User, page
 
 router = APIRouter()
@@ -43,6 +43,17 @@ def model_file(path: Path) -> tuple[str, str | None]:
 def newest(folder: Path, pattern: str) -> tuple[str, JsonObject] | None:
     found = stats.latest_json(folder, pattern)
     return None if found is None else (found[0].name, found[1])
+
+
+def figure_rows(st: State) -> list[tuple[str, str, bool, str | None]]:
+    """(file, title, drawn, why not) per figure; the reasons are what `figures` last saved."""
+    reasons: JsonObject = {}
+    reasons_file = st.paths.figures / SKIPPED_FILE
+    try:
+        reasons = read_json_object(reasons_file, (), "Press Redraw figures.") if reasons_file.is_file() else {}
+    except PipelineError:
+        pass  # a damaged reasons file only loses the notes; Redraw figures rewrites it
+    return [(name, title, (st.paths.figures / name).is_file(), reasons.get(name)) for name, title in FIGURES.items()]
 
 
 def admin_page(
@@ -74,7 +85,7 @@ def admin_page(
         real=real,
         identifier=stats.latest_json(st.paths.identifier_runs / "seed0", "report.json"),
         detector_epochs=curve[-1] if curve else None,  # (last epoch, its mAP50-95)
-        figures=[(name, title, (st.paths.figures / name).is_file()) for name, title in FIGURES.items()],
+        figures=figure_rows(st),
         job_kinds=jobs.JOB_KINDS,
         running=running,
         job=shown,
