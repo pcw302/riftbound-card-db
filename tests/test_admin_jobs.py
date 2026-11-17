@@ -8,6 +8,7 @@ command that sleeps. Nothing touches the network or a model.
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 from collections.abc import Iterator
@@ -194,3 +195,79 @@ def test_job_json_is_plain(paths: DataPaths) -> None:
     jobs.write_job(folder, job)
     assert json.loads((folder / "job.json").read_text(encoding="utf-8"))["started_by"] == "alice"
     assert jobs.load_job(paths, job.id) == job
+
+
+def test_runner_that_cannot_run_a_step_fails(paths: DataPaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unexpected error in the runner (here: the step's program doesn't exist) is a
+    failed job with the traceback in the log, never "finished"."""
+    monkeypatch.setitem(JOB_KINDS, "test", kind(["--help"]))
+    job = jobs.start_job(paths, "test", "alice", python=[sys.executable], cli=["/no/such/python"])
+
+    done = wait_until_done(paths, job.id)
+    assert jobs.job_state(done) == "failed"
+    assert done.exit_code == 1
+    assert "FileNotFoundError" in jobs.read_log(paths, job.id)
+
+
+def write_unfinished_job(paths: DataPaths, pid: int) -> Job:
+    folder = paths.admin_jobs / "20261117T101500Z"
+    folder.mkdir(parents=True)
+    job = Job("20261117T101500Z", "update", "alice", "2026-11-17T10:15:00+00:00", pid, None, None, 1)
+    jobs.write_job(folder, job)
+    return job
+
+
+def test_reused_pid_is_not_the_runner(paths: DataPaths) -> None:
+    """After a reboot the job's old pid may belong to another program. That program is
+    alive, but it isn't this job's runner: the job is stopped, and Stop leaves it alone."""
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        job = write_unfinished_job(paths, other.pid)
+        assert jobs.job_state(job) == "stopped"
+        assert jobs.running_job(paths) is None
+        jobs.stop_job(paths)
+        assert other.poll() is None  # still running: no signal was sent
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_stop_refused_by_the_system_is_explained(paths: DataPaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    job = write_unfinished_job(paths, 2**22 + 1)
+    monkeypatch.setattr(jobs, "running_job", lambda p: job)  # pretend it's another user's live runner
+
+    def refuse(pid: int, signum: int) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(jobs.os, "killpg", refuse)
+    with pytest.raises(PipelineError, match="not allowed to stop") as e:
+        jobs.stop_job(paths)
+    assert "same user" in e.value.fix
+
+
+def test_stop_is_written_to_the_log(paths: DataPaths, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop writes a line to the log first, so even a runner stopped before it could set up
+    (and write its own exit code) shows why it ended."""
+    monkeypatch.setitem(JOB_KINDS, "test", kind(["sleep"]))
+    job = jobs.start_job(paths, "test", "alice", python=[sys.executable], cli=SLEEPER)
+    jobs.stop_job(paths)  # straight away, probably before the runner's handler exists
+    done = wait_until_done(paths, job.id)
+    assert jobs.job_state(done) in ("failed", "stopped")
+    assert "Stop requested" in jobs.read_log(paths, job.id)
+
+
+def test_unreadable_job_shows_as_failed_without_blocking_others(
+    paths: DataPaths, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = paths.admin_jobs / "20261101T000000Z"
+    broken.mkdir(parents=True)
+    (broken / "job.json").write_text("{not json", encoding="utf-8")
+
+    [shown] = jobs.latest_jobs(paths)
+    assert shown.id == "20261101T000000Z"
+    assert jobs.job_state(shown) == "failed"
+    assert jobs.running_job(paths) is None
+
+    monkeypatch.setitem(JOB_KINDS, "test", kind(["--help"]))
+    job = jobs.start_job(paths, "test", "alice", python=[sys.executable])
+    assert jobs.job_state(wait_until_done(paths, job.id)) == "finished"

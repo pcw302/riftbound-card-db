@@ -22,7 +22,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -161,6 +161,11 @@ def locked(lock_file: Path) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def locked_start(paths: DataPaths) -> AbstractContextManager[None]:
+    paths.admin_jobs.mkdir(parents=True, exist_ok=True)
+    return locked(paths.admin_jobs / "start.lock")
+
+
 def update_job(folder: Path, **changes: Any) -> Job:
     """Change some fields of job.json, under the job's lock."""
     with locked(folder / "job.lock"):
@@ -169,24 +174,35 @@ def update_job(folder: Path, **changes: Any) -> Job:
     return job
 
 
-def pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)  # signal 0 sends nothing; it only checks that the process exists
-    except ProcessLookupError:
+RUNNER_MODULE = "riftbound_card_db.admin.runner"
+
+
+def is_this_jobs_runner(job: Job) -> bool:
+    """Is job.pid alive and really this job's runner?
+
+    os.kill(pid, 0) alone isn't enough: after a reboot (or a WSL restart) during a job, its
+    old pid can belong to any other program, and the job would look "running" forever,
+    block every new job, and Stop would signal a stranger. So the process's command line
+    (/proc/<pid>/cmdline, Linux) must be `... -m riftbound_card_db.admin.runner <this job's
+    folder>`. A zombie has an empty command line, so it counts as dead too.
+    """
+    if job.pid is None:
         return False
-    except PermissionError:  # exists, but belongs to someone else
-        return True
-    return True
+    try:
+        arguments = Path(f"/proc/{job.pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+    except OSError:  # no such process, or not ours to look at
+        return False
+    return RUNNER_MODULE in arguments and any(Path(a).name == job.id for a in arguments)
 
 
 def job_state(job: Job) -> JobState:
     if job.exit_code is not None:
         return "finished" if job.exit_code == 0 else "failed"
     # No exit code: the runner is still going, or died without writing one (server
-    # restarted, machine rebooted, killed outright).
-    if job.pid is not None and pid_alive(job.pid):
+    # restarted, machine rebooted, killed outright, stopped before it was ready).
+    if job.pid == os.getpid():  # this server is starting it right now (start_job holds start.lock)
         return "running"
-    return "stopped"
+    return "running" if is_this_jobs_runner(job) else "stopped"
 
 
 def all_jobs(paths: DataPaths) -> list[Job]:
@@ -199,7 +215,17 @@ def all_jobs(paths: DataPaths) -> list[Job]:
         return stamp, int(number or 1)
 
     folders = [f for f in paths.admin_jobs.iterdir() if JOB_ID.match(f.name) and (f / "job.json").is_file()]
-    return [read_job(f) for f in sorted(folders, key=order, reverse=True)]
+    return [read_job_or_broken(f) for f in sorted(folders, key=order, reverse=True)]
+
+
+def read_job_or_broken(folder: Path) -> Job:
+    """read_job, except that a damaged job.json gives a failed job of kind "unreadable"
+    instead of an error: one bad folder must not hide the other jobs or block new ones.
+    (write_job replaces the file whole, so this only happens if something else damaged it.)"""
+    try:
+        return read_job(folder)
+    except (PipelineError, TypeError):  # TypeError: a field of the wrong type
+        return Job(folder.name, "unreadable", "?", "", None, None, 1, 0)
 
 
 def latest_jobs(paths: DataPaths, n: int = 10) -> list[Job]:
@@ -240,17 +266,17 @@ def start_job(
     """
     if kind not in JOB_KINDS:
         raise PipelineError(f"Unknown job kind {kind!r}.", f"Use one of: {', '.join(JOB_KINDS)}.")
-    paths.admin_jobs.mkdir(parents=True, exist_ok=True)
-    # The lock makes "check nothing runs, then start" one step, in case two admins click at once.
-    with locked(paths.admin_jobs / "start.lock"):
+    # The lock makes "check nothing runs, then start" one step, in case two admins click at
+    # once. It is held until the runner's pid is in job.json (see stop_job).
+    with locked_start(paths):
         running = running_job(paths)
         if running is not None:
             raise PipelineError(f"A job is already running: {describe(running)}.", "Wait for it to finish, or stop it.")
         folder = new_job_folder(paths, datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"))
         plan = {"cli": cli or DEFAULT_CLI, "data_dir": str(paths.root), "steps": JOB_KINDS[kind].steps(paths, folder)}
         (folder / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
-        # Until the runner's pid is known, the job carries this server's pid: it counts as
-        # running (no second job can start), and if this server dies right now it shows "stopped".
+        # Until the runner's pid is known, the job carries this server's pid: job_state calls
+        # that "running", and if this server dies right now the job shows "stopped".
         job = Job(folder.name, kind, started_by, now(), os.getpid(), None, None, 0)
         write_job(folder, job)
         try:
@@ -273,13 +299,25 @@ def start_job(
 def stop_job(paths: DataPaths) -> None:
     """Ask the running job to stop (SIGTERM to its process group). The runner then ends its
     step and records exit code 143. Does nothing if no job is running (a second click)."""
-    job = running_job(paths)
-    if job is None or job.pid is None or job.pid == os.getpid():  # not started yet: nothing to stop
-        return
-    try:
-        os.killpg(job.pid, signal.SIGTERM)
-    except ProcessLookupError:  # it ended in the meantime
-        pass
+    # start.lock: a job being started is finished starting (its runner's pid is in job.json)
+    # before we look, so Stop never misses a job that has just been started.
+    with locked_start(paths):
+        job = running_job(paths)
+        if job is None or job.pid is None:
+            return
+        # Written first, so the log says why the job ended even if the runner is stopped
+        # before it could set up and record exit code 143 itself (its state is then "stopped").
+        with open(job_dir(paths, job.id) / "log.txt", "a", encoding="utf-8") as log:
+            log.write(f"Stop requested at {now()}.\n")
+        try:
+            os.killpg(job.pid, signal.SIGTERM)
+        except ProcessLookupError:  # it ended in the meantime
+            pass
+        except PermissionError as e:
+            raise PipelineError(
+                f"The system is not allowed to stop the job ({e}).",
+                "Run the web app as the same user that started the job, or stop it with `kill` in a terminal.",
+            ) from e
 
 
 def read_log(paths: DataPaths, job_id: str, lines: int = 200) -> str:

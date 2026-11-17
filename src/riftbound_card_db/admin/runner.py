@@ -13,6 +13,7 @@ import os
 import signal
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 from types import FrameType
 
@@ -32,36 +33,46 @@ def on_sigterm(signum: int, frame: FrameType | None) -> None:
 
 
 def main(job_folder: Path) -> int:
+    # Handle Stop first, so as little as possible runs before the runner can record it.
+    signal.signal(signal.SIGTERM, on_sigterm)
     # Lower priority (nice 10), inherited by every step: a scan on the web server gets the
     # CPU first. Done here rather than in Popen's preexec_fn, which isn't safe in a program
     # with threads (the web server runs requests on a thread pool).
     os.nice(10)
-    signal.signal(signal.SIGTERM, on_sigterm)
-    exit_code = 1  # until the plan is read: a job that can't start has failed
+    # Failed until a step's own exit code says otherwise: whatever goes wrong in the runner
+    # itself (a missing program, a full disk, a damaged plan.json) must never look "finished".
+    exit_code = 1
     try:
         update_job(job_folder, pid=os.getpid())
         plan = read_json_object(
             job_folder / "plan.json", ("cli", "data_dir", "steps"), "Start the job again from the admin page."
         )
-        exit_code = 0  # a job whose steps all succeed (or that has none) succeeded
         with open(job_folder / "log.txt", "a", encoding="utf-8") as log:
             for number, step in enumerate(plan["steps"], start=1):
                 update_job(job_folder, step=number)
                 log.write(f"$ riftbound-card-db {' '.join(step)}\n")
                 log.flush()  # before the step's own output, which goes straight to the file
                 # subprocess.run kills the step if Stopped is raised while it waits.
-                exit_code = subprocess.run(
+                code = subprocess.run(
                     [*plan["cli"], "--data-dir", plan["data_dir"], *step],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                 ).returncode
-                if exit_code != 0:
+                if code != 0:
+                    exit_code = code
                     break
+            else:  # every step succeeded (or there were none)
+                exit_code = 0
     except Stopped:
         # The step got the same SIGTERM (it is in our process group); run() has killed and waited for it.
         exit_code = STOPPED
         print("Stopped.", flush=True)
     except PipelineError as e:
+        exit_code = 1
         print(f"ERROR: {e}", flush=True)
+    except Exception:  # a bug or a system error: keep the traceback in the log (stdout is log.txt)
+        exit_code = 1
+        traceback.print_exc(file=sys.stdout)
+        sys.stdout.flush()
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second Stop must not interrupt the last write
         update_job(job_folder, exit_code=exit_code, finished_at=now())
