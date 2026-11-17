@@ -34,7 +34,7 @@ from riftbound_card_db.paths import DataPaths
 
 # A job id is the UTC time it started, plus "-2", "-3"... when two start in the same second.
 # Ids come back from web forms, so they are checked against this before touching any file.
-JOB_ID = re.compile(r"^\d{8}T\d{6}Z(-\d+)?$")
+JOB_ID = re.compile(r"\d{8}T\d{6}Z(-\d+)?")  # always used with fullmatch: `$` would allow a final newline
 
 JOB_FIX = "Pick a job from the list on the admin page."
 
@@ -119,7 +119,7 @@ def now() -> str:
 
 def job_dir(paths: DataPaths, job_id: str) -> Path:
     """The folder of a job, after checking the id can't point anywhere else (`../`)."""
-    if not JOB_ID.match(job_id):
+    if not JOB_ID.fullmatch(job_id):
         raise NotFound(f"There is no job {job_id!r}.", JOB_FIX)
     return paths.admin_jobs / job_id
 
@@ -226,7 +226,7 @@ def all_jobs(paths: DataPaths) -> list[Job]:
         stamp, _, number = folder.name.partition("-")
         return stamp, int(number or 1)
 
-    folders = [f for f in paths.admin_jobs.iterdir() if JOB_ID.match(f.name) and (f / "job.json").is_file()]
+    folders = [f for f in paths.admin_jobs.iterdir() if JOB_ID.fullmatch(f.name) and (f / "job.json").is_file()]
     return [read_job_or_broken(f) for f in sorted(folders, key=order, reverse=True)]
 
 

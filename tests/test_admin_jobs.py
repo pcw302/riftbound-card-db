@@ -271,3 +271,9 @@ def test_unreadable_job_shows_as_failed_without_blocking_others(
     monkeypatch.setitem(JOB_KINDS, "test", kind(["--help"]))
     job = jobs.start_job(paths, "test", "alice", python=[sys.executable])
     assert jobs.job_state(wait_until_done(paths, job.id)) == "finished"
+
+
+def test_job_id_with_a_trailing_newline_is_refused(paths: DataPaths) -> None:
+    # `$` in a regex also matches just before a final newline; the whole id must match.
+    with pytest.raises(NotFound):
+        jobs.job_dir(paths, "20261117T101500Z\n")
