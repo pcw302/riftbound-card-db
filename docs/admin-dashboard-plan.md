@@ -176,6 +176,10 @@ Exact page layout within the design system, log refresh interval, scan-crop weig
 
 ## Changes during the build
 
+- The modules live in one package, `admin/` (`jobs.py`, `runner.py`, `stats.py`,
+  `scan_data.py`, `compare.py`, `figures.py`), not `web/admin_jobs.py`,
+  `collection/scan_data.py` and `analysis/figures.py` as planned above: they are shared by
+  the web page and the CLI, and keeping them together keeps torch out of the page.
 - The scan split is per **photo**, by a seeded hash of the stored photo's file name, so a
   photo stays on the same side (training or held-out) as more scans are added. By photo,
   not by scan id: photos are stored by sha256, so scanning one photo twice gives two scans
@@ -184,7 +188,10 @@ Exact page layout within the design system, log refresh interval, scan-crop weig
   left out of both halves: those photos are the test set. The admin page says not to scan
   them in the app.
 - Install refuses a stale comparison (the models in use changed since it was measured),
-  a running job, and runs that measured different photos or scans (different totals).
+  a running job, a job that is not a finished training job, a candidate file whose sha256
+  no longer matches the one measured (trained again since), runs that measured different
+  photos or scans (different totals), and runs that measured nothing (every row 0/0).
+  The page hides Install once that model is installed, or when the models in use changed.
 - Install copies to a temporary file next to the destination, checks its sha256, then
   renames it into place, so the app never sees half a file.
 - A figure whose input is missing or damaged is skipped on its own, and the page shows the
