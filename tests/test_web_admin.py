@@ -264,6 +264,8 @@ def test_install_copies_and_reloads(tmp_path: Path, google: FakeGoogle, con: sql
     page = client.get(r.headers["location"]).text
     assert "installed and loaded" in page
     assert "Commit models/identify_head.npy with these numbers in the message (CLAUDE.md)." in page
+    # The model is in use now: no second Install button for it.
+    assert 'action="/admin/install"' not in page and "Installed: this new model is the one in use." in page
 
 
 def test_losing_comparison_offers_no_install(admin: TestClient, tmp_path: Path, models_in_use: Path) -> None:
@@ -287,6 +289,8 @@ def test_install_refused_when_the_model_in_use_changed(admin: TestClient, tmp_pa
     paths = DataPaths(tmp_path)
     folder = compared_training(paths)
     (models_in_use / "card_detector.pt").write_bytes(b"newer detector, pulled")  # the other model changed
+    page = admin.get("/admin").text
+    assert 'action="/admin/install"' not in page and "The model in use changed since this comparison." in page
     r = admin.post("/admin/install", data={"job_id": folder.name})
     assert r.status_code == 400 and "The model in use changed since this comparison." in r.text
     assert "Train again so the comparison measures the model in use." in r.text

@@ -172,6 +172,10 @@
     <p><span class="badge warn">Not comparable</span> {{ comparison.problem }} Train again.</p>
     {% elif not comparison.no_loss %}
     <p><span class="badge warn">Worse on at least one row</span> The model in use stays; there is nothing to install.</p>
+    {% elif install_state == "installed" %}
+    <p><span class="badge ok">Installed</span> Installed: this new model is the one in use.</p>
+    {% elif install_state == "stale" %}
+    <p><span class="badge warn">Out of date</span> The model in use changed since this comparison. Train again to compare with it.</p>
     {% elif running %}
     <p class="muted">No worse on any row. Install is offered again when the running job has finished.</p>
     {% else %}

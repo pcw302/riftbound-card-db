@@ -121,6 +121,8 @@ def admin_page(
         trained=trained,
         comparison=comparison,
         comparison_error=comparison_error,
+        # Only for a usable no-loss comparison: whether Install is offered, or why not.
+        install_state=compare.install_state(trained, comparison) if trained and comparison and comparison.no_loss else None,
         # After an install: the file to commit (only for a real training kind, never echoed as typed).
         installed_file=compare.model_in_use(installed).name if installed in jobs.TRAINED_MODEL else None,
         loaded=loaded,  # the web app's models were reloaded with it

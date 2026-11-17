@@ -16,6 +16,7 @@ import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from riftbound_card_db.admin import jobs
 from riftbound_card_db.admin.stats import real_summary
@@ -146,6 +147,26 @@ def check_models_in_use(comparison: Comparison) -> None:
         if measured.get(SHA_KEY[model]) != now:
             raise PipelineError("The model in use changed since this comparison.",
                                 "Train again so the comparison measures the model in use.")
+
+
+InstallState = Literal["ready", "installed", "stale"]
+
+
+def install_state(job: jobs.Job, comparison: Comparison) -> InstallState:
+    """For the page: may this (no-loss) candidate be offered for install? "installed" when its
+    model is already the one in use (installed since the comparison), "stale" when the models
+    in use changed in any other way (check_models_in_use would refuse), else "ready"."""
+    try:
+        check_models_in_use(comparison)
+        return "ready"
+    except PipelineError:
+        model = jobs.TRAINED_MODEL[job.kind]
+        path = models_in_use()[model]
+        models = comparison.candidate.get("models")
+        measured = models.get(SHA_KEY[model]) if isinstance(models, dict) else None
+        if isinstance(measured, str) and path.is_file() and sha256_of(path) == measured:
+            return "installed"
+        return "stale"
 
 
 def install_candidate(paths: DataPaths, job_id: str) -> jobs.Job:
