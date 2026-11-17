@@ -193,7 +193,9 @@ def detector_training(paths: DataPaths, con: sqlite3.Connection, colours: dict[s
 
 
 def candidate_vs_installed(paths: DataPaths, con: sqlite3.Connection, colours: dict[str, str]) -> Any:
-    trained = compare.newest_training_job(paths)
+    # A running job counts: this figure is drawn by the last step of a training job, while
+    # that job is still running. Its own comparison is drawn, or nothing; never an older job's.
+    trained = compare.newest_training_job(paths, include_running=True)
     if trained is None:
         raise Skip("no finished training job yet; start one from the admin page")
     try:
@@ -201,8 +203,10 @@ def candidate_vs_installed(paths: DataPaths, con: sqlite3.Connection, colours: d
     except PipelineError as e:
         raise Skip(f"the comparison of job {trained.id} is damaged ({e.message} {e.fix})") from e
     if comparison is None:
+        if jobs.job_state(trained) == "running":
+            raise Skip(f"job {trained.id} is still training")
         raise Skip(f"job {trained.id} has no comparison (its evaluation steps did not both run)")
-    fig, ax = new_figure(colours, FIGURES["candidate-vs-installed.png"])
+    fig, ax = new_figure(colours, f"{FIGURES['candidate-vs-installed.png']} (job {trained.id})")
     x = list(range(len(comparison.rows)))
     width = 0.38
     # Shares, so rows with different totals sit on one axis; the counts are labelled on the bars.

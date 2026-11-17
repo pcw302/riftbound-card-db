@@ -119,3 +119,55 @@ def test_run_labels_tell_same_day_runs_apart() -> None:
 
     assert run_label("20261101T000000Z-seed0.json") != run_label("20261101T093000Z-seed0.json")
     assert run_label("20261101T093000Z-seed2.json") == "11-01 09:30 s2"
+
+
+def training_job(paths: DataPaths, job_id: str, running: bool) -> Path:
+    """A train-identifier job folder; running = this process "is" its runner (job_state says running)."""
+    import os
+
+    from riftbound_card_db.admin import jobs
+
+    folder = paths.admin_jobs / job_id
+    folder.mkdir(parents=True)
+    jobs.write_job(folder, jobs.Job(job_id, "train-identifier", "me", "2026-11-17T09:00:00+00:00",
+                                    os.getpid() if running else None, None if running else "2026-11-17T09:10:00+00:00",
+                                    None if running else 0, 1))
+    return folder
+
+
+def write_comparison(folder: Path, installed_right: int, candidate_right: int) -> None:
+    for name, right in (("installed.json", installed_right), ("candidate.json", candidate_right)):
+        photo = {"photo": "a.jpg", "expected_cards": 10, "found_cards": 9, "labelled": 8, "names_right": right,
+                 "wrong": [], "seconds": 1.0}
+        (folder / name).write_text(json.dumps({"models": {}, "photos": [photo], "scans": None}))
+
+
+def test_candidate_figure_is_drawn_with_its_job_id(tmp_path: Path, con: sqlite3.Connection) -> None:
+    from riftbound_card_db.admin.figures import candidate_vs_installed, read_colours
+
+    paths = DataPaths(tmp_path / "data")
+    write_comparison(training_job(paths, "20261117T090000Z", running=False), 7, 8)
+    assert make_figures(paths, con)["candidate-vs-installed.png"] is None
+    assert (paths.figures / "candidate-vs-installed.png").read_bytes().startswith(PNG)
+    fig = candidate_vs_installed(paths, con, read_colours())
+    assert "20261117T090000Z" in fig.axes[0].get_title(loc="left")
+    import matplotlib.pyplot
+
+    matplotlib.pyplot.close(fig)
+
+
+def test_candidate_figure_inside_its_own_training_job(tmp_path: Path, con: sqlite3.Connection) -> None:
+    """The figures step runs while its training job is still "running": that job's comparison is
+    drawn, never an older job's; with no comparison yet, the figure says it is still training."""
+    from riftbound_card_db.admin.figures import candidate_vs_installed, read_colours
+
+    paths = DataPaths(tmp_path / "data")
+    write_comparison(training_job(paths, "20261116T090000Z", running=False), 7, 8)  # an older, finished job
+    current = training_job(paths, "20261117T090000Z", running=True)
+    assert make_figures(paths, con)["candidate-vs-installed.png"] == "job 20261117T090000Z is still training"
+    write_comparison(current, 6, 6)  # both evaluations ran; the figures step comes next
+    fig = candidate_vs_installed(paths, con, read_colours())
+    assert "20261117T090000Z" in fig.axes[0].get_title(loc="left")
+    import matplotlib.pyplot
+
+    matplotlib.pyplot.close(fig)

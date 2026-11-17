@@ -113,10 +113,14 @@ def compare(job_dir: Path) -> Comparison | None:
     return Comparison(installed, candidate, rows, None if same else DIFFERENT_RUNS)
 
 
-def newest_training_job(paths: DataPaths) -> jobs.Job | None:
-    """The newest finished training job: the one whose comparison the admin page shows."""
+def newest_training_job(paths: DataPaths, include_running: bool = False) -> jobs.Job | None:
+    """The newest finished training job: the one whose comparison the admin page shows.
+    With include_running, a running one counts too: the `figures` step at the end of a
+    training job runs while that job is still "running", and must draw its own comparison,
+    never an older job's."""
+    states = ("finished", "running") if include_running else ("finished",)
     return next((job for job in jobs.all_jobs(paths)
-                 if job.kind in jobs.TRAINED_MODEL and jobs.job_state(job) == "finished"), None)
+                 if job.kind in jobs.TRAINED_MODEL and jobs.job_state(job) in states), None)
 
 
 INSTALL_FIX = "Run the training job again from the admin page; it ends by comparing the new model with the one in use."
