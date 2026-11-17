@@ -1,10 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Admin · Riftdex{% endblock %}
+{# Reload every 5 s only while a job runs, to follow its log; never otherwise. #}
+{% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% macro not_run(command) %}<p class="muted">Not run yet. Make it with <code>{{ command }}</code>.</p>{% endmacro %}
 {% macro pct(x) %}{{ "%.1f"|format(x * 100) }}%{% endmacro %}
 {% block body %}
 <main class="container stack">
   <h1>Admin</h1>
+  {% if error %}<div class="panel error-box" role="alert"><p style="margin:0">{{ error }}</p></div>{% endif %}
+  {% if installed_file %}<div class="banner added" role="status"><span class="small">New model installed and loaded.
+    Commit models/{{ installed_file }} with these numbers in the message (CLAUDE.md).</span></div>{% endif %}
 
   {# --- Status strip: data, models in use, running job --- #}
   <section class="panel admin-status" aria-label="Status">
@@ -26,7 +31,7 @@
     </div>
     <div>
       <h2>Running job</h2>
-      <p class="muted">None.</p>{# filled in by the Actions section (a later task) #}
+      {% if running %}<p>{{ job_label }}</p>{% else %}<p class="muted">None.</p>{% endif %}
     </div>
   </section>
 
@@ -101,9 +106,57 @@
     <div class="figure-grid"></div>
   </section>
 
-  {# --- Actions: filled in by a later task --- #}
+  {# --- Actions: start a job, follow it, install what training made --- #}
   <section class="panel" aria-label="Actions">
     <h2>Actions</h2>
+    <p class="small muted">One job at a time; each runs in the background, so you can leave this page.</p>
+    <div class="job-buttons">
+      {% for kind, info in job_kinds.items() %}
+      <form method="post" action="/admin/jobs" class="inline-form">
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <button class="btn" type="submit"{% if running %} disabled{% endif %}>{{ info.label }} <span class="muted small">{{ info.minutes }}</span></button>
+      </form>
+      {% endfor %}
+    </div>
+
+    {% if job %}
+    <h3>{{ "Running job" if running else "Latest job" }}</h3>
+    <div class="job-head">
+      <p>{{ job_label }}
+        <span class="badge {{ {'running': 'view', 'finished': 'ok'}.get(job_state, 'danger') }}">{{ job_state }}</span>
+        {% if job.exit_code is not none %}<span class="small muted">exit code {{ job.exit_code }}{% if job.finished_at %}, ended {{ job.finished_at.replace("T", " ")[:16] }} UTC{% endif %}</span>{% endif %}
+        {% if running %}<span class="small muted">step {{ job.step }}</span>{% endif %}</p>
+      {% if running %}
+      <form method="post" action="/admin/jobs/stop" class="inline-form">
+        <button class="btn danger" type="submit">Stop</button>
+      </form>
+      {% endif %}
+    </div>
+    <pre class="job-log">{{ log or "(nothing printed yet)" }}</pre>
+    {% endif %}
+
+    {% if comparison %}
+    {% set cjob, result = comparison %}
+    <h3>New model vs the one in use</h3>
+    <p class="small muted">{{ job_kinds[cjob.kind].label if cjob.kind in job_kinds else cjob.kind }}, job {{ cjob.id }}, on the same real photos and held-out scans.</p>
+    {% if result %}
+    <table class="admin-table">
+      <thead><tr><th></th><th>In use</th><th>New</th></tr></thead>
+      <tbody>{% for name, old, new in result.rows %}<tr><td>{{ name }}</td><td>{{ old }}</td><td>{{ new }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% if result.no_loss %}
+    <form method="post" action="/admin/install" class="install-form">
+      <input type="hidden" name="job_id" value="{{ cjob.id }}">
+      <button class="btn primary" type="submit">Install the new model</button>
+      <span class="small muted">No worse on any row. The web app loads it straight away.</span>
+    </form>
+    {% else %}
+    <p><span class="badge warn">Worse on at least one row</span> The model in use stays; there is nothing to install.</p>
+    {% endif %}
+    {% else %}
+    <p class="muted">This job has no comparison (its evaluation steps did not both run).</p>
+    {% endif %}
+    {% endif %}
   </section>
 </main>
 {% endblock %}

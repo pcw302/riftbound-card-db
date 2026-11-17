@@ -41,6 +41,9 @@ class Scanner(Protocol):
 
     def scan(self, photo: Image.Image) -> list[ScannedCard]: ...
 
+    def reload(self) -> None:
+        """Load the models again after the admin page installed a new one."""
+
 
 class ModelScanner:
     """The real models: AI detector, CLIP index and text reader, loaded once (about 4 s)
@@ -55,7 +58,8 @@ class ModelScanner:
         from riftbound_card_db.vision.read_text import CardTextReader
 
         self.catalog_db = paths.catalog_db
-        self.index = load_index(self.catalog_db, paths.index)
+        self.index_dir = paths.index
+        self.index = load_index(self.catalog_db, self.index_dir)
         self.embedder = Embedder()
         self.detector = AIDetector()
         self.reader = CardTextReader(CardMatcher(self.catalog_db))
@@ -66,6 +70,18 @@ class ModelScanner:
     def scan(self, photo: Image.Image) -> list[ScannedCard]:
         with self.lock:
             return scan_photo(photo, self.index, self.embedder, self.catalog_db, self.detector, self.reader)
+
+    def reload(self) -> None:
+        """Re-read the identification layer (load_index applies it) and the detector weights,
+        after the admin page installed new ones, so no restart is needed. Under the lock, so a
+        scan never runs with half-replaced models; CLIP and the text reader don't change."""
+        from riftbound_card_db.vision.ai_detect import AIDetector
+        from riftbound_card_db.vision.index import load_index
+
+        with self.lock:
+            # Both are loaded before either is swapped in: if one fails, the old models stay.
+            index, detector = load_index(self.catalog_db, self.index_dir), AIDetector()
+            self.index, self.detector = index, detector
 
 
 @dataclass

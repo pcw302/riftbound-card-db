@@ -43,6 +43,9 @@ class FakeScanner:
             cards[0].confident = False
         return cards
 
+    def reload(self) -> None:  # nothing to reload: the fake models never change
+        pass
+
 
 @pytest.fixture
 def scanner(tmp_path: Path) -> FakeScanner:

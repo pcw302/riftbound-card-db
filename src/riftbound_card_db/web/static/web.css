@@ -109,3 +109,10 @@ textarea:focus-visible { outline: 2px solid var(--accent-hover); outline-offset:
 .admin-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; margin-top: var(--space-2); }
 .admin-table th, .admin-table td { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); }
 .figure-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-3); }
+.job-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.btn:disabled { opacity: .5; cursor: default; }
+.job-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.job-head p { margin: 0; }
+.job-log { max-height: 24rem; overflow: auto; margin: var(--space-2) 0 0; padding: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere;
+  font-size: var(--fs-xs); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.install-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }

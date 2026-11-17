@@ -1,28 +1,35 @@
-"""The admin page (/admin): status and statistics for the people who run the app.
+"""The admin page (/admin): status, statistics and actions for the people who run the app.
 
-Only admins may open it (`AdminUser`; anyone else gets the same 404 as an unknown address).
-Everything shown is read from files and databases; nothing is computed with the models,
-so the page never imports torch. Later sections (Figures, Actions) are marked in the template.
+Only admins may open it or use its forms (`AdminUser`; anyone else gets the same 404 as an
+unknown address). Everything shown is read from files and databases; nothing is computed
+with the models, so the page never imports torch.
+
+Actions start a job (admin/jobs.py: a separate process, one at a time), stop it, or install
+the model a training job made (admin/compare.py: only after a comparison shows no loss).
+Every form posts and redirects (Post/Redirect/Get), so reloading never repeats an action.
+No CSRF token: the session cookie is SameSite=lax (web/app.py), so the browser doesn't send
+it with a POST from another site, and such a POST arrives signed out (404 here).
+
+The POST routes are plain `def`, not `async def`: start_job and stop_job wait on file locks,
+which would block every other request if run on the event loop. FastAPI runs plain `def`
+routes on a worker thread.
 """
 
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, Request
-from fastapi.responses import Response
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import RedirectResponse, Response
 
-from riftbound_card_db.admin import stats
+from riftbound_card_db.admin import compare, jobs, stats
 from riftbound_card_db.collection import db
+from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import JsonObject
-from riftbound_card_db.paths import MODELS_DIR
-from riftbound_card_db.vision.index import HEAD_PATH
-from riftbound_card_db.web.deps import AdminUser, Database, State, page
+from riftbound_card_db.web.deps import AdminUser, Database, State, User, page
 
 router = APIRouter()
-
-# The card detector's weights; vision/train_detector.py holds the same path, but importing it
-# pulls in the training code, and this page must stay light.
-DETECTOR_PATH = MODELS_DIR / "card_detector.pt"
 
 
 def model_file(path: Path) -> tuple[str, str | None]:
@@ -37,15 +44,20 @@ def newest(folder: Path, pattern: str) -> tuple[str, JsonObject] | None:
     return None if found is None else (found[0].name, found[1])
 
 
-@router.get("/admin")
-def admin(request: Request, st: State, user: AdminUser, con: Database) -> Response:
+def admin_page(
+    request: Request, st: State, user: User, con: sqlite3.Connection, error: str | None = None, status_code: int = 200,
+    installed: str | None = None,
+) -> Response:
     found_real = newest(st.paths.benchmarks_real, "*.json")
     real = None if found_real is None else stats.real_summary(*found_real)
     curve = stats.detector_curve(st.paths.detector_runs / "card_detector" / "results.csv")
+    # The job shown under Actions: the running one, else the newest (to see how it ended).
+    running = jobs.running_job(st.paths)
+    shown = running or next(iter(jobs.latest_jobs(st.paths, 1)), None)
     return page(
-        request, "admin.html", user, active="admin",
+        request, "admin.html", user, status_code=status_code, active="admin", error=error,
         data=stats.data_status(st.paths),
-        models=[model_file(HEAD_PATH), model_file(DETECTOR_PATH)],
+        models=[model_file(compare.HEAD_PATH), model_file(compare.DETECTOR_PATH)],
         # Each of these is None when it has not been produced yet; the template then says
         # "Not run yet" and shows the command that makes it.
         scans=stats.scan_stats(db.scan_outcomes(con)),
@@ -53,4 +65,55 @@ def admin(request: Request, st: State, user: AdminUser, con: Database) -> Respon
         real=real,
         identifier=stats.latest_json(st.paths.identifier_runs / "seed0", "report.json"),
         detector_epochs=curve[-1] if curve else None,  # (last epoch, its mAP50-95)
+        job_kinds=jobs.JOB_KINDS,
+        running=running,
+        job=shown,
+        job_label=None if shown is None else jobs.describe(shown),
+        job_state=None if shown is None else jobs.job_state(shown),
+        log=None if shown is None else jobs.read_log(st.paths, shown.id),
+        comparison=compare.newest_comparison(st.paths),
+        # After an install: the file to commit (only for a real training kind, never echoed as typed).
+        installed_file=compare.model_in_use(installed).name if installed in jobs.TRAINED_MODEL else None,
     )
+
+
+@router.get("/admin")
+def admin(request: Request, st: State, user: AdminUser, con: Database, installed: str | None = None) -> Response:
+    return admin_page(request, st, user, con, installed=installed)
+
+
+@router.post("/admin/jobs")
+def start_job(request: Request, st: State, user: AdminUser, con: Database, kind: Annotated[str, Form()]) -> Response:
+    # Only the data paths, the kind (start_job refuses one not in JOB_KINDS) and the admin's
+    # name go to start_job: no form value ever reaches the command it runs.
+    try:
+        jobs.start_job(st.paths, kind, user.name)
+    except PipelineError as e:
+        return admin_page(request, st, user, con, error=f"{e.message} {e.fix}", status_code=400)
+    return RedirectResponse("/admin", status_code=303)
+
+
+@router.post("/admin/jobs/stop")
+def stop_job(request: Request, st: State, user: AdminUser, con: Database) -> Response:
+    try:
+        jobs.stop_job(st.paths)
+    except PipelineError as e:
+        return admin_page(request, st, user, con, error=f"{e.message} {e.fix}", status_code=400)
+    return RedirectResponse("/admin", status_code=303)
+
+
+@router.post("/admin/install")
+def install(request: Request, st: State, user: AdminUser, con: Database, job_id: Annotated[str, Form()]) -> Response:
+    try:
+        job = compare.install_candidate(st.paths, job_id)  # every check, then the copy
+    except PipelineError as e:  # including NotFound for an unknown job: shown on the page, 400
+        return admin_page(request, st, user, con, error=f"{e.message} {e.fix}", status_code=400)
+    if st.scanner is not None:  # the web app's loaded models: swap in the new file now
+        try:
+            st.scanner.reload()
+        except PipelineError as e:
+            raise PipelineError(
+                f"The new model was installed, but the app could not load it: {e.message}",
+                f"{e.fix} Then restart the web app.",
+            ) from e
+    return RedirectResponse(f"/admin?installed={job.kind}", status_code=303)

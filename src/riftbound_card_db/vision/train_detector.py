@@ -16,18 +16,19 @@ format; train() fine-tunes and copies the best weights to models/card_detector.p
 which is committed so nobody else has to train.
 """
 
-import shutil
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+# The model in use and its installer live with the admin page's install gate (no Ultralytics
+# there); re-exported for the CLI and ai_detect.
+from riftbound_card_db.admin.compare import DETECTOR_PATH, install_detector
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.paths import MODELS_DIR
 from riftbound_card_db.vision.synthetic import simulate_realistic_scene
 from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry
 
-DETECTOR_PATH = MODELS_DIR / "card_detector.pt"  # the trained model, committed to the repo
 BASE_MODEL = MODELS_DIR / "yolo11n-obb.pt"  # pretrained starting point, downloaded once (not committed)
 IMAGE_SIZE = 640  # YOLO shrinks every photo to this size; cards are still ~100 px tall
 SAVED_PHOTO_SIZE = 1024  # dataset images are stored this big (enough for IMAGE_SIZE, saves disk)
@@ -109,10 +110,3 @@ def train(data_yaml: Path, run_dir: Path, epochs: int, seed: int) -> Path:
         verbose=False,
     )
     return run_dir / "card_detector" / "weights" / "best.pt"
-
-
-def install_detector(new_weights: Path) -> Path:
-    """Make new_weights the detector the app uses (replacing models/card_detector.pt)."""
-    DETECTOR_PATH.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(new_weights, DETECTOR_PATH)
-    return DETECTOR_PATH

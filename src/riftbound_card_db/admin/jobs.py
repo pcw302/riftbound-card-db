@@ -50,16 +50,23 @@ class JobKind:
     steps: Callable[[DataPaths, Path], list[list[str]]]
 
 
-def compare(model: Literal["identifier", "detector"], paths: DataPaths, job_folder: Path) -> list[list[str]]:
+Model = Literal["identifier", "detector"]
+
+
+def candidate_file(model: Model, paths: DataPaths) -> Path:
+    """Where training leaves a new model (the "candidate"); it is only used once installed."""
+    if model == "identifier":
+        return paths.identifier_runs / "seed0" / "identify_head.npy"
+    return paths.detector_runs / "card_detector" / "weights" / "best.pt"
+
+
+def compare(model: Model, paths: DataPaths, job_folder: Path) -> list[list[str]]:
     """After training: score the installed model, then the new candidate, on the same real
     photos and held-out scans. The admin page shows Install only if the candidate is no worse."""
-    if model == "identifier":
-        option, candidate = "--head", paths.identifier_runs / "seed0" / "identify_head.npy"
-    else:
-        option, candidate = "--detector-weights", paths.detector_runs / "card_detector" / "weights" / "best.pt"
+    option = "--head" if model == "identifier" else "--detector-weights"
     return [
         ["evaluate-real", "--out", str(job_folder / "installed.json")],
-        ["evaluate-real", option, str(candidate), "--out", str(job_folder / "candidate.json")],
+        ["evaluate-real", option, str(candidate_file(model, paths)), "--out", str(job_folder / "candidate.json")],
     ]
 
 
@@ -83,6 +90,11 @@ JOB_KINDS: dict[str, JobKind] = {
     ),
     "check-sets": JobKind("Check for new sets", "~1 min", lambda p, f: [["check-sets"]]),
     "figures": JobKind("Redraw the figures", "~1 min", lambda p, f: [["figures"]]),
+}
+
+# The jobs that train a model, and which model: they end with a comparison (see compare above).
+TRAINED_MODEL: dict[str, Model] = {
+    "train-identifier": "identifier", "train-identifier-scans": "identifier", "train-detector": "detector",
 }
 
 

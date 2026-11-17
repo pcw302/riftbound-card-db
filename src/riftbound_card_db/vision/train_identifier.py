@@ -24,13 +24,14 @@ PyTorch is needed to use it.
 """
 
 import json
-import shutil
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+# install_head lives with the admin page's install gate (no PyTorch there); re-exported for the CLI.
+from riftbound_card_db.admin.compare import install_head
 from riftbound_card_db.admin.scan_data import ScanCrop
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.index import HEAD_PATH, Index, project
@@ -237,10 +238,3 @@ def format_training_report(report: TrainingReport) -> str:
     if report.scan_cards:
         lines.append(f"Also trained on {report.scan_cards} real scan examples (confirmed crops, repeated).")
     return "\n".join(lines)
-
-
-def install_head(new_head: Path) -> Path:
-    """Make new_head the identification layer in use (replacing models/identify_head.npy)."""
-    HEAD_PATH.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(new_head, HEAD_PATH)
-    return HEAD_PATH

@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image
 import pytest
 
+from riftbound_card_db.admin import compare
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision import train_identifier
 from riftbound_card_db.vision.index import Entry, Index, load_head, project
@@ -49,7 +50,9 @@ def test_training_fixes_a_systematic_distortion() -> None:
 
 def test_install_head_replaces_the_layer_in_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     in_use = tmp_path / "models" / "identify_head.npy"
-    monkeypatch.setattr(train_identifier, "HEAD_PATH", in_use)  # never touch the real layer in a test
+    # install_head lives in admin/compare.py (train_identifier re-exports it): patch it there,
+    # never touch the real layer in a test.
+    monkeypatch.setattr(compare, "HEAD_PATH", in_use)
     new_head = tmp_path / "new.npy"
     np.save(new_head, np.eye(512, dtype=np.float32))
     assert train_identifier.install_head(new_head) == in_use

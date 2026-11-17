@@ -1,13 +1,19 @@
 """The /admin page: admins only, and it renders before anything has been run."""
 
 import json
+import os
+import shutil
 import sqlite3
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
+from riftbound_card_db.admin import compare, jobs
 from riftbound_card_db.collection import db
+from riftbound_card_db.collection.scan import ScannedCard
+from riftbound_card_db.files import sha256_of
 from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.vision.evaluate_real import PhotoResult, save_real_results
 from riftbound_card_db.web.app import create_app
@@ -96,3 +102,157 @@ def test_admin_page_shows_every_results_section(alex: TestClient, con: sqlite3.C
     assert "9/10" in r.text and "7/8 (87.5%)" in r.text  # real photos: found / expected, right / labelled
     assert "2026-11-17" in r.text and "my_head.npy" in r.text and "classic" in r.text
     assert "Held-out scans" in r.text and "5/6" in r.text
+
+
+# --- Actions: jobs, comparison, install -------------------------------------------------
+
+
+class ReloadRecorder:
+    """A scanner that only records reloads (no models; this file never scans)."""
+
+    def __init__(self) -> None:
+        self.reloads = 0
+
+    def scan(self, photo: Image.Image) -> list[ScannedCard]:
+        return []
+
+    def reload(self) -> None:
+        self.reloads += 1
+
+
+@pytest.fixture
+def admin(alex: TestClient, con: sqlite3.Connection) -> TestClient:
+    db.set_admin(con, "alex", True)
+    return alex
+
+
+def fake_job(paths: DataPaths, job_id: str, kind: str, exit_code: int | None, log: str = "") -> Path:
+    """A job folder as the runner leaves it. pid = this process with no exit code reads as running."""
+    folder = paths.admin_jobs / job_id
+    folder.mkdir(parents=True)
+    jobs.write_job(folder, jobs.Job(job_id, kind, "alex", "2026-11-17T09:00:00+00:00", os.getpid(),
+                                    None if exit_code is None else "2026-11-17T09:10:00+00:00", exit_code, 1))
+    (folder / "log.txt").write_text(log, encoding="utf-8")
+    return folder
+
+
+def compared_training(paths: DataPaths, candidate_right: int = 8) -> Path:
+    """A finished train-identifier job whose comparison was written by the real save_real_results."""
+    folder = fake_job(paths, "20261117T090000Z", "train-identifier", 0)
+    candidate = paths.identifier_runs / "seed0" / "identify_head.npy"
+    candidate.parent.mkdir(parents=True)
+    candidate.write_bytes(b"new head")
+    photo = PhotoResult(photo="a.jpg", expected_cards=10, found_cards=9, labelled=8, names_right=7, wrong=[], seconds=1.0)
+    save_real_results([photo], None, {"head": "none", "detector": "classic"}, folder / "installed.json")
+    better = PhotoResult(photo="a.jpg", expected_cards=10, found_cards=9, labelled=8, names_right=candidate_right,
+                         wrong=[], seconds=1.0)
+    save_real_results([better], None, {"head": str(candidate), "head_sha256": sha256_of(candidate), "detector": "classic"},
+                      folder / "candidate.json")
+    return folder
+
+
+@pytest.fixture
+def models_in_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the installers at a temporary models/ so no test ever replaces the real models."""
+    models = tmp_path / "models"
+    monkeypatch.setattr(compare, "HEAD_PATH", models / "identify_head.npy")
+    monkeypatch.setattr(compare, "DETECTOR_PATH", models / "card_detector.pt")
+    return models
+
+
+def test_start_and_show_job(admin: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[object, ...]] = []
+
+    def record(paths: DataPaths, kind: str, started_by: str, **rest: object) -> None:
+        calls.append((paths.root, kind, started_by, rest))
+
+    monkeypatch.setattr(jobs, "start_job", record)
+    r = admin.post("/admin/jobs", data={"kind": "update", "python": "evil", "cli": "evil"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/admin"
+    assert calls == [(tmp_path, "update", "alex", {})]  # no form value reaches python= or cli=
+
+
+def test_starting_an_unknown_job_is_refused(admin: TestClient, tmp_path: Path) -> None:
+    r = admin.post("/admin/jobs", data={"kind": "rm -rf"}, follow_redirects=False)
+    assert r.status_code == 400 and "Unknown job kind" in r.text and "Actions" in r.text
+    assert not DataPaths(tmp_path).admin_jobs.exists() or not any(DataPaths(tmp_path).admin_jobs.iterdir())
+
+
+def test_page_follows_a_running_job(admin: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_job(DataPaths(tmp_path), "20261117T090000Z", "train-detector", None, log="epoch 1\n<script>x</script>\n")
+    r = admin.get("/admin")
+    assert '<meta http-equiv="refresh" content="5">' in r.text
+    assert "Retrain the card detector" in r.text and "running" in r.text
+    assert "epoch 1" in r.text and "&lt;script&gt;" in r.text and "<script>x" not in r.text
+    assert r.text.count("disabled") >= len(jobs.JOB_KINDS) and 'action="/admin/jobs/stop"' in r.text
+    stopped: list[DataPaths] = []
+    monkeypatch.setattr(jobs, "stop_job", stopped.append)
+    r = admin.post("/admin/jobs/stop", follow_redirects=False)
+    assert r.status_code == 303 and len(stopped) == 1
+
+
+def test_page_without_a_running_job(admin: TestClient, tmp_path: Path) -> None:
+    fake_job(DataPaths(tmp_path), "20261117T090000Z", "evaluate", 1, log="Traceback?")
+    r = admin.get("/admin")
+    assert 'http-equiv="refresh"' not in r.text and 'action="/admin/jobs/stop"' not in r.text
+    assert "failed" in r.text and "Traceback?" in r.text
+    assert "disabled" not in r.text and "Simulated benchmark" in r.text and "~2 min" in r.text
+
+
+def test_non_admin_cannot_start_jobs(alex: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                     models_in_use: Path) -> None:
+    started: list[str] = []
+    monkeypatch.setattr(jobs, "start_job", lambda *a, **k: started.append("start"))
+    monkeypatch.setattr(jobs, "stop_job", lambda *a, **k: started.append("stop"))
+    compared_training(DataPaths(tmp_path))
+    assert alex.post("/admin/jobs", data={"kind": "update"}).status_code == 404
+    assert alex.post("/admin/jobs/stop").status_code == 404
+    assert alex.post("/admin/install", data={"job_id": "20261117T090000Z"}).status_code == 404
+    assert started == [] and not models_in_use.exists()
+
+
+def test_install_refused_without_passing_comparison(admin: TestClient, tmp_path: Path, models_in_use: Path) -> None:
+    paths = DataPaths(tmp_path)
+    # No such job.
+    r = admin.post("/admin/install", data={"job_id": "20261117T090000Z"})
+    assert r.status_code == 400 and "There is no job" in r.text
+    # A comparison where the candidate gets fewer names right.
+    folder = compared_training(paths, candidate_right=6)
+    r = admin.post("/admin/install", data={"job_id": folder.name})
+    assert r.status_code == 400 and "worse" in r.text
+    # A passing comparison, but the candidate was retrained after it was measured.
+    shutil.rmtree(folder)
+    shutil.rmtree(paths.identifier_runs)
+    folder = compared_training(paths)
+    (paths.identifier_runs / "seed0" / "identify_head.npy").write_bytes(b"retrained since")
+    r = admin.post("/admin/install", data={"job_id": folder.name})
+    assert r.status_code == 400 and "changed since" in r.text
+    # A job that is not a training job, and a training job that did not finish.
+    fake_job(paths, "20261117T100000Z", "evaluate", 0)
+    assert admin.post("/admin/install", data={"job_id": "20261117T100000Z"}).status_code == 400
+    fake_job(paths, "20261117T110000Z", "train-identifier", 1)
+    assert admin.post("/admin/install", data={"job_id": "20261117T110000Z"}).status_code == 400
+    assert not models_in_use.exists()
+
+
+def test_install_copies_and_reloads(tmp_path: Path, google: FakeGoogle, con: sqlite3.Connection,
+                                    models_in_use: Path) -> None:
+    scanner = ReloadRecorder()
+    client = TestClient(create_app(make_config(tmp_path), login=google, scanner=scanner))
+    sign_in(client)
+    db.set_admin(con, "alex", True)
+    folder = compared_training(DataPaths(tmp_path))
+
+    page = client.get("/admin").text
+    assert "Names right" in page and "7/8" in page and "8/8" in page and 'action="/admin/install"' in page
+    r = client.post("/admin/install", data={"job_id": folder.name}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/admin?installed=train-identifier"
+    assert (models_in_use / "identify_head.npy").read_bytes() == b"new head" and scanner.reloads == 1
+    assert "Commit models/identify_head.npy with these numbers in the message (CLAUDE.md)." in client.get(
+        "/admin?installed=train-identifier").text
+
+
+def test_losing_comparison_offers_no_install(admin: TestClient, tmp_path: Path) -> None:
+    compared_training(DataPaths(tmp_path), candidate_right=6)
+    page = admin.get("/admin").text
+    assert "Names right" in page and 'action="/admin/install"' not in page

@@ -102,10 +102,13 @@ def test_telemetry_is_switched_off() -> None:
 
 
 def test_install_detector_replaces_the_model_in_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from riftbound_card_db.admin import compare
     from riftbound_card_db.vision import train_detector
 
     in_use = tmp_path / "models" / "card_detector.pt"
-    monkeypatch.setattr(train_detector, "DETECTOR_PATH", in_use)  # never touch the real model in a test
+    # install_detector lives in admin/compare.py (train_detector re-exports it): patch it there,
+    # never touch the real model in a test.
+    monkeypatch.setattr(compare, "DETECTOR_PATH", in_use)
     new_weights = tmp_path / "best.pt"
     new_weights.write_bytes(b"new model")
     assert train_detector.install_detector(new_weights) == in_use
