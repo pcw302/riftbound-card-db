@@ -380,3 +380,7 @@ def test_page_shows_why_a_figure_was_skipped(admin: TestClient, tmp_path: Path) 
     assert "Not drawn: no scans yet" in admin.get("/admin").text
     (tmp_path / "figures" / "skipped.json").write_text("{broken")
     assert admin.get("/admin").status_code == 200
+
+
+def test_page_warns_not_to_scan_the_test_photos(admin: TestClient) -> None:
+    assert "Don't scan your labelled real photos (data/real_photos/) in the app" in admin.get("/admin").text

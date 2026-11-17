@@ -4,12 +4,16 @@ happen inside each command, so other commands start quickly."""
 import argparse
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from riftbound_card_db.cli.common import make_detector, make_reader
 from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.vision.detect import CardDetector, ClassicDetector
 from riftbound_card_db.vision.embed import Embedder
 from riftbound_card_db.vision.index import HEAD_PATH, load_index
+
+if TYPE_CHECKING:  # for the annotation only; the module is imported inside the commands
+    from riftbound_card_db.admin.scan_data import ScanSplit
 
 
 def cmd_evaluate(args: argparse.Namespace, paths: DataPaths) -> None:
@@ -37,6 +41,14 @@ def cmd_evaluate(args: argparse.Namespace, paths: DataPaths) -> None:
     print(format_scene_report(scenes))
     saved_to = save_results(single, scenes, paths.benchmarks)
     print(f"\nSaved to {saved_to}")
+
+
+def print_split_notes(split: "ScanSplit") -> None:
+    """What scan_split left out, so a smaller count than expected is never a mystery."""
+    if split.skipped:
+        print(f"skipped {split.skipped} scan card(s): photo missing")
+    if split.excluded:
+        print(f"left out {split.excluded} scan card(s): scans of labelled real photos (data/real_photos/ is the test set)")
 
 
 def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
@@ -88,16 +100,15 @@ def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
     # Confirmed scans of real users, held out by scan (admin/scan_data.py): the picture-only score on them.
     con = db.connect(paths.collection_db)
     try:
-        validation, skipped = scan_split(con, paths.scans)[1:]
+        split = scan_split(con, paths.scans, paths.real_photos)
     finally:
         con.close()
     scans: JsonObject | None = None
-    if validation:
-        benchmark = run_scan_benchmark(validation, index, embedder, skipped)
+    if split.validation:
+        benchmark = run_scan_benchmark(split.validation, index, embedder, split.skipped)
         scans = asdict(benchmark)
         print(f"\nHeld-out scans: right {benchmark.right}/{benchmark.cards} (picture only)")
-    if skipped:
-        print(f"skipped {skipped} scan card(s): photo missing")
+    print_split_notes(split)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     saved_to = save_real_results(results, scans, models, args.out or paths.benchmarks_real / f"{stamp}.json")
     print(f"\nSaved to {saved_to}")
@@ -119,11 +130,11 @@ def cmd_train_identifier(args: argparse.Namespace, paths: DataPaths) -> None:
         # Only the train half: the held-out half is what evaluate-real scores (admin/scan_data.py).
         con = db.connect(paths.collection_db)
         try:
-            scan_crops, _, skipped = scan_split(con, paths.scans)
+            split = scan_split(con, paths.scans, paths.real_photos)
         finally:
             con.close()
-        if skipped:
-            print(f"skipped {skipped} scan card(s): photo missing")
+        print_split_notes(split)
+        scan_crops = split.train
         if not scan_crops:
             raise PipelineError(
                 "No confirmed scans to train on.",

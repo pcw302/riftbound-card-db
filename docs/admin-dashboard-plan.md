@@ -176,8 +176,13 @@ Exact page layout within the design system, log refresh interval, scan-crop weig
 
 ## Changes during the build
 
-- The scan split is per scan, by a hash of the scan id, so a scan stays on the same side
-  (training or held-out) as more scans are added.
+- The scan split is per **photo**, by a seeded hash of the stored photo's file name, so a
+  photo stays on the same side (training or held-out) as more scans are added. By photo,
+  not by scan id: photos are stored by sha256, so scanning one photo twice gives two scans
+  of one file, which must not land on both sides.
+- Scans of the labelled real photos (`data/real_photos/labels.json`, matched by sha256) are
+  left out of both halves: those photos are the test set. The admin page says not to scan
+  them in the app.
 - Install refuses a stale comparison (the models in use changed since it was measured),
   a running job, and runs that measured different photos or scans (different totals).
 - Install copies to a temporary file next to the destination, checks its sha256, then

@@ -133,6 +133,8 @@
       </form>
       {% endfor %}
     </div>
+    <p class="small muted">Don't scan your labelled real photos (data/real_photos/) in the app: they're the test set.
+      Training and the held-out scans leave out any scan of them.</p>
 
     {% if job %}
     <h3>{{ "Running job" if running else "Latest job" }}</h3>

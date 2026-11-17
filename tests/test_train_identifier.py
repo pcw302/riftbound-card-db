@@ -83,9 +83,9 @@ def test_scan_vectors_repeat_to_target_share() -> None:
     from riftbound_card_db.admin.scan_data import ScanCrop
 
     crops = [
-        ScanCrop(1, "c1", coloured_crop((200, 10, 10))),
-        ScanCrop(1, "c2-promo", coloured_crop((10, 200, 10))),  # a second printing: same row as c2
-        ScanCrop(2, "c3", coloured_crop((10, 10, 200))),
+        ScanCrop(1, "c1", coloured_crop((200, 10, 10)), "1.jpg"),
+        ScanCrop(1, "c2-promo", coloured_crop((10, 200, 10)), "1.jpg"),  # a second printing: same row as c2
+        ScanCrop(2, "c3", coloured_crop((10, 10, 200)), "2.jpg"),
     ]
     data = train_identifier.scan_photo_vectors(crops, scan_index(), HalvesEmbedder(), simulated_count=270)
     assert len(data.rows) == 30  # 3 crops x 10 repeats = 10% of 300 training examples
@@ -98,7 +98,7 @@ def test_scan_vectors_repeat_to_target_share() -> None:
 def test_card_not_in_index_is_skipped(capsys: pytest.CaptureFixture[str]) -> None:
     from riftbound_card_db.admin.scan_data import ScanCrop
 
-    crops = [ScanCrop(1, "c1", coloured_crop((200, 10, 10))), ScanCrop(1, "gone", coloured_crop((1, 2, 3)))]
+    crops = [ScanCrop(1, "c1", coloured_crop((200, 10, 10)), "1.jpg"), ScanCrop(1, "gone", coloured_crop((1, 2, 3)), "1.jpg")]
     data = train_identifier.scan_photo_vectors(crops, scan_index(), HalvesEmbedder(), simulated_count=100)
     assert "skipped 1 scan card(s): not in the index" in capsys.readouterr().out
     assert set(data.rows.tolist()) == {0}
@@ -117,7 +117,7 @@ def test_report_mentions_scans_only_when_used() -> None:
 def test_held_out_cards_are_not_trained_on_from_scans(capsys: pytest.CaptureFixture[str]) -> None:
     from riftbound_card_db.admin.scan_data import ScanCrop
 
-    crops = [ScanCrop(1, "c1", coloured_crop((200, 10, 10))), ScanCrop(1, "c3", coloured_crop((10, 10, 200)))]
+    crops = [ScanCrop(1, "c1", coloured_crop((200, 10, 10)), "1.jpg"), ScanCrop(1, "c3", coloured_crop((10, 10, 200)), "1.jpg")]
     data = train_identifier.scan_photo_vectors(
         crops, scan_index(), HalvesEmbedder(), simulated_count=100, excluded_rows=frozenset({2})
     )
