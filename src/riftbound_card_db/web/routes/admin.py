@@ -7,8 +7,10 @@ with the models, so the page never imports torch.
 Actions start a job (admin/jobs.py: a separate process, one at a time), stop it, or install
 the model a training job made (admin/compare.py: only after a comparison shows no loss).
 Every form posts and redirects (Post/Redirect/Get), so reloading never repeats an action.
-No CSRF token: the session cookie is SameSite=lax (web/app.py), so the browser doesn't send
-it with a POST from another site, and such a POST arrives signed out (404 here).
+Every POST also takes `SameOrigin` (web/deps.py), which refuses (403) a request another
+site's page made the browser send. The SameSite=lax session cookie alone isn't enough: with
+sign-in, such a POST arrives signed out (a 303 to /login), but in test mode (`--no-login`)
+nobody signs in, so it would arrive as the test user, who may be an admin.
 
 The POST routes are plain `def`, not `async def`: start_job and stop_job wait on file locks,
 which would block every other request if run on the event loop. FastAPI runs plain `def`
@@ -28,7 +30,7 @@ from riftbound_card_db.collection import db
 from riftbound_card_db.admin.figures import FIGURES, SKIPPED_FILE
 from riftbound_card_db.errors import NotFound, PipelineError
 from riftbound_card_db.files import JsonObject, read_json_object
-from riftbound_card_db.web.deps import AdminUser, Database, State, User, page
+from riftbound_card_db.web.deps import AdminUser, Database, SameOrigin, State, User, page
 
 router = APIRouter()
 
@@ -107,7 +109,7 @@ def admin(request: Request, st: State, user: AdminUser, con: Database, installed
     return admin_page(request, st, user, con, installed=installed, loaded=loaded)
 
 
-@router.post("/admin/jobs")
+@router.post("/admin/jobs", dependencies=[SameOrigin])
 def start_job(request: Request, st: State, user: AdminUser, con: Database, kind: Annotated[str, Form()]) -> Response:
     # Only the data paths, the kind (start_job refuses one not in JOB_KINDS) and the admin's
     # name go to start_job: no form value ever reaches the command it runs.
@@ -118,7 +120,7 @@ def start_job(request: Request, st: State, user: AdminUser, con: Database, kind:
     return RedirectResponse("/admin", status_code=303)
 
 
-@router.post("/admin/jobs/stop")
+@router.post("/admin/jobs/stop", dependencies=[SameOrigin])
 def stop_job(request: Request, st: State, user: AdminUser, con: Database) -> Response:
     try:
         jobs.stop_job(st.paths)
@@ -127,7 +129,7 @@ def stop_job(request: Request, st: State, user: AdminUser, con: Database) -> Res
     return RedirectResponse("/admin", status_code=303)
 
 
-@router.post("/admin/install")
+@router.post("/admin/install", dependencies=[SameOrigin])
 def install(request: Request, st: State, user: AdminUser, con: Database, job_id: Annotated[str, Form()]) -> Response:
     try:
         job = compare.install_candidate(st.paths, job_id)  # every check, then the copy

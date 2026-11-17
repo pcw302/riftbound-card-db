@@ -190,3 +190,7 @@ Exact page layout within the design system, log refresh interval, scan-crop weig
 - A figure whose input is missing or damaged is skipped on its own, and the page shows the
   reason (`skipped: ...`) instead of an error.
 - The job runner checks that a job is alive by reading `/proc`, so jobs need Linux or WSL.
+- Every admin POST checks where the request came from (`web/deps.py::same_origin`): a
+  `Sec-Fetch-Site: cross-site` or an `Origin` other than the app's own (or `PUBLIC_URL`'s)
+  is refused with 403. In `--no-login` mode nobody signs in, so the SameSite cookie can't
+  stop another site's page from posting as the (admin) test user.

@@ -384,3 +384,36 @@ def test_page_shows_why_a_figure_was_skipped(admin: TestClient, tmp_path: Path) 
 
 def test_page_warns_not_to_scan_the_test_photos(admin: TestClient) -> None:
     assert "Don't scan your labelled real photos (data/real_photos/) in the app" in admin.get("/admin").text
+
+
+@pytest.fixture
+def no_login_admin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, models_in_use: Path) -> tuple[TestClient, list[str]]:
+    """Test mode (`web --no-login`) with an admin: signed in without any cookie, so a page on
+    another site could make the browser post to the admin forms. Records what was started."""
+    con = db.connect(tmp_path / "collection.db")
+    db.set_admin(con, "me", True)
+    actions: list[str] = []
+    monkeypatch.setattr(jobs, "start_job", lambda *a, **k: actions.append("start"))
+    monkeypatch.setattr(jobs, "stop_job", lambda *a, **k: actions.append("stop"))
+    compared_training(DataPaths(tmp_path))
+    return TestClient(create_app(no_login_config("me", tmp_path))), actions
+
+
+def test_cross_site_admin_posts_are_refused(no_login_admin: tuple[TestClient, list[str]], models_in_use: Path) -> None:
+    client, actions = no_login_admin
+    for headers in ({"Origin": "https://evil.example"}, {"Sec-Fetch-Site": "cross-site"}, {"Origin": "null"}):
+        for url, data in (("/admin/jobs", {"kind": "update"}), ("/admin/jobs/stop", {}),
+                          ("/admin/install", {"job_id": "20261117T090000Z"})):
+            r = client.post(url, data=data, headers=headers, follow_redirects=False)
+            assert r.status_code == 403 and "another site" in r.text, (url, headers)
+    assert actions == [] and model_files(models_in_use) == UNTOUCHED
+
+
+def test_same_origin_admin_posts_work(no_login_admin: tuple[TestClient, list[str]], tmp_path: Path) -> None:
+    client, actions = no_login_admin
+    for headers in ({"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"},
+                    {"Origin": "http://localhost:8000"},  # the configured PUBLIC_URL (a tunnel, say)
+                    {}):  # curl, scripts: neither header
+        r = client.post("/admin/jobs", data={"kind": "update"}, headers=headers, follow_redirects=False)
+        assert r.status_code == 303, headers
+    assert actions == ["start"] * 3

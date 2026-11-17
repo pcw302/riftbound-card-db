@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import Depends, Query, Request
 from fastapi.responses import Response
@@ -116,6 +117,32 @@ def current_admin(user: SignedIn) -> User:
 
 
 AdminUser = Annotated[User, Depends(current_admin)]
+
+
+CROSS_SITE_FIX = "Open the admin page of this app yourself and use its buttons there."
+
+
+def same_origin(request: Request, st: State) -> None:
+    """Refuse a state-changing request that another site's page made the browser send (CSRF).
+
+    Needed because in test mode (`web --no-login`) nobody signs in: the browser is "signed in"
+    without any cookie, so SameSite cookies protect nothing, and the test user may be an admin.
+    Browsers say where a request came from: `Sec-Fetch-Site` (cross-site for another site) and
+    `Origin` (the sending page's scheme://host[:port]). A request with neither (curl, scripts,
+    tests) passes: it isn't a browser being tricked. The app's own origin is this request's
+    address, or PUBLIC_URL's (behind an HTTPS tunnel the app itself sees plain http)."""
+    if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+        raise PermissionDenied("This request was sent from another site.", CROSS_SITE_FIX)
+    origin = request.headers.get("origin")
+    if origin is None:
+        return
+    public = urlsplit(st.config.public_url)
+    allowed = {f"{request.url.scheme}://{request.url.netloc}".lower(), f"{public.scheme}://{public.netloc}".lower()}
+    if origin.lower() not in allowed:  # includes "null" (a sandboxed or privacy-hidden sender)
+        raise PermissionDenied("This request was sent from another site.", CROSS_SITE_FIX)
+
+
+SameOrigin = Depends(same_origin)  # for a route's `dependencies=[SameOrigin]`: it runs first
 
 
 def owner_access(con: sqlite3.Connection, user: User, owner_name: str) -> tuple[int, str]:
