@@ -350,8 +350,8 @@ def test_install_says_so_when_reload_fails(tmp_path: Path, google: FakeGoogle, c
 
 def test_figure_needs_admin(alex: TestClient, tmp_path: Path) -> None:
     (tmp_path / "figures").mkdir(parents=True)
-    (tmp_path / "figures" / "scans-by-week.png").write_bytes(b"png")
-    assert alex.get("/admin/figures/scans-by-week.png").status_code == 404
+    (tmp_path / "figures" / "accuracy-over-time.png").write_bytes(b"png")
+    assert alex.get("/admin/figures/accuracy-over-time.png").status_code == 404
 
 
 def test_unknown_figure_is_404(admin: TestClient, tmp_path: Path) -> None:
@@ -362,25 +362,25 @@ def test_unknown_figure_is_404(admin: TestClient, tmp_path: Path) -> None:
 
 
 def test_figure_served_and_missing_says_how_to_make_it(admin: TestClient, tmp_path: Path) -> None:
-    r = admin.get("/admin/figures/scans-by-week.png")
+    r = admin.get("/admin/figures/accuracy-over-time.png")
     assert r.status_code == 404 and "Redraw figures" in r.text
     (tmp_path / "figures").mkdir(parents=True)
-    (tmp_path / "figures" / "scans-by-week.png").write_bytes(b"png")
-    r = admin.get("/admin/figures/scans-by-week.png")
+    (tmp_path / "figures" / "accuracy-over-time.png").write_bytes(b"png")
+    r = admin.get("/admin/figures/accuracy-over-time.png")
     assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == b"png"
 
 
 def test_page_lists_written_and_skipped_figures(admin: TestClient, tmp_path: Path) -> None:
     (tmp_path / "figures").mkdir(parents=True)
-    (tmp_path / "figures" / "scans-by-week.png").write_bytes(b"png")
+    (tmp_path / "figures" / "accuracy-over-time.png").write_bytes(b"png")
     text = admin.get("/admin").text
-    assert 'href="/admin/figures/scans-by-week.png"' in text
+    assert 'href="/admin/figures/accuracy-over-time.png"' in text
     assert "Not drawn: press Redraw figures" in text and "Redraw figures" in text
 
 
 def test_page_shows_why_a_figure_was_skipped(admin: TestClient, tmp_path: Path) -> None:
     (tmp_path / "figures").mkdir(parents=True)
-    (tmp_path / "figures" / "skipped.json").write_text(json.dumps({"scans-by-week.png": "no scans yet"}))
+    (tmp_path / "figures" / "skipped.json").write_text(json.dumps({"accuracy-over-time.png": "no scans yet"}))
     assert "Not drawn: no scans yet" in admin.get("/admin").text
     (tmp_path / "figures" / "skipped.json").write_text("{broken")
     assert admin.get("/admin").status_code == 200

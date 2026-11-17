@@ -12,24 +12,21 @@ Colours come from the web app's tokens.css, so the figures match the app and the
 import json
 import os
 import re
-import sqlite3
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from riftbound_card_db.admin import compare, jobs, stats
-from riftbound_card_db.collection import db
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import read_json_object
 from riftbound_card_db.paths import DataPaths
 
+# Two figures, chosen for what they tell the admin (decided with the user, 2026-11-17):
+# is the app getting better over time, and is the newly trained model better than the one in use.
 FIGURES: dict[str, str] = {
-    "benchmark-history.png": "Simulated benchmark over time",
-    "confirm-threshold.png": "Confirmation threshold",
-    "scans-by-week.png": "Scans by week",
-    "identifier-before-after.png": "Identification layer, before and after",
-    "detector-training.png": "Card detector training",
-    "candidate-vs-installed.png": "New model vs the one in use",
+    "accuracy-over-time.png": "Accuracy over time",
+    "new-vs-in-use.png": "New model vs the one in use",
 }
 
 TOKENS_CSS = Path(__file__).resolve().parent.parent / "web" / "static" / "tokens.css"
@@ -89,115 +86,92 @@ def save_png(fig: Any, destination: Path, colours: dict[str, str]) -> None:
     os.replace(temporary, destination)
 
 
-def run_label(file_name: str) -> str:
-    """"20261101T093000Z-seed2.json" -> "11-01 09:30 s2": two runs on one day still differ."""
-    match = re.match(r"\d{4}(\d\d)(\d\d)T(\d\d)(\d\d)\d\dZ-seed(\d+)", file_name)
+STAMP = re.compile(r"(\d{8}T\d{6}Z)")  # result files are named by the UTC time of the run
+
+
+def run_time(file: Path) -> datetime:
+    """When a saved result was made, from its name ("20261101T093000Z-seed2.json")."""
+    match = STAMP.match(file.name)
     if match is None:
-        return file_name[:12]
-    month, day, hour, minute, seed = match.groups()
-    return f"{month}-{day} {hour}:{minute} s{seed}"
+        raise PipelineError(f"{file} isn't named like a saved result (UTC time first).",
+                            f"Move it out of {file.parent}.")
+    return datetime.strptime(match.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
 
 
-def benchmark_history(paths: DataPaths, con: sqlite3.Connection, colours: dict[str, str]) -> Any:
-    files = sorted(paths.benchmarks.glob("*.json")) if paths.benchmarks.is_dir() else []
-    if not files:
-        raise Skip("no benchmark run yet")
-    fix = "Delete the file and run `uv run riftbound-card-db evaluate` again."
-    runs = [(run_label(f.name), read_json_object(f, ("single_cards",), fix)["single_cards"]) for f in files]
-    fig, ax = new_figure(colours, FIGURES["benchmark-history.png"])
-    x = list(range(len(runs)))
-    for key, label, colour in (("top1", "top-1", "accent"), ("top3", "top-3", "success"), ("same_name_top1", "same name top-1", "warning")):
-        ax.plot(x, [r[key] for _, r in runs], marker="o", label=label, color=colours[colour])
-    ax.set_xticks(x, [stamp for stamp, _ in runs], rotation=30, ha="right")
-    ax.set_ylim(0, 1.02)
-    label_axes(ax, colours, "run (date)", "share of photos")
+def json_files(folder: Path) -> list[Path]:
+    return sorted(folder.glob("*.json")) if folder.is_dir() else []
+
+
+def accuracy_over_time(paths: DataPaths, colours: dict[str, str]) -> Any:
+    """Every saved evaluation of the models in use, on one time axis: real photos (the number
+    that matters most, with its count so a small test set is visible), held-out scans, and the
+    simulated benchmark for comparison. A dotted line marks each time the models in use changed."""
+    real_files, simulated_files = json_files(paths.benchmarks_real), json_files(paths.benchmarks)
+    if not real_files and not simulated_files:
+        raise Skip("no evaluation run yet; press Evaluate real photos (or run `uv run riftbound-card-db evaluate-real`)")
+    fix = "Delete the file and run the evaluation again."
+    real = [(run_time(f), read_json_object(f, ("photos",), fix)) for f in real_files]
+    simulated = [(run_time(f), read_json_object(f, ("single_cards",), fix)["single_cards"]) for f in simulated_files]
+
+    fig, ax = new_figure(colours, FIGURES["accuracy-over-time.png"])
+    named = [(when, stats.real_summary(f"{when:%Y%m%d}", data)) for when, data in real]
+    named = [(when, s) for when, s in named if s.labelled]
+    if named:
+        ax.plot([w for w, _ in named], [s.right / s.labelled for _, s in named], marker="o", linewidth=2,
+                color=colours["accent"], label="real photos: names right")
+        for when, s in named:
+            ax.annotate(f"{s.right}/{s.labelled}", (when, s.right / s.labelled), textcoords="offset points",
+                        xytext=(0, 8), ha="center", fontsize=8, color=colours["text"])
+    scans = [(when, data["scans"]) for when, data in real if data.get("scans") and data["scans"].get("cards")]
+    if scans:
+        ax.plot([w for w, _ in scans], [s["right"] / s["cards"] for _, s in scans], marker="s",
+                color=colours["success"], label="held-out scans: right")
+    if simulated:
+        ax.plot([w for w, _ in simulated], [s["top1"] for _, s in simulated], marker="^", linestyle="--",
+                color=colours["text-muted"], label="simulated photos: top-1")
+    # Where the models in use changed between two real-photo runs (a new install, or a git pull).
+    previous = None
+    for when, data in real:
+        models = data.get("models") or {}
+        used = (models.get("head_sha256"), models.get("detector_sha256"))
+        if previous is not None and used != previous:
+            ax.axvline(when, color=colours["warning"], linestyle=":", linewidth=1)
+            ax.annotate("models changed", (when, 0.02), rotation=90, fontsize=7, color=colours["warning"],
+                        textcoords="offset points", xytext=(-3, 0), ha="right", va="bottom")
+        previous = used
+    import matplotlib.dates as mdates
+
+    # At least a few days either side, so one run (or runs on one day) doesn't stretch the axis over years.
+    times = [w for w, _ in real] + [w for w, _ in simulated]
+    first, last = min(times) - timedelta(days=2), max(times) + timedelta(days=2)
+    ax.set_xlim(first, last)
+    ax.xaxis.set_major_locator(mdates.DayLocator(interval=max(1, (last - first).days // 7)))  # about 7 ticks
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
+    ax.set_ylim(0, 1.1)
+    ax.yaxis.set_major_formatter(lambda y, _: f"{y:.0%}")
+    label_axes(ax, colours, "date of the evaluation (UTC)", "right")
     style_legend(ax, colours)
     return fig
 
 
-def confirm_threshold(paths: DataPaths, con: sqlite3.Connection, colours: dict[str, str]) -> Any:
-    found = stats.latest_json(paths.benchmarks, "*.json")
-    if found is None:
-        raise Skip("no benchmark run yet")
-    single = found[1].get("single_cards") or {}
-    table = single.get("threshold_table")
-    if not table:
-        raise Skip(f"{found[0].name} has no threshold table; run `uv run riftbound-card-db evaluate` again")
-    fig, ax = new_figure(colours, FIGURES["confirm-threshold.png"])
-    ax.plot([row[0] for row in table], [row[2] for row in table], marker="o", color=colours["success"],
-            label="wrong answers asked about (want high)")
-    ax.plot([row[0] for row in table], [row[1] for row in table], marker="o", color=colours["danger"],
-            label="right answers asked about (want low)")
-    in_use = single.get("confirm_below")
-    if in_use is not None:
-        ax.axvline(in_use, color=colours["accent"], linestyle="--", label=f"in use: {in_use:.2f}")
-    ax.set_ylim(0, 1.02)
-    label_axes(ax, colours, "ask the person to confirm below this similarity", "share of cards")
-    style_legend(ax, colours)
-    return fig
+def verdict(comparison: compare.Comparison) -> tuple[str, str]:
+    """The comparison's outcome in words, and the colour to write it in."""
+    if comparison.problem:
+        return f"Not comparable: {comparison.problem}", "warning"
+    worse = comparison.worse()
+    if worse:
+        return f"Worse on {', '.join(worse).lower()}: not installable", "danger"
+    return "No loss on any row: can be installed", "success"
 
 
-def scans_by_week(paths: DataPaths, con: sqlite3.Connection, colours: dict[str, str]) -> Any:
-    summary = stats.scan_stats(db.scan_outcomes(con))
-    if summary is None:
-        raise Skip("no scans yet")
-    weeks = [w for w, _, _ in summary.by_week]
-    fig, ax = new_figure(colours, FIGURES["scans-by-week.png"])
-    ax.bar(weeks, [c for _, c, _ in summary.by_week], color=colours["accent"], label="cards scanned")
-    label_axes(ax, colours, "ISO week", "cards scanned")
-    right = ax.twinx()
-    right.plot(weeks, [s for _, _, s in summary.by_week], marker="o", color=colours["success"], label="first guess kept")
-    right.set_ylim(0, 1.02)
-    right.set_ylabel("first guess kept", color=colours["text-muted"])
-    right.tick_params(colors=colours["text-muted"])
-    for spine in right.spines.values():
-        spine.set_color(colours["border"])
-    handles = ax.get_legend_handles_labels()[0] + right.get_legend_handles_labels()[0]
-    legend = ax.legend(handles=handles, facecolor=colours["bg"], edgecolor=colours["border"])
-    for text in legend.get_texts():
-        text.set_color(colours["text"])
-    return fig
-
-
-def identifier_before_after(paths: DataPaths, con: sqlite3.Connection, colours: dict[str, str]) -> Any:
-    found = stats.latest_json(paths.identifier_runs / "seed0", "report.json")
-    if found is None:
-        raise Skip("identification layer not trained yet; run `uv run riftbound-card-db train-identifier`")
-    report = found[1]
-    groups = [("trained cards", "trained_cards"), ("held-out cards", "held_out"), ("held-out, tough photos", "held_out_tough")]
-    try:
-        before = [float(report[f"{key}_before"]) for _, key in groups]
-        after = [float(report[f"{key}_after"]) for _, key in groups]
-    except (KeyError, TypeError, ValueError) as e:
-        raise Skip(f"{found[0]} is not a training report ({e!r}); run `uv run riftbound-card-db train-identifier`") from e
-    fig, ax = new_figure(colours, FIGURES["identifier-before-after.png"])
-    x = list(range(len(groups)))
-    width = 0.38
-    ax.bar([i - width / 2 for i in x], before, width, color=colours["text-muted"], label="plain CLIP")
-    ax.bar([i + width / 2 for i in x], after, width, color=colours["accent"], label="with layer")
-    ax.set_xticks(x, [label for label, _ in groups])
-    ax.set_ylim(0, 1.02)
-    label_axes(ax, colours, "", "top-1 accuracy (simulated photos)")
-    style_legend(ax, colours)
-    return fig
-
-
-def detector_training(paths: DataPaths, con: sqlite3.Connection, colours: dict[str, str]) -> Any:
-    curve = stats.detector_curve(paths.detector_runs / "card_detector" / "results.csv")
-    if curve is None:
-        raise Skip("detector not trained yet; run `uv run riftbound-card-db train-detector`")
-    fig, ax = new_figure(colours, FIGURES["detector-training.png"])
-    ax.plot([e for e, _ in curve], [m for _, m in curve], color=colours["accent"], marker="o", markersize=3)
-    label_axes(ax, colours, "epoch", "mAP50-95")
-    return fig
-
-
-def candidate_vs_installed(paths: DataPaths, con: sqlite3.Connection, colours: dict[str, str]) -> Any:
+def new_vs_in_use(paths: DataPaths, colours: dict[str, str]) -> Any:
+    """The newest training job's comparison: one pair of bars per measure, with the counts,
+    the difference, and the verdict that decides whether Install is offered."""
     # A running job counts: this figure is drawn by the last step of a training job, while
     # that job is still running. Its own comparison is drawn, or nothing; never an older job's.
     trained = compare.newest_training_job(paths, include_running=True)
     if trained is None:
-        raise Skip("no finished training job yet; start one from the admin page")
+        raise Skip("no training job yet; press one of the Retrain buttons")
     try:
         comparison = compare.compare(jobs.job_dir(paths, trained.id))
     except PipelineError as e:
@@ -206,38 +180,43 @@ def candidate_vs_installed(paths: DataPaths, con: sqlite3.Connection, colours: d
         if jobs.job_state(trained) == "running":
             raise Skip(f"job {trained.id} is still training")
         raise Skip(f"job {trained.id} has no comparison (its evaluation steps did not both run)")
-    fig, ax = new_figure(colours, f"{FIGURES['candidate-vs-installed.png']} (job {trained.id})")
-    x = list(range(len(comparison.rows)))
-    width = 0.38
-    # Shares, so rows with different totals sit on one axis; the counts are labelled on the bars.
+
+    fig, ax = new_figure(colours, f"{FIGURES['new-vs-in-use.png']} (job {trained.id})")
+    rows = comparison.rows
+    y = list(range(len(rows)))[::-1]  # first row at the top
+    height = 0.38
+    # Shares, so rows with different totals sit on one axis; the counts are written on the bars.
     for offset, label, colour, right, total in (
-        (-width / 2, "in use", "text-muted", [r.installed for r in comparison.rows], [r.installed_total for r in comparison.rows]),
-        (width / 2, "new", "accent", [r.candidate for r in comparison.rows], [r.candidate_total for r in comparison.rows]),
+        (height / 2, "in use", "text-muted", [r.installed for r in rows], [r.installed_total for r in rows]),
+        (-height / 2, "new", "accent", [r.candidate for r in rows], [r.candidate_total for r in rows]),
     ):
-        bars = ax.bar([i + offset for i in x], [a / b if b else 0.0 for a, b in zip(right, total)], width,
-                      color=colours[colour], label=label)
-        ax.bar_label(bars, labels=[f"{a}/{b}" for a, b in zip(right, total)], color=colours["text"])
-    ax.set_xticks(x, [r.name for r in comparison.rows])
-    ax.set_ylim(0, 1.1)
-    label_axes(ax, colours, "", "share right")
+        bars = ax.barh([i + offset for i in y], [a / b if b else 0.0 for a, b in zip(right, total)], height,
+                       color=colours[colour], label=label)
+        ax.bar_label(bars, labels=[f" {a}/{b}" for a, b in zip(right, total)], color=colours["text"], fontsize=8)
+    ax.set_yticks(y, [f"{r.name}  ({r.candidate - r.installed:+d})" for r in rows])
+    # "Cards found" can pass 100% (a false find counts as found), so the axis grows to show it.
+    shares = [r.installed / r.installed_total for r in rows if r.installed_total] + \
+        [r.candidate / r.candidate_total for r in rows if r.candidate_total]
+    ax.set_xlim(0, max([1.0, *shares]) + 0.15)
+    ax.xaxis.set_major_formatter(lambda x, _: f"{x:.0%}")
+    text, colour = verdict(comparison)
+    ax.text(0, 1.02, text, transform=ax.transAxes, color=colours[colour], fontsize=10, fontweight="bold", va="bottom")
+    ax.set_title(ax.get_title(loc="left"), loc="left", color=colours["text"], pad=22)
+    label_axes(ax, colours, "share right (same photos and scans for both)", "")
     style_legend(ax, colours)
     return fig
 
 
-DRAWERS: dict[str, Callable[[DataPaths, sqlite3.Connection, dict[str, str]], Any]] = {
-    "benchmark-history.png": benchmark_history,
-    "confirm-threshold.png": confirm_threshold,
-    "scans-by-week.png": scans_by_week,
-    "identifier-before-after.png": identifier_before_after,
-    "detector-training.png": detector_training,
-    "candidate-vs-installed.png": candidate_vs_installed,
+DRAWERS: dict[str, Callable[[DataPaths, dict[str, str]], Any]] = {
+    "accuracy-over-time.png": accuracy_over_time,
+    "new-vs-in-use.png": new_vs_in_use,
 }
 
 
 SKIPPED_FILE = "skipped.json"  # name -> reason for the figures not drawn, so the admin page can say why
 
 
-def make_figures(paths: DataPaths, con: sqlite3.Connection) -> dict[str, str | None]:
+def make_figures(paths: DataPaths) -> dict[str, str | None]:
     """Draw every figure that has data. Per figure: None when written, else why it was skipped.
     A skipped figure's old picture is removed, so the page never shows a picture that no
     longer matches the results. A damaged input file skips only its own figure (with the
@@ -251,7 +230,7 @@ def make_figures(paths: DataPaths, con: sqlite3.Connection) -> dict[str, str | N
     results: dict[str, str | None] = {}
     for name, draw in DRAWERS.items():
         try:
-            save_png(draw(paths, con, colours), paths.figures / name, colours)
+            save_png(draw(paths, colours), paths.figures / name, colours)
             results[name] = None
             continue
         except Skip as skip:
@@ -263,6 +242,9 @@ def make_figures(paths: DataPaths, con: sqlite3.Connection) -> dict[str, str | N
         plt.close("all")  # a drawer that failed half way must not leak its figure
         (paths.figures / name).unlink(missing_ok=True)
     paths.figures.mkdir(parents=True, exist_ok=True)
+    for old in paths.figures.glob("*.png"):  # pictures from figures that no longer exist
+        if old.name not in FIGURES:
+            old.unlink()
     reasons = {name: reason for name, reason in results.items() if reason}
     temporary = paths.figures / (SKIPPED_FILE + ".tmp")
     temporary.write_text(json.dumps(reasons, indent=1, sort_keys=True), encoding="utf-8")

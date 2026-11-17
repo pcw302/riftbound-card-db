@@ -176,6 +176,10 @@ Exact page layout within the design system, log refresh interval, scan-crop weig
 
 ## Changes during the build
 
+- Figures (2026-11-17, after trying the dashboard): the six planned figures said little, so
+  there are two: accuracy over time (real photos with counts, held-out scans, simulated top-1,
+  and where the models in use changed) and the new model vs the one in use (counts, difference
+  per row and the install verdict). The list under "Figures" above is the original plan.
 - The modules live in one package, `admin/` (`jobs.py`, `runner.py`, `stats.py`,
   `scan_data.py`, `compare.py`, `figures.py`), not `web/admin_jobs.py`,
   `collection/scan_data.py` and `analysis/figures.py` as planned above: they are shared by
