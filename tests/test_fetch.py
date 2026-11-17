@@ -87,3 +87,13 @@ def test_api_set_ids_offline_is_a_pipeline_error() -> None:
 
     with pytest.raises(PipelineError):
         api_set_ids(client_for(down))
+
+
+def test_api_set_ids_item_without_set_id_is_a_pipeline_error() -> None:
+    for bad in ({"name": "No id"}, "TST"):
+        def handler(request: httpx.Request, bad: object = bad) -> httpx.Response:
+            return httpx.Response(200, json={"items": [bad], "total": 1, "page": 1, "size": 1, "pages": 1})
+
+        with pytest.raises(PipelineError, match="set_id") as caught:
+            api_set_ids(client_for(handler))
+        assert "API may have changed" in caught.value.fix

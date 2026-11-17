@@ -69,6 +69,12 @@ def make_client() -> httpx.Client:
 def api_set_ids(client: httpx.Client) -> dict[str, str]:
     """The sets the API lists now, as {set_id: name}. One small request; downloads no cards."""
     items = fetch_all_pages(client, "/sets")["items"]
+    for item in items:
+        if not isinstance(item, dict) or "set_id" not in item:
+            raise PipelineError(
+                f"A set from /sets has no 'set_id': {str(item)[:200]}",
+                "The API may have changed. Compare with https://api.riftcodex.com/docs.",
+            )
     return {str(item["set_id"]): str(item.get("name", item["set_id"])) for item in items}
 
 
