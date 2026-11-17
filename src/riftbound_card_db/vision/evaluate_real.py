@@ -27,7 +27,7 @@ from pathlib import Path
 
 from riftbound_card_db.collection.scan import load_photo, scan_photo
 from riftbound_card_db.errors import PipelineError
-from riftbound_card_db.files import JsonObject
+from riftbound_card_db.files import JsonObject, sha256_of
 from riftbound_card_db.vision.detect import CardDetector
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.evaluate import base_name
@@ -133,6 +133,21 @@ def format_real_report(results: list[PhotoResult]) -> str:
     if labelled:
         lines.append(f"  TOTAL  cards found {found}/{expected}   names right {right}/{labelled} = {right / labelled:.0%}")
     return "\n".join(lines)
+
+
+def models_used(head_path: Path, detector_weights: Path | None) -> dict[str, str]:
+    """The `models` record of a run (see save_real_results): which files were scored, with
+    their sha256, so the admin page's install gate can check they are still the same files.
+    head_path may be missing (plain CLIP: "none"); detector_weights None means the classic
+    detector ("classic")."""
+    models = {"head": "none", "detector": "classic"}
+    if head_path.is_file():
+        models["head"] = str(head_path.resolve())
+        models["head_sha256"] = sha256_of(head_path)
+    if detector_weights is not None:
+        models["detector"] = str(detector_weights.resolve())
+        models["detector_sha256"] = sha256_of(detector_weights)
+    return models
 
 
 def save_real_results(results: list[PhotoResult], scans: JsonObject | None, models: dict[str, str], out: Path) -> Path:

@@ -13,9 +13,8 @@ from PIL import Image
 from riftbound_card_db.admin import compare, jobs
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import ScannedCard
-from riftbound_card_db.files import sha256_of
 from riftbound_card_db.paths import DataPaths
-from riftbound_card_db.vision.evaluate_real import PhotoResult, save_real_results
+from riftbound_card_db.vision.evaluate_real import PhotoResult, models_used, save_real_results
 from riftbound_card_db.web.app import create_app
 from riftbound_card_db.web.config import no_login_config
 from web_helpers import FakeGoogle, make_config, sign_in
@@ -136,28 +135,42 @@ def fake_job(paths: DataPaths, job_id: str, kind: str, exit_code: int | None, lo
     return folder
 
 
-def compared_training(paths: DataPaths, candidate_right: int = 8) -> Path:
-    """A finished train-identifier job whose comparison was written by the real save_real_results."""
-    folder = fake_job(paths, "20261117T090000Z", "train-identifier", 0)
-    candidate = paths.identifier_runs / "seed0" / "identify_head.npy"
-    candidate.parent.mkdir(parents=True)
-    candidate.write_bytes(b"new head")
+def compared_training(paths: DataPaths, candidate_right: int = 8, kind: str = "train-identifier",
+                      job_id: str = "20261117T090000Z") -> Path:
+    """A finished training job whose comparison was written by the real models_used and
+    save_real_results, measuring the models in use now (models_in_use: the head may be missing)."""
+    folder = fake_job(paths, job_id, kind, 0)
+    model = jobs.TRAINED_MODEL[kind]
+    candidate = jobs.candidate_file(model, paths)
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    candidate.write_bytes(b"new " + model.encode())
+    head, detector = compare.HEAD_PATH, compare.DETECTOR_PATH
     photo = PhotoResult(photo="a.jpg", expected_cards=10, found_cards=9, labelled=8, names_right=7, wrong=[], seconds=1.0)
-    save_real_results([photo], None, {"head": "none", "detector": "classic"}, folder / "installed.json")
+    save_real_results([photo], None, models_used(head, detector), folder / "installed.json")
     better = PhotoResult(photo="a.jpg", expected_cards=10, found_cards=9, labelled=8, names_right=candidate_right,
                          wrong=[], seconds=1.0)
-    save_real_results([better], None, {"head": str(candidate), "head_sha256": sha256_of(candidate), "detector": "classic"},
-                      folder / "candidate.json")
+    scored = models_used(candidate, detector) if model == "identifier" else models_used(head, candidate)
+    save_real_results([better], None, scored, folder / "candidate.json")
     return folder
 
 
 @pytest.fixture
 def models_in_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point the installers at a temporary models/ so no test ever replaces the real models."""
+    """Point the installers at a temporary models/ so no test ever replaces the real models.
+    The detector in use exists (the AI detector is the default); the head does not yet."""
     models = tmp_path / "models"
+    models.mkdir()
+    (models / "card_detector.pt").write_bytes(b"detector in use")
     monkeypatch.setattr(compare, "HEAD_PATH", models / "identify_head.npy")
     monkeypatch.setattr(compare, "DETECTOR_PATH", models / "card_detector.pt")
     return models
+
+
+def model_files(models: Path) -> dict[str, bytes]:
+    return {f.name: f.read_bytes() for f in sorted(models.iterdir())}
+
+
+UNTOUCHED = {"card_detector.pt": b"detector in use"}
 
 
 def test_start_and_show_job(admin: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -208,7 +221,7 @@ def test_non_admin_cannot_start_jobs(alex: TestClient, tmp_path: Path, monkeypat
     assert alex.post("/admin/jobs", data={"kind": "update"}).status_code == 404
     assert alex.post("/admin/jobs/stop").status_code == 404
     assert alex.post("/admin/install", data={"job_id": "20261117T090000Z"}).status_code == 404
-    assert started == [] and not models_in_use.exists()
+    assert started == [] and model_files(models_in_use) == UNTOUCHED
 
 
 def test_install_refused_without_passing_comparison(admin: TestClient, tmp_path: Path, models_in_use: Path) -> None:
@@ -232,7 +245,7 @@ def test_install_refused_without_passing_comparison(admin: TestClient, tmp_path:
     assert admin.post("/admin/install", data={"job_id": "20261117T100000Z"}).status_code == 400
     fake_job(paths, "20261117T110000Z", "train-identifier", 1)
     assert admin.post("/admin/install", data={"job_id": "20261117T110000Z"}).status_code == 400
-    assert not models_in_use.exists()
+    assert model_files(models_in_use) == UNTOUCHED
 
 
 def test_install_copies_and_reloads(tmp_path: Path, google: FakeGoogle, con: sqlite3.Connection,
@@ -246,13 +259,86 @@ def test_install_copies_and_reloads(tmp_path: Path, google: FakeGoogle, con: sql
     page = client.get("/admin").text
     assert "Names right" in page and "7/8" in page and "8/8" in page and 'action="/admin/install"' in page
     r = client.post("/admin/install", data={"job_id": folder.name}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/admin?installed=train-identifier"
-    assert (models_in_use / "identify_head.npy").read_bytes() == b"new head" and scanner.reloads == 1
-    assert "Commit models/identify_head.npy with these numbers in the message (CLAUDE.md)." in client.get(
-        "/admin?installed=train-identifier").text
+    assert r.status_code == 303 and r.headers["location"] == "/admin?installed=train-identifier&loaded=1"
+    assert (models_in_use / "identify_head.npy").read_bytes() == b"new identifier" and scanner.reloads == 1
+    page = client.get(r.headers["location"]).text
+    assert "installed and loaded" in page
+    assert "Commit models/identify_head.npy with these numbers in the message (CLAUDE.md)." in page
 
 
-def test_losing_comparison_offers_no_install(admin: TestClient, tmp_path: Path) -> None:
+def test_losing_comparison_offers_no_install(admin: TestClient, tmp_path: Path, models_in_use: Path) -> None:
     compared_training(DataPaths(tmp_path), candidate_right=6)
     page = admin.get("/admin").text
     assert "Names right" in page and 'action="/admin/install"' not in page
+
+
+def test_install_detector_through_the_gate(admin: TestClient, tmp_path: Path, models_in_use: Path) -> None:
+    """The detector_sha256 side of the gate; no scanner is loaded, so the banner says installed, not loaded."""
+    folder = compared_training(DataPaths(tmp_path), kind="train-detector")
+    r = admin.post("/admin/install", data={"job_id": folder.name}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/admin?installed=train-detector"
+    assert (models_in_use / "card_detector.pt").read_bytes() == b"new detector"
+    page = admin.get(r.headers["location"]).text
+    assert "New model installed." in page and "Commit models/card_detector.pt" in page
+
+
+def test_install_refused_when_the_model_in_use_changed(admin: TestClient, tmp_path: Path, models_in_use: Path) -> None:
+    """A comparison against an older model in use (git pull, CLI --install, the other kind installed)."""
+    paths = DataPaths(tmp_path)
+    folder = compared_training(paths)
+    (models_in_use / "card_detector.pt").write_bytes(b"newer detector, pulled")  # the other model changed
+    r = admin.post("/admin/install", data={"job_id": folder.name})
+    assert r.status_code == 400 and "The model in use changed since this comparison." in r.text
+    assert "Train again so the comparison measures the model in use." in r.text
+    (models_in_use / "card_detector.pt").write_bytes(b"detector in use")
+    (models_in_use / "identify_head.npy").write_bytes(b"a head installed from the CLI")  # this model appeared
+    assert admin.post("/admin/install", data={"job_id": folder.name}).status_code == 400
+    assert (models_in_use / "identify_head.npy").read_bytes() == b"a head installed from the CLI"
+
+
+def test_install_refused_while_a_job_runs(admin: TestClient, tmp_path: Path, models_in_use: Path) -> None:
+    paths = DataPaths(tmp_path)
+    folder = compared_training(paths)
+    fake_job(paths, "20261117T120000Z", "train-identifier", None)  # running: rewrites the candidate
+    page = admin.get("/admin").text
+    assert "Names right" in page and 'action="/admin/install"' not in page
+    r = admin.post("/admin/install", data={"job_id": folder.name})
+    assert r.status_code == 400 and "A job is running" in r.text
+    assert model_files(models_in_use) == UNTOUCHED
+
+
+def test_install_refused_when_runs_measured_different_things(admin: TestClient, tmp_path: Path,
+                                                             models_in_use: Path) -> None:
+    folder = compared_training(DataPaths(tmp_path))
+    data = json.loads((folder / "candidate.json").read_text(encoding="utf-8"))
+    data["photos"][0]["expected_cards"] = 12
+    (folder / "candidate.json").write_text(json.dumps(data), encoding="utf-8")
+    assert "The two runs measured different photos or scans." in admin.get("/admin").text
+    r = admin.post("/admin/install", data={"job_id": folder.name})
+    assert r.status_code == 400 and "measured different photos or scans" in r.text
+    assert model_files(models_in_use) == UNTOUCHED
+
+
+def test_damaged_comparison_shows_on_the_page(admin: TestClient, tmp_path: Path, models_in_use: Path) -> None:
+    folder = compared_training(DataPaths(tmp_path))
+    (folder / "candidate.json").write_text(json.dumps({"models": {}, "photos": [{}], "scans": None}), encoding="utf-8")
+    r = admin.get("/admin")
+    assert r.status_code == 200 and "not an evaluate-real result" in r.text
+    assert admin.post("/admin/install", data={"job_id": folder.name}).status_code == 400
+
+
+class BrokenReload(ReloadRecorder):
+    def reload(self) -> None:
+        raise RuntimeError("CUDA? no, just broken")
+
+
+def test_install_says_so_when_reload_fails(tmp_path: Path, google: FakeGoogle, con: sqlite3.Connection,
+                                           models_in_use: Path) -> None:
+    client = TestClient(create_app(make_config(tmp_path), login=google, scanner=BrokenReload()))
+    sign_in(client)
+    db.set_admin(con, "alex", True)
+    folder = compared_training(DataPaths(tmp_path))
+    r = client.post("/admin/install", data={"job_id": folder.name})
+    assert r.status_code == 500 and "installed, but the app could not load it" in r.text and "Restart" in r.text
+    assert "and loaded" not in r.text and "Commit models/identify_head.npy" in r.text
+    assert (models_in_use / "identify_head.npy").read_bytes() == b"new identifier"

@@ -46,7 +46,7 @@ def newest(folder: Path, pattern: str) -> tuple[str, JsonObject] | None:
 
 def admin_page(
     request: Request, st: State, user: User, con: sqlite3.Connection, error: str | None = None, status_code: int = 200,
-    installed: str | None = None,
+    installed: str | None = None, loaded: bool = False,
 ) -> Response:
     found_real = newest(st.paths.benchmarks_real, "*.json")
     real = None if found_real is None else stats.real_summary(*found_real)
@@ -54,6 +54,14 @@ def admin_page(
     # The job shown under Actions: the running one, else the newest (to see how it ended).
     running = jobs.running_job(st.paths)
     shown = running or next(iter(jobs.latest_jobs(st.paths, 1)), None)
+    # The newest training job's comparison; a damaged result file is shown there, not a 500.
+    trained = compare.newest_training_job(st.paths)
+    comparison, comparison_error = None, None
+    if trained is not None:
+        try:
+            comparison = compare.compare(jobs.job_dir(st.paths, trained.id))
+        except PipelineError as e:
+            comparison_error = f"{e.message} {e.fix}"
     return page(
         request, "admin.html", user, status_code=status_code, active="admin", error=error,
         data=stats.data_status(st.paths),
@@ -71,15 +79,19 @@ def admin_page(
         job_label=None if shown is None else jobs.describe(shown),
         job_state=None if shown is None else jobs.job_state(shown),
         log=None if shown is None else jobs.read_log(st.paths, shown.id),
-        comparison=compare.newest_comparison(st.paths),
+        trained=trained,
+        comparison=comparison,
+        comparison_error=comparison_error,
         # After an install: the file to commit (only for a real training kind, never echoed as typed).
         installed_file=compare.model_in_use(installed).name if installed in jobs.TRAINED_MODEL else None,
+        loaded=loaded,  # the web app's models were reloaded with it
     )
 
 
 @router.get("/admin")
-def admin(request: Request, st: State, user: AdminUser, con: Database, installed: str | None = None) -> Response:
-    return admin_page(request, st, user, con, installed=installed)
+def admin(request: Request, st: State, user: AdminUser, con: Database, installed: str | None = None,
+          loaded: bool = False) -> Response:
+    return admin_page(request, st, user, con, installed=installed, loaded=loaded)
 
 
 @router.post("/admin/jobs")
@@ -108,12 +120,14 @@ def install(request: Request, st: State, user: AdminUser, con: Database, job_id:
         job = compare.install_candidate(st.paths, job_id)  # every check, then the copy
     except PipelineError as e:  # including NotFound for an unknown job: shown on the page, 400
         return admin_page(request, st, user, con, error=f"{e.message} {e.fix}", status_code=400)
-    if st.scanner is not None:  # the web app's loaded models: swap in the new file now
-        try:
-            st.scanner.reload()
-        except PipelineError as e:
-            raise PipelineError(
-                f"The new model was installed, but the app could not load it: {e.message}",
-                f"{e.fix} Then restart the web app.",
-            ) from e
-    return RedirectResponse(f"/admin?installed={job.kind}", status_code=303)
+    if st.scanner is None:  # no models loaded (scanning off): they load the new file at start-up
+        return RedirectResponse(f"/admin?installed={job.kind}", status_code=303)
+    try:
+        st.scanner.reload()  # the web app's loaded models: swap in the new file now
+    except Exception as e:  # any failure: the file is installed either way, so say so honestly
+        detail = f"{e.message} {e.fix}" if isinstance(e, PipelineError) else repr(e)
+        return admin_page(
+            request, st, user, con, installed=job.kind, status_code=500,
+            error=f"The new model was installed, but the app could not load it ({detail}). Restart the web app.",
+        )
+    return RedirectResponse(f"/admin?installed={job.kind}&loaded=1", status_code=303)

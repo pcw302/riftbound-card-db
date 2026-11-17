@@ -12,6 +12,7 @@ PyTorch / Ultralytics at the top, and the admin page must stay light. The vision
 re-export them, so the CLI's `--install` copies to the same place.
 """
 
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,66 +26,115 @@ from riftbound_card_db.vision.index import HEAD_PATH
 
 DETECTOR_PATH = MODELS_DIR / "card_detector.pt"  # the trained detector, committed to the repo
 
-
-def install_head(new_head: Path) -> Path:
-    """Copy a trained identification layer over the one the app uses."""
-    HEAD_PATH.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(new_head, HEAD_PATH)
-    return HEAD_PATH
+# The key in a result's "models" holding the scored file's sha256 (evaluate_real.models_used).
+SHA_KEY: dict[jobs.Model, str] = {"identifier": "head_sha256", "detector": "detector_sha256"}
 
 
-def install_detector(new_weights: Path) -> Path:
-    """Copy trained detector weights over the ones the app uses."""
-    DETECTOR_PATH.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(new_weights, DETECTOR_PATH)
-    return DETECTOR_PATH
+def install_file(source: Path, destination: Path, expected_sha256: str | None = None) -> Path:
+    """Copy source over destination atomically: first to a temporary file next to it (same
+    folder, so os.replace is one atomic rename), then swapped in. The app never sees half a
+    file. With expected_sha256, the copy itself is hashed before the swap, so the bytes
+    installed are exactly the bytes that were measured even if training rewrites the source."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".installing")
+    shutil.copyfile(source, temporary)
+    if expected_sha256 is not None and sha256_of(temporary) != expected_sha256:
+        temporary.unlink()
+        raise PipelineError(f"The new model ({source}) changed since it was compared.", INSTALL_FIX)
+    os.replace(temporary, destination)
+    return destination
+
+
+def install_head(new_head: Path, expected_sha256: str | None = None) -> Path:
+    """Make new_head the identification layer the app uses (models/identify_head.npy)."""
+    return install_file(new_head, HEAD_PATH, expected_sha256)
+
+
+def install_detector(new_weights: Path, expected_sha256: str | None = None) -> Path:
+    """Make new_weights the detector the app uses (models/card_detector.pt)."""
+    return install_file(new_weights, DETECTOR_PATH, expected_sha256)
+
+
+def models_in_use() -> dict[jobs.Model, Path]:
+    # A function, not a constant, so tests that point HEAD_PATH/DETECTOR_PATH elsewhere are followed.
+    return {"identifier": HEAD_PATH, "detector": DETECTOR_PATH}
+
+
+@dataclass(frozen=True)
+class Row:
+    name: str  # "Cards found", "Names right", "Held-out scans right"
+    installed: int  # the model in use's score...
+    installed_total: int  # ...out of this many
+    candidate: int
+    candidate_total: int
 
 
 @dataclass(frozen=True)
 class Comparison:
     installed: JsonObject  # installed.json, as save_real_results wrote it
     candidate: JsonObject  # candidate.json
-    rows: list[tuple[str, str, str]]  # (what, installed score, candidate score), e.g. ("Names right", "7/8", "8/8")
-    no_loss: bool  # the candidate is at least as good on every row
+    rows: list[Row]
+    problem: str | None  # why the two runs can't be compared, or None
+
+    @property
+    def no_loss(self) -> bool:
+        """The candidate is at least as good on every row, measured on the same things."""
+        return self.problem is None and all(r.candidate >= r.installed for r in self.rows)
+
+    def worse(self) -> list[str]:
+        return [r.name for r in self.rows if r.candidate < r.installed]
+
+
+DIFFERENT_RUNS = "The two runs measured different photos or scans."
 
 
 def compare(job_dir: Path) -> Comparison | None:
     """The comparison a training job wrote, or None when either result file is missing
-    (the job failed or was stopped before both evaluations ran)."""
+    (the job failed or was stopped before both evaluations ran). A damaged file is a
+    PipelineError."""
     files = job_dir / "installed.json", job_dir / "candidate.json"
     if not all(f.is_file() for f in files):
         return None
     fix = f"Delete {job_dir} and run the training job again."
     installed, candidate = (read_json_object(f, ("models", "photos", "scans"), fix) for f in files)
-    old, new = real_summary(files[0].name, installed), real_summary(files[1].name, candidate)
-    # Raw counts are compared, not shares: both runs scored the same photos and scans, so
-    # the totals are the same, and "7/8" is easier to check by hand than 87.5%.
-    scores = [("Cards found", old.found, new.found, old.expected),
-              ("Names right", old.right, new.right, old.labelled)]
-    if old.scans and new.scans:  # only measured when there are confirmed scans
-        scores.append(("Held-out scans right", int(old.scans["right"]), int(new.scans["right"]), int(old.scans["cards"])))
-    rows = [(name, f"{a}/{total}", f"{b}/{total}") for name, a, b, total in scores]
-    return Comparison(installed, candidate, rows, all(b >= a for _, a, b, _ in scores))
+    try:
+        old, new = real_summary(files[0].name, installed), real_summary(files[1].name, candidate)
+        # Raw counts, not shares: "7/8" is easier to check by hand than 87.5%.
+        rows = [Row("Cards found", old.found, old.expected, new.found, new.expected),
+                Row("Names right", old.right, old.labelled, new.right, new.labelled)]
+        if old.scans and new.scans:  # only measured when there are confirmed scans
+            rows.append(Row("Held-out scans right", int(old.scans["right"]), int(old.scans["cards"]),
+                            int(new.scans["right"]), int(new.scans["cards"])))
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        raise PipelineError(f"A result file in {job_dir} is not an evaluate-real result ({e!r}).", fix) from e
+    # Counts only compare when both runs scored the same photos and scans. A scan confirmed
+    # between the two runs, say, changes the totals and could hide a loss.
+    same = all(r.installed_total == r.candidate_total for r in rows) and bool(old.scans) == bool(new.scans)
+    return Comparison(installed, candidate, rows, None if same else DIFFERENT_RUNS)
 
 
-def newest_comparison(paths: DataPaths) -> tuple[jobs.Job, Comparison | None] | None:
-    """The newest finished training job and its comparison, for the admin page."""
-    for job in jobs.all_jobs(paths):
-        if job.kind in jobs.TRAINED_MODEL and jobs.job_state(job) == "finished":
-            return job, compare(jobs.job_dir(paths, job.id))
-    return None
-
-
-# The key in a result's "models" holding the scored file's sha256 (evaluate_real.save_real_results).
-SHA_KEY: dict[jobs.Model, str] = {"identifier": "head_sha256", "detector": "detector_sha256"}
-
-
-def count(score: str) -> int:
-    """7 from "7/8" (a row of Comparison.rows)."""
-    return int(score.split("/")[0])
+def newest_training_job(paths: DataPaths) -> jobs.Job | None:
+    """The newest finished training job: the one whose comparison the admin page shows."""
+    return next((job for job in jobs.all_jobs(paths)
+                 if job.kind in jobs.TRAINED_MODEL and jobs.job_state(job) == "finished"), None)
 
 
 INSTALL_FIX = "Run the training job again from the admin page; it ends by comparing the new model with the one in use."
+
+
+def check_models_in_use(comparison: Comparison) -> None:
+    """The "installed" run must have measured the files in models/ now. Otherwise (a git pull
+    of a newer model, a CLI --install, or installing the other model since) the candidate was
+    only shown to beat a model that is no longer in use."""
+    measured = comparison.installed.get("models")
+    if not isinstance(measured, dict):
+        raise PipelineError("The comparison does not say which models it measured.", INSTALL_FIX)
+    for model, path in models_in_use().items():
+        # No sha256 recorded means no file then ("none" / "classic"), so there must be none now.
+        now = sha256_of(path) if path.is_file() else None
+        if measured.get(SHA_KEY[model]) != now:
+            raise PipelineError("The model in use changed since this comparison.",
+                                "Train again so the comparison measures the model in use.")
 
 
 def install_candidate(paths: DataPaths, job_id: str) -> jobs.Job:
@@ -94,31 +144,39 @@ def install_candidate(paths: DataPaths, job_id: str) -> jobs.Job:
     model = jobs.TRAINED_MODEL.get(job.kind)
     if model is None:
         raise PipelineError(f"Job {job.id} ({job.kind}) didn't train a model.", "Pick a finished training job.")
-    if jobs.job_state(job) != "finished":
-        raise PipelineError(f"Job {job.id} didn't finish ({jobs.job_state(job)}), so its model wasn't compared.", INSTALL_FIX)
-    comparison = compare(jobs.job_dir(paths, job.id))
-    if comparison is None:
-        raise PipelineError(f"Job {job.id} has no comparison of the new model with the one in use.", INSTALL_FIX)
-    if not comparison.no_loss:
-        worse = ", ".join(name for name, old, new in comparison.rows if count(new) < count(old))
-        raise PipelineError(
-            f"The new model is worse than the one in use ({worse}).",
-            "Keep the model in use. Add real photos or scans, or change the training, and train again.",
-        )
-    # The file must still be the one that was measured: training again after the comparison
-    # replaces it, and those new weights have never been scored.
-    candidate = jobs.candidate_file(model, paths)
-    models = comparison.candidate.get("models")
-    measured = models.get(SHA_KEY[model]) if isinstance(models, dict) else None
-    if not candidate.is_file() or measured is None or sha256_of(candidate) != measured:
-        raise PipelineError(f"The new model ({candidate}) changed since it was compared, or is missing.", INSTALL_FIX)
-    if model == "identifier":
-        install_head(candidate)
-    else:
-        install_detector(candidate)
+    # start.lock: no job can start while this runs (a training job rewrites the candidate file).
+    with jobs.locked_start(paths):
+        running = jobs.running_job(paths)
+        if running is not None:
+            raise PipelineError(f"A job is running: {jobs.describe(running)}.", "Install when it has finished.")
+        if jobs.job_state(job) != "finished":
+            raise PipelineError(f"Job {job.id} didn't finish ({jobs.job_state(job)}), so its model wasn't compared.", INSTALL_FIX)
+        comparison = compare(jobs.job_dir(paths, job.id))
+        if comparison is None:
+            raise PipelineError(f"Job {job.id} has no comparison of the new model with the one in use.", INSTALL_FIX)
+        if comparison.problem is not None:
+            raise PipelineError(comparison.problem, "Train again.")
+        if not comparison.no_loss:
+            raise PipelineError(
+                f"The new model is worse than the one in use ({', '.join(comparison.worse())}).",
+                "Keep the model in use. Add real photos or scans, or change the training, and train again.",
+            )
+        check_models_in_use(comparison)
+        # The file installed must be the one measured: training again after the comparison
+        # replaces it, and those new weights have never been scored. Checked here, and again
+        # by install_file on its own copy, so nothing can change the bytes before the swap.
+        candidate = jobs.candidate_file(model, paths)
+        models = comparison.candidate.get("models")
+        measured = models.get(SHA_KEY[model]) if isinstance(models, dict) else None
+        if not candidate.is_file() or not isinstance(measured, str) or sha256_of(candidate) != measured:
+            raise PipelineError(f"The new model ({candidate}) changed since it was compared, or is missing.", INSTALL_FIX)
+        if model == "identifier":
+            install_head(candidate, measured)
+        else:
+            install_detector(candidate, measured)
     return job
 
 
 def model_in_use(kind: str) -> Path:
     """The file in models/ that installing a job of this (training) kind replaces."""
-    return HEAD_PATH if jobs.TRAINED_MODEL[kind] == "identifier" else DETECTOR_PATH
+    return models_in_use()[jobs.TRAINED_MODEL[kind]]

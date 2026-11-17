@@ -3,6 +3,7 @@ happen inside each command, so other commands start quickly."""
 
 import argparse
 import shutil
+from pathlib import Path
 
 from riftbound_card_db.cli.common import make_detector, make_reader
 from riftbound_card_db.paths import DataPaths
@@ -45,8 +46,13 @@ def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
     from riftbound_card_db.admin.scan_data import run_scan_benchmark, scan_split
     from riftbound_card_db.collection import db
     from riftbound_card_db.errors import PipelineError
-    from riftbound_card_db.files import JsonObject, sha256_of
-    from riftbound_card_db.vision.evaluate_real import format_real_report, run_real_benchmark, save_real_results
+    from riftbound_card_db.files import JsonObject
+    from riftbound_card_db.vision.evaluate_real import (
+        format_real_report,
+        models_used,
+        run_real_benchmark,
+        save_real_results,
+    )
 
     train_first = "Train one first from the admin page or with `train-identifier`/`train-detector`."
     # An explicit --head / --detector-weights must exist (checked before the slow model loading).
@@ -61,22 +67,17 @@ def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
             "Drop --detector-weights, or use --detector ai.",
         )
     head_path = args.head or HEAD_PATH
-    models: dict[str, str] = {"head": "none", "detector": "classic"}
-    if head_path.is_file():
-        models["head"] = str(head_path.resolve())
-        models["head_sha256"] = sha256_of(head_path)
-
     detector: CardDetector
+    weights: Path | None = None
     if args.detector == "ai":
         from riftbound_card_db.vision.ai_detect import AIDetector  # slow imports, see the note at the top
         from riftbound_card_db.vision.train_detector import DETECTOR_PATH
 
         weights = args.detector_weights or DETECTOR_PATH
         detector = AIDetector(weights)
-        models["detector"] = str(weights.resolve())
-        models["detector_sha256"] = sha256_of(weights)
     else:
         detector = ClassicDetector()
+    models = models_used(head_path, weights)
 
     catalog_db = paths.catalog_db
     index = load_index(catalog_db, paths.index, head_path)

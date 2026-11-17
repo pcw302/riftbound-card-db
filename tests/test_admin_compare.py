@@ -6,16 +6,17 @@ from pathlib import Path
 import pytest
 
 from riftbound_card_db.admin import compare as compare_module
-from riftbound_card_db.admin.compare import compare
-from riftbound_card_db.files import JsonObject
-from riftbound_card_db.vision.evaluate_real import PhotoResult, save_real_results
+from riftbound_card_db.admin.compare import DIFFERENT_RUNS, Row, compare
+from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.files import JsonObject, sha256_of
+from riftbound_card_db.vision.evaluate_real import PhotoResult, models_used, save_real_results
 
 
-def result(found: int, right: int, scans_right: int | None = None) -> JsonObject:
+def result(found: int, right: int, scans_right: int | None = None, expected: int = 10, scan_cards: int = 6) -> JsonObject:
     """An evaluate-real JSON as hand-written as possible: one photo of 10 cards, 8 labelled."""
-    photo = {"photo": "a.jpg", "expected_cards": 10, "found_cards": found, "labelled": 8,
+    photo = {"photo": "a.jpg", "expected_cards": expected, "found_cards": found, "labelled": 8,
              "names_right": right, "wrong": [], "seconds": 1.0}
-    scans = None if scans_right is None else {"cards": 6, "right": scans_right, "skipped": 0}
+    scans = None if scans_right is None else {"cards": scan_cards, "right": scans_right, "skipped": 0}
     return {"models": {"head": "none", "detector": "classic"}, "photos": [photo], "scans": scans}
 
 
@@ -29,14 +30,16 @@ def write(job: Path, installed: JsonObject, candidate: JsonObject) -> Path:
 def test_compare_no_loss(tmp_path: Path) -> None:
     c = compare(write(tmp_path / "job", result(9, 7, 4), result(9, 8, 5)))
     assert c is not None and c.no_loss
-    assert c.rows == [("Cards found", "9/10", "9/10"), ("Names right", "7/8", "8/8"),
-                      ("Held-out scans right", "4/6", "5/6")]
+    assert c.rows == [Row("Cards found", 9, 10, 9, 10), Row("Names right", 7, 8, 8, 8),
+                      Row("Held-out scans right", 4, 6, 5, 6)]
+    assert c.problem is None
 
 
 def test_compare_loss(tmp_path: Path) -> None:
     worse_names = compare(write(tmp_path / "a", result(9, 7), result(10, 6)))
     assert worse_names is not None and not worse_names.no_loss
-    assert [row[0] for row in worse_names.rows] == ["Cards found", "Names right"]  # no scans measured: no row
+    assert [row.name for row in worse_names.rows] == ["Cards found", "Names right"]  # no scans measured: no row
+    assert worse_names.worse() == ["Names right"]
     worse_scans = compare(write(tmp_path / "b", result(9, 7, 5), result(9, 7, 4)))
     assert worse_scans is not None and not worse_scans.no_loss
 
@@ -48,14 +51,41 @@ def test_compare_needs_both_results(tmp_path: Path) -> None:
     assert compare(tmp_path / "missing") is None
 
 
+def test_runs_of_different_photos_or_scans_are_not_compared(tmp_path: Path) -> None:
+    """A loss can hide behind different totals (a scan confirmed between the two runs, say)."""
+    for name, installed, candidate in [
+        ("expected", result(9, 7), result(10, 8, expected=12)),
+        ("scan cards", result(9, 7, 4), result(9, 7, 5, scan_cards=7)),
+        ("scans in one run only", result(9, 7), result(9, 7, 5)),
+    ]:
+        c = compare(write(tmp_path / name, installed, candidate))
+        assert c is not None and c.problem == DIFFERENT_RUNS and not c.no_loss, name
+
+
+def test_damaged_results_are_a_pipeline_error(tmp_path: Path) -> None:
+    broken = result(9, 7)
+    broken["photos"] = [{"photo": "a.jpg"}]  # fields missing
+    with pytest.raises(PipelineError, match="not an evaluate-real result"):
+        compare(write(tmp_path / "job", result(9, 7), broken))
+    (tmp_path / "job" / "candidate.json").write_text("[1, 2", encoding="utf-8")
+    with pytest.raises(PipelineError):
+        compare(tmp_path / "job")
+
+
 def test_compare_reads_what_save_real_results_writes(tmp_path: Path) -> None:
-    """The real writer, not a hand-written dict: the models key is what the install gate checks."""
+    """The real writers (models_used, save_real_results), not a hand-written dict: the models
+    keys are what the install gate checks, so renaming one breaks this test."""
+    head, weights = tmp_path / "h.npy", tmp_path / "best.pt"
+    head.write_bytes(b"head")
+    weights.write_bytes(b"weights")
     photo = PhotoResult(photo="a.jpg", expected_cards=10, found_cards=9, labelled=8, names_right=7, wrong=[], seconds=1.0)
-    save_real_results([photo], None, {"head": "none", "detector": "classic"}, tmp_path / "installed.json")
-    save_real_results([photo], None, {"head": "/x/h.npy", "head_sha256": "abc", "detector": "classic"},
-                      tmp_path / "candidate.json")
+    save_real_results([photo], None, models_used(tmp_path / "missing.npy", None), tmp_path / "installed.json")
+    save_real_results([photo], None, models_used(head, weights), tmp_path / "candidate.json")
     c = compare(tmp_path)
-    assert c is not None and c.no_loss and c.candidate["models"]["head_sha256"] == "abc"
+    assert c is not None and c.no_loss
+    assert c.installed["models"] == {"head": "none", "detector": "classic"}
+    assert c.candidate["models"][compare_module.SHA_KEY["identifier"]] == sha256_of(head)
+    assert c.candidate["models"][compare_module.SHA_KEY["detector"]] == sha256_of(weights)
 
 
 def test_installers_copy_to_the_models_in_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -66,3 +96,16 @@ def test_installers_copy_to_the_models_in_use(tmp_path: Path, monkeypatch: pytes
     (tmp_path / "best.pt").write_bytes(b"weights")
     assert compare_module.install_head(tmp_path / "new.npy") == head and head.read_bytes() == b"head"
     assert compare_module.install_detector(tmp_path / "best.pt") == detector and detector.read_bytes() == b"weights"
+
+
+def test_install_file_swaps_in_only_the_measured_bytes(tmp_path: Path) -> None:
+    destination = tmp_path / "models" / "identify_head.npy"
+    destination.parent.mkdir()
+    destination.write_bytes(b"old")
+    new = tmp_path / "new.npy"
+    new.write_bytes(b"retrained")
+    with pytest.raises(PipelineError, match="changed since"):
+        compare_module.install_file(new, destination, expected_sha256=sha256_of(tmp_path / "models" / "identify_head.npy"))
+    assert destination.read_bytes() == b"old" and [f.name for f in destination.parent.iterdir()] == ["identify_head.npy"]
+    assert compare_module.install_file(new, destination, sha256_of(new)) == destination
+    assert destination.read_bytes() == b"retrained" and [f.name for f in destination.parent.iterdir()] == ["identify_head.npy"]
