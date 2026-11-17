@@ -11,17 +11,23 @@ from riftbound_card_db.paths import DataPaths
 
 
 def test_scan_stats() -> None:
-    outcomes = [ScanOutcome("2026-11-16T10:00:00+00:00", "a", "a"),
-                ScanOutcome("2026-11-16T10:00:00+00:00", "a", "b"),
-                ScanOutcome("2026-11-17T10:00:00+00:00", "c", None)]
+    outcomes = [ScanOutcome(1, "2026-11-16T10:00:00+00:00", "a", "a"),
+                ScanOutcome(1, "2026-11-16T10:00:00+00:00", "a", "b"),
+                ScanOutcome(2, "2026-11-17T10:00:00+00:00", "c", None)]
     s = scan_stats(outcomes)
     assert s is not None and s.cards == 3 and s.first_guess_kept == 0.5 and s.skipped == pytest.approx(1 / 3)
     assert s.scans == 2
     assert s.by_week == [("2026-W47", 3, 0.5)]
 
 
+def test_scans_counted_by_id_not_time() -> None:
+    same_time = "2026-11-16T10:00:00+00:00"
+    s = scan_stats([ScanOutcome(1, same_time, "a", "a"), ScanOutcome(2, same_time, "b", "b")])
+    assert s is not None and s.scans == 2
+
+
 def test_scan_stats_weeks_oldest_first() -> None:
-    s = scan_stats([ScanOutcome("2026-11-24T10:00:00+00:00", "a", "a"), ScanOutcome("2026-11-16T10:00:00+00:00", "a", "b")])
+    s = scan_stats([ScanOutcome(1, "2026-11-24T10:00:00+00:00", "a", "a"), ScanOutcome(1, "2026-11-16T10:00:00+00:00", "a", "b")])
     assert s is not None and [w for w, _, _ in s.by_week] == ["2026-W47", "2026-W48"]
 
 

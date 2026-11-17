@@ -33,8 +33,7 @@ def first_guess_share(outcomes: list[ScanOutcome]) -> float:
 
 
 def scan_stats(outcomes: list[ScanOutcome]) -> ScanStats | None:
-    """Summary of how often the app's first guess was kept. The scan count is not in the
-    outcomes, so `scans` is the number of distinct scan times (one scan saves in one go)."""
+    """Summary of how often the app's first guess was kept."""
     if not outcomes:
         return None
     weeks: dict[str, list[ScanOutcome]] = {}
@@ -43,7 +42,7 @@ def scan_stats(outcomes: list[ScanOutcome]) -> ScanStats | None:
         weeks.setdefault(f"{year}-W{week:02d}", []).append(outcome)
     return ScanStats(
         cards=len(outcomes),
-        scans=len({o.scanned_at for o in outcomes}),
+        scans=len({o.scan_id for o in outcomes}),
         first_guess_kept=first_guess_share(outcomes),
         skipped=sum(o.chosen_id is None for o in outcomes) / len(outcomes),
         by_week=[(week, len(rows), first_guess_share(rows)) for week, rows in sorted(weeks.items())],

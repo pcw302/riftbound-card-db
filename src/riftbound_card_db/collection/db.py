@@ -268,6 +268,7 @@ def is_admin(con: sqlite3.Connection, user_id: int) -> bool:
 class ScanOutcome:
     """One scanned card: when, what the app guessed and what the person confirmed (None = skipped)."""
 
+    scan_id: int
     scanned_at: str
     predicted_id: str
     chosen_id: str | None
@@ -280,10 +281,10 @@ def scan_outcomes(con: sqlite3.Connection) -> list[ScanOutcome]:
     (web/deps.py::AdminUser) must have checked is_admin. It reads scan_cards, never
     collection_entries."""
     rows = con.execute(
-        "SELECT s.scanned_at, c.predicted_id, c.chosen_id FROM scan_cards c "
+        "SELECT s.id, s.scanned_at, c.predicted_id, c.chosen_id FROM scan_cards c "
         "JOIN scans s ON s.id = c.scan_id ORDER BY s.scanned_at, s.id, c.position"
     )
-    return [ScanOutcome(str(a), str(b), None if c is None else str(c)) for a, b, c in rows]
+    return [ScanOutcome(int(i), str(a), str(b), None if c is None else str(c)) for i, a, b, c in rows]
 
 
 def set_admin(con: sqlite3.Connection, name: str, admin: bool) -> None:
