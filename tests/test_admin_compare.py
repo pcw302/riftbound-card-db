@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from riftbound_card_db.admin import compare as compare_module
-from riftbound_card_db.admin.compare import DIFFERENT_RUNS, Row, compare
+from riftbound_card_db.admin.compare import DIFFERENT_RUNS, NOTHING_MEASURED, Row, compare
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import JsonObject, sha256_of
 from riftbound_card_db.vision.evaluate_real import PhotoResult, models_used, save_real_results
@@ -109,3 +109,11 @@ def test_install_file_swaps_in_only_the_measured_bytes(tmp_path: Path) -> None:
     assert destination.read_bytes() == b"old" and [f.name for f in destination.parent.iterdir()] == ["identify_head.npy"]
     assert compare_module.install_file(new, destination, sha256_of(new)) == destination
     assert destination.read_bytes() == b"retrained" and [f.name for f in destination.parent.iterdir()] == ["identify_head.npy"]
+
+
+def test_nothing_measured_is_not_a_pass(tmp_path: Path) -> None:
+    """No labelled photos and no scans: every row is 0/0, which proves nothing."""
+    empty: JsonObject = {"models": {"head": "none", "detector": "classic"}, "photos": [], "scans": None}
+    c = compare(write(tmp_path / "job", empty, empty))
+    assert c is not None and c.problem == NOTHING_MEASURED and not c.no_loss
+    assert "data/real_photos/" in NOTHING_MEASURED

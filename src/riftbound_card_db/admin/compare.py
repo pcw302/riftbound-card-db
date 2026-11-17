@@ -86,6 +86,7 @@ class Comparison:
 
 
 DIFFERENT_RUNS = "The two runs measured different photos or scans."
+NOTHING_MEASURED = "Nothing was measured: add labelled photos to data/real_photos/ or confirm some scans."
 
 
 def compare(job_dir: Path) -> Comparison | None:
@@ -110,7 +111,13 @@ def compare(job_dir: Path) -> Comparison | None:
     # Counts only compare when both runs scored the same photos and scans. A scan confirmed
     # between the two runs, say, changes the totals and could hide a loss.
     same = all(r.installed_total == r.candidate_total for r in rows) and bool(old.scans) == bool(new.scans)
-    return Comparison(installed, candidate, rows, None if same else DIFFERENT_RUNS)
+    if not same:
+        return Comparison(installed, candidate, rows, DIFFERENT_RUNS)
+    # Every row 0/0 (no labelled photos, no held-out scans) would pass "no worse" without
+    # measuring anything, so it is not a usable comparison.
+    if all(r.installed_total == 0 and r.candidate_total == 0 for r in rows):
+        return Comparison(installed, candidate, rows, NOTHING_MEASURED)
+    return Comparison(installed, candidate, rows, None)
 
 
 def newest_training_job(paths: DataPaths, include_running: bool = False) -> jobs.Job | None:
