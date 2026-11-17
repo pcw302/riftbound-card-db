@@ -258,3 +258,16 @@ def test_demo_users_refuse_a_demo_user_as_you(data_dir: Path, capsys: pytest.Cap
 def test_key_cards_needs_prices(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(data_dir, "key-cards") == 1
     assert "riftbound-card-db prices" in capsys.readouterr().err
+
+
+def test_user_admin(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "user", "admin", "me") == 0
+    assert run(data_dir, "user", "list") == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == ["me  (admin)", "alex"]
+    assert run(data_dir, "user", "admin", "me", "--remove") == 0
+    assert run(data_dir, "user", "list") == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == ["me", "alex"]
+    assert run(data_dir, "user", "admin", "nobody") == 1
+    assert "user add" in capsys.readouterr().err
+    assert run(data_dir, "user", "admin") == 1
+    assert "needs a user" in capsys.readouterr().err

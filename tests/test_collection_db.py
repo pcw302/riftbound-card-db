@@ -327,3 +327,31 @@ def test_imports_follow_sharing(con: sqlite3.Connection, small_catalog_db: Path)
     with pytest.raises(NotFound):
         db.undo_import(con, me, 999)
     assert db.undo_import(con, editor, import_id) == 1
+
+
+def test_admin_flag(tmp_path: Path) -> None:
+    con = db.connect(tmp_path / "c.db")
+    me = db.user_id(con, "me")
+    assert not db.is_admin(con, me)
+    db.set_admin(con, "me", True)
+    assert db.is_admin(con, me) and db.admin_names(con) == ["me"]
+    db.set_admin(con, "me", False)
+    assert not db.is_admin(con, me) and db.admin_names(con) == []
+    with pytest.raises(PipelineError):
+        db.set_admin(con, "nobody", True)
+
+
+def test_v5_database_upgrades_to_v6(tmp_path: Path) -> None:
+    # Make a database exactly as version 5 of the program did.
+    path = tmp_path / "v5.db"
+    old = sqlite3.connect(path)
+    for step in db.MIGRATIONS[:5]:
+        old.executescript(step)
+    old.execute("PRAGMA user_version = 5")
+    old.execute("INSERT INTO users (name, created_at) VALUES ('me', 'then')")
+    old.commit()
+    old.close()
+
+    con = db.connect(path)
+    assert con.execute("PRAGMA user_version").fetchone()[0] == 6
+    assert not db.is_admin(con, db.user_id(con, "me"))

@@ -144,6 +144,8 @@ CREATE TABLE import_cards (
 CREATE INDEX imports_user ON imports(user_id, created_at);
 """
 
+SCHEMA_V6 = "ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;"
+
 # MIGRATIONS[i] is the SQL that upgrades a database from version i to i + 1.
 # Never edit an existing step (databases out there already ran it); add a new one.
 MIGRATIONS: list[str] = [
@@ -152,6 +154,7 @@ MIGRATIONS: list[str] = [
     SCHEMA_V3,  # 2 -> 3: users.google_sub and users.email, for signing in with Google
     SCHEMA_V4,  # 3 -> 4: collection_entries.finish and scan_cards.chosen_finish (Normal / Foil)
     SCHEMA_V5,  # 4 -> 5: imports and import_cards, for bulk add and its undo
+    SCHEMA_V6,  # 5 -> 6: users.is_admin, for the admin dashboard
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -254,6 +257,22 @@ def set_email(con: sqlite3.Connection, name: str, email: str) -> None:
 def users_with_emails(con: sqlite3.Connection) -> list[tuple[str, str | None]]:
     """(name, email) for every user, in the order they were added."""
     return [(str(name), email) for name, email in con.execute("SELECT name, email FROM users ORDER BY id")]
+
+
+def is_admin(con: sqlite3.Connection, user_id: int) -> bool:
+    row = con.execute("SELECT is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+    return bool(row and row[0])
+
+
+def set_admin(con: sqlite3.Connection, name: str, admin: bool) -> None:
+    """Give or take away admin rights; an unknown name is an error (via user_id)."""
+    uid = user_id(con, name)
+    with con:
+        con.execute("UPDATE users SET is_admin = ? WHERE id = ?", (int(admin), uid))
+
+
+def admin_names(con: sqlite3.Connection) -> list[str]:
+    return [str(name) for (name,) in con.execute("SELECT name FROM users WHERE is_admin = 1 ORDER BY id")]
 
 
 def _free_user_name(con: sqlite3.Connection, wanted: str) -> str:

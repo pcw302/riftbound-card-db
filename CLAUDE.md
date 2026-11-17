@@ -52,6 +52,7 @@ uv run riftbound-card-db web                    # web app on http://localhost:80
 uv run riftbound-card-db web --no-login         # TEMPORARY test mode: no sign-in, everyone is --user (this computer only)
 uv run riftbound-card-db user list | user add NAME     # users
 uv run riftbound-card-db user email me you@gmail.com   # let a Google account sign in as an existing user
+uv run riftbound-card-db user admin NAME [--remove]    # make a user an admin (or take it away)
 uv run riftbound-card-db share VIEWER --level view|edit|none [--user OWNER]   # share a collection
 uv run riftbound-card-db train-detector [--install]     # retrain the card detector (~2 h CPU)
 uv run riftbound-card-db train-identifier [--install]   # retrain the identification layer (~7 min)
@@ -148,10 +149,10 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - **Whole photos:** detection recall (IoU ≥ 0.7 with the true outline), false detections, and found-and-identified share. Light and dark tables are reported separately.
   - Check changes on several seeds, since one seed of 40 photos varies by about ±2 percentage points. Results are saved in `data/benchmarks/` (gitignored). **Re-run it after any change to the model, preprocessing or `identify` logic.**
 - `catalog/lookup.py`: `card_details(ids)` and `search_by_name(text)`, plus a `CardInfo` with a `.label()` for display and `domains` (a tuple, alphabetical, from the `card_domains` table; templates read `t.card.domains`). `placeholders(n)` gives the `?,?,?` for an SQL `IN (...)` list; use it instead of building one by hand.
-- `collection/db.py`: `data/collection.db`, which holds user data (schema version 5). It must stay a **separate** file from `catalog.db` and is never rebuilt.
+- `collection/db.py`: `data/collection.db`, which holds user data (schema version 6). It must stay a **separate** file from `catalog.db` and is never rebuilt.
   - Tables: `users`, `collection_entries` (user, card, quantity), `collection_shares` (owner, viewer, `view`/`edit`), `scans` and `scan_cards` (the prediction and the user's choice, per detected card).
   - `connect()` sets `PRAGMA foreign_keys=ON`, applies `MIGRATIONS` according to `PRAGMA user_version`, and creates the default user `me`.
-  - **To change the schema, append an SQL string to `MIGRATIONS`. Never edit an existing step (`SCHEMA_V1`, `SCHEMA_V2` …), because existing databases already ran it.** Version 2 added `scans.scanned_by`; version 3 added `users.google_sub` and `users.email`; version 4 added `collection_entries.finish` (rebuilding the table, as the primary key changed) and `scan_cards.chosen_finish`; version 5 added `imports` and `import_cards` (bulk add).
+  - **To change the schema, append an SQL string to `MIGRATIONS`. Never edit an existing step (`SCHEMA_V1`, `SCHEMA_V2` …), because existing databases already ran it.** Version 2 added `scans.scanned_by`; version 3 added `users.google_sub` and `users.email`; version 4 added `collection_entries.finish` (rebuilding the table, as the primary key changed) and `scan_cards.chosen_finish`; version 5 added `imports` and `import_cards` (bulk add); version 6 added `users.is_admin` (admin dashboard; `is_admin` / `set_admin` / `admin_names`, CLI `user admin`).
   - `add_copies(con, viewer, owner, {(card_id, finish): n}, catalog_db)` adds many copies in one transaction (one `executemany` upsert); it checks permission, every finish, every quantity ≥ 1 and the card ids (`check_card_ids`). `add_cards(ids, finish=)` is a wrapper for one copy per id. `save_scan(..., catalog_db)` does the same checks. `_add_copies_sql` is internal: it checks nothing, so only use it inside an already-checked transaction (as `save_scan` and `save_import` do).
   - Bulk add: `save_import(con, viewer, owner, copies, source, line_count, catalog_db)` adds and records in one transaction; `recent_imports` lists them; `undo_import(con, viewer, id)` removes what the import added (at most what's still there) within `UNDO_WINDOW` (a day), once. An import you can't see is `NotFound`, like a missing one.
   - `remove_card` refuses a count below 1.

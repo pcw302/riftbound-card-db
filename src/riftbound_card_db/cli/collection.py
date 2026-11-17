@@ -268,9 +268,16 @@ def cmd_user(args: argparse.Namespace, paths: DataPaths) -> None:
             raise PipelineError("`user email` needs a user and an email.", "Example: `uv run riftbound-card-db user email me you@gmail.com`.")
         db.set_email(con, args.name, args.email)
         print(f"The Google account {args.email!r} will sign in to the web app as {args.name!r}.")
+    elif args.action == "admin":
+        if not args.name:
+            raise PipelineError("`user admin` needs a user.", "Example: `uv run riftbound-card-db user admin me` (add --remove to take it away).")
+        db.set_admin(con, args.name, not args.remove)
+        print(f"{args.name!r} is no longer an admin." if args.remove else f"{args.name!r} is now an admin.")
     else:
+        admins = set(db.admin_names(con))
         for name, email in db.users_with_emails(con):
-            print(name if email is None else f"{name}  <{email}>")
+            line = name if email is None else f"{name}  <{email}>"
+            print(line + ("  (admin)" if name in admins else ""))
 
 
 def cmd_share(args: argparse.Namespace, paths: DataPaths) -> None:

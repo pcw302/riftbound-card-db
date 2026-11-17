@@ -134,10 +134,11 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--foil", action="store_true", help="remove foil copies (default: normal copies)")
     p.add_argument("--owner", help="remove from this user's collection instead (needs 'edit' permission)")
 
-    p = sub.add_parser("user", help="list users, add one, or set the Google email that signs in as one")
-    p.add_argument("action", choices=["list", "add", "email"])
+    p = sub.add_parser("user", help="list users, add one, set the Google email that signs in as one, or make one an admin")
+    p.add_argument("action", choices=["list", "add", "email", "admin"])
     p.add_argument("name", nargs="?", help="name of the user to add or change")
     p.add_argument("email", nargs="?", help="for `email`: the Google account's email address")
+    p.add_argument("--remove", action="store_true", help="with admin: take admin away")
 
     p = sub.add_parser("web", help="start the web app (sign in with Google; see docs/google-login.md)")
     # 127.0.0.1 = only this computer can connect. Phones reach it through an HTTPS

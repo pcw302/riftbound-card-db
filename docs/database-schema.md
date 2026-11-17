@@ -112,6 +112,7 @@ erDiagram
         TEXT created_at
         TEXT google_sub UK "Google's permanent account id; NULL = never signed in"
         TEXT email UK "verified email; lets a Google account claim this user"
+        INTEGER is_admin "0 or 1; can open the admin dashboard (version 6)"
     }
     collection_entries {
         INTEGER user_id PK,FK
@@ -178,7 +179,7 @@ erDiagram
 
 ### Schema versions
 
-`PRAGMA user_version` stores the schema version (currently **5**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename; version 5 added `imports` and `import_cards` for bulk add). When the schema needs to change:
+`PRAGMA user_version` stores the schema version (currently **6**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename; version 5 added `imports` and `import_cards` for bulk add; version 6 added `users.is_admin`, set with `user admin NAME [--remove]`). When the schema needs to change:
 
 1. Append the SQL for the change to `MIGRATIONS` in `collection/db.py`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.
 2. `connect()` notices the older version and applies the new step, inside a transaction.
