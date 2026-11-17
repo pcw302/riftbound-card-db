@@ -1,0 +1,82 @@
+"""Saved scans as data: the cards people confirmed, re-cut from the stored photos.
+
+Used to check a candidate model on photos it never trained on (the held-out half) and,
+later, to train on the rest."""
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from riftbound_card_db.collection.db import ConfirmedScanCard
+from riftbound_card_db.collection.scan import load_photo
+from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.vision.detect import flatten
+from riftbound_card_db.vision.embed import ImageEmbedder
+from riftbound_card_db.vision.identify import identify
+from riftbound_card_db.vision.index import Index
+
+# Split by scan, never by card: the cards in one photo share lighting, table and camera,
+# so putting some in training and some in validation would leak and flatter the score.
+VALIDATION_SHARE = 0.2
+SPLIT_SEED = 0  # fixed, so the same scans are held out every time
+
+
+@dataclass
+class ScanCrop:
+    scan_id: int
+    card_id: str  # what the person confirmed
+    crop: Image.Image
+
+
+def load_scan_crops(records: list[ConfirmedScanCard], scans_dir: Path) -> tuple[list[ScanCrop], int]:
+    """Re-cut each card from its stored photo. Returns (crops, skipped): a photo that is gone
+    (or can't be decoded) is counted, not raised; callers print `skipped N scan card(s): photo missing`."""
+    crops: list[ScanCrop] = []
+    skipped = 0
+    photos: dict[str, np.ndarray] = {}  # a photo usually holds several cards: open it once
+    for record in records:
+        if record.photo_file not in photos:
+            try:
+                photos[record.photo_file] = np.asarray(load_photo(scans_dir / record.photo_file)[0].convert("RGB"))
+            except PipelineError:  # missing file, or one that can't be decoded: this scan can't be used
+                photos[record.photo_file] = np.empty(0)
+        photo = photos[record.photo_file]
+        if photo.size == 0:
+            skipped += 1
+            continue
+        crop = flatten(photo, np.array(record.corners, dtype=np.float32))
+        crops.append(ScanCrop(record.scan_id, record.chosen_id, crop))
+    return crops, skipped
+
+
+def split_by_scan(
+    crops: list[ScanCrop], share: float = VALIDATION_SHARE, seed: int = SPLIT_SEED
+) -> tuple[list[ScanCrop], list[ScanCrop]]:
+    """(train, validation), whole scans going to one side. With 2 or more scans at least one is held out."""
+    scan_ids = sorted({c.scan_id for c in crops})
+    if len(scan_ids) < 2:
+        return list(crops), []
+    order = np.random.default_rng(seed).permutation(len(scan_ids))
+    held_out = max(1, math.ceil(len(scan_ids) * share))
+    validation_ids = {scan_ids[i] for i in order[:held_out]}
+    train = [c for c in crops if c.scan_id not in validation_ids]
+    validation = [c for c in crops if c.scan_id in validation_ids]
+    return train, validation
+
+
+@dataclass
+class ScanBenchmark:
+    cards: int  # held-out cards scored
+    right: int  # of those, how many the picture search got right
+    skipped: int  # confirmed cards left out because their photo is missing
+
+
+def run_scan_benchmark(validation: list[ScanCrop], index: Index, embedder: ImageEmbedder, skipped: int = 0) -> ScanBenchmark:
+    """Picture-only score: the crop is already cut, so no detector and no text reading.
+    Right means the confirmed card is among the cards printed with the best matching picture."""
+    found = identify([c.crop for c in validation], index, embedder)
+    right = sum(1 for c, f in zip(validation, found) if c.card_id in f.best.entry.card_ids)
+    return ScanBenchmark(len(validation), right, skipped)

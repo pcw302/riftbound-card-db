@@ -18,6 +18,7 @@ schema changes, add a step to MIGRATIONS that upgrades existing databases, so
 nobody's collection has to be thrown away.
 """
 
+import json
 import re
 import sqlite3
 from collections import Counter
@@ -285,6 +286,31 @@ def scan_outcomes(con: sqlite3.Connection) -> list[ScanOutcome]:
         "JOIN scans s ON s.id = c.scan_id ORDER BY s.scanned_at, s.id, c.position"
     )
     return [ScanOutcome(int(i), str(a), str(b), None if c is None else str(c)) for i, a, b, c in rows]
+
+
+@dataclass(frozen=True)
+class ConfirmedScanCard:
+    """One scanned card the person confirmed, with where it was in the stored photo.
+    (Named apart from ScanCardRecord, which is what save_scan takes in.)"""
+
+    scan_id: int
+    position: int
+    photo_file: str
+    corners: list[list[float]]  # [[x, y] x4] in the photo
+    chosen_id: str
+
+
+def confirmed_scan_cards(con: sqlite3.Connection) -> list[ConfirmedScanCard]:
+    """Every confirmed scanned card of every user, by scan then position. Like scan_outcomes this
+    is an admin aggregate read for training and validation data: it returns no collection
+    contents and names no user, so it has no per-user permission check. The caller
+    (web/deps.py::AdminUser or an admin CLI command) must be trusted. It reads scans and
+    scan_cards, never collection_entries."""
+    rows = con.execute(
+        "SELECT s.id, c.position, s.photo_file, c.corners, c.chosen_id FROM scan_cards c "
+        "JOIN scans s ON s.id = c.scan_id WHERE c.chosen_id IS NOT NULL ORDER BY s.id, c.position"
+    )
+    return [ConfirmedScanCard(int(i), int(p), str(f), json.loads(c), str(k)) for i, p, f, c, k in rows]
 
 
 def set_admin(con: sqlite3.Connection, name: str, admin: bool) -> None:

@@ -39,10 +39,13 @@ def cmd_evaluate(args: argparse.Namespace, paths: DataPaths) -> None:
 
 
 def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
+    from dataclasses import asdict
     from datetime import datetime, timezone
 
+    from riftbound_card_db.admin.scan_data import load_scan_crops, run_scan_benchmark, split_by_scan
+    from riftbound_card_db.collection import db
     from riftbound_card_db.errors import PipelineError
-    from riftbound_card_db.files import sha256_of
+    from riftbound_card_db.files import JsonObject, sha256_of
     from riftbound_card_db.vision.evaluate_real import format_real_report, run_real_benchmark, save_real_results
 
     train_first = "Train one first from the admin page or with `train-identifier`/`train-detector`."
@@ -52,6 +55,11 @@ def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
         raise PipelineError(f"The identification layer {args.head} does not exist.", train_first)
     if args.detector_weights is not None and not args.detector_weights.is_file():
         raise PipelineError(f"The detector weights {args.detector_weights} do not exist.", train_first)
+    if args.detector_weights is not None and args.detector != "ai":
+        raise PipelineError(
+            "Detector weights only apply to the AI detector, but --detector classic was given.",
+            "Drop --detector-weights, or use --detector ai.",
+        )
     head_path = args.head or HEAD_PATH
     models: dict[str, str] = {"head": "none", "detector": "classic"}
     if head_path.is_file():
@@ -73,10 +81,26 @@ def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
     catalog_db = paths.catalog_db
     index = load_index(catalog_db, paths.index, head_path)
     print("Identifying the cards in every labelled real photo...")
-    results = run_real_benchmark(paths.real_photos, index, Embedder(), catalog_db, detector, make_reader(args, catalog_db))
+    embedder = Embedder()
+    results = run_real_benchmark(paths.real_photos, index, embedder, catalog_db, detector, make_reader(args, catalog_db))
     print(format_real_report(results))
+    # Confirmed scans of real users, held out by scan (admin/scan_data.py): the picture-only score on them.
+    con = db.connect(paths.collection_db)
+    try:
+        records = db.confirmed_scan_cards(con)
+    finally:
+        con.close()
+    crops, skipped = load_scan_crops(records, paths.scans)
+    validation = split_by_scan(crops)[1]
+    scans: JsonObject | None = None
+    if validation:
+        benchmark = run_scan_benchmark(validation, index, embedder, skipped)
+        scans = asdict(benchmark)
+        print(f"\nHeld-out scans: right {benchmark.right}/{benchmark.cards} (picture only)")
+    if skipped:
+        print(f"skipped {skipped} scan card(s): photo missing")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    saved_to = save_real_results(results, None, models, args.out or paths.benchmarks_real / f"{stamp}.json")
+    saved_to = save_real_results(results, scans, models, args.out or paths.benchmarks_real / f"{stamp}.json")
     print(f"\nSaved to {saved_to}")
 
 

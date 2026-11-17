@@ -278,3 +278,11 @@ def test_missing_head_is_explained(data_dir: Path, tmp_path: Path, capsys: pytes
     assert run(data_dir, "evaluate-real", "--head", str(missing)) == 1
     error = capsys.readouterr().err
     assert str(missing) in error and "train-identifier" in error
+
+
+def test_detector_weights_need_the_ai_detector(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    weights = tmp_path / "w.pt"
+    weights.write_bytes(b"x")
+    assert run(data_dir, "evaluate-real", "--detector", "classic", "--detector-weights", str(weights)) == 1
+    error = capsys.readouterr().err
+    assert "only apply to the AI detector" in error and "--detector ai" in error
