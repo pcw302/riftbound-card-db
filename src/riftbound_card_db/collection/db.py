@@ -264,6 +264,28 @@ def is_admin(con: sqlite3.Connection, user_id: int) -> bool:
     return bool(row and row[0])
 
 
+@dataclass(frozen=True)
+class ScanOutcome:
+    """One scanned card: when, what the app guessed and what the person confirmed (None = skipped)."""
+
+    scanned_at: str
+    predicted_id: str
+    chosen_id: str | None
+
+
+def scan_outcomes(con: sqlite3.Connection) -> list[ScanOutcome]:
+    """Every scanned card of every user, oldest first. This is the admin's aggregate read
+    (guess vs. confirmed, for the statistics page): it returns no collection contents and
+    names no user, so it is the one read without a per-user permission check. The caller
+    (web/deps.py::AdminUser) must have checked is_admin. It reads scan_cards, never
+    collection_entries."""
+    rows = con.execute(
+        "SELECT s.scanned_at, c.predicted_id, c.chosen_id FROM scan_cards c "
+        "JOIN scans s ON s.id = c.scan_id ORDER BY s.scanned_at, s.id, c.position"
+    )
+    return [ScanOutcome(str(a), str(b), None if c is None else str(c)) for a, b, c in rows]
+
+
 def set_admin(con: sqlite3.Connection, name: str, admin: bool) -> None:
     """Give or take away admin rights; an unknown name is an error (via user_id)."""
     uid = user_id(con, name)

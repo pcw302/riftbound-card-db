@@ -72,6 +72,7 @@ Database = Annotated[sqlite3.Connection, Depends(get_db)]
 class User:
     id: int
     name: str
+    is_admin: bool = False  # shows the Admin entry in the navigation; /admin checks it again
 
 
 class NotSignedIn(Exception):
@@ -86,12 +87,13 @@ def find_signed_in_user(request: Request, con: sqlite3.Connection) -> User | Non
         name = request.session.get("test_user")
         if not isinstance(name, str) or db.find_user_id(con, name) is None:
             name = no_login_user
-        return User(db.user_id(con, name), name)
+        uid = db.user_id(con, name)
+        return User(uid, name, db.is_admin(con, uid))
     user_id = request.session.get("user_id")
     name = db.user_name(con, user_id) if isinstance(user_id, int) else None
     if not isinstance(user_id, int) or name is None:  # never signed in, or the user no longer exists
         return None
-    return User(user_id, name)
+    return User(user_id, name, db.is_admin(con, user_id))
 
 
 def current_user(request: Request, con: Database) -> User:
@@ -103,6 +105,17 @@ def current_user(request: Request, con: Database) -> User:
 
 
 SignedIn = Annotated[User, Depends(current_user)]
+
+
+def current_admin(user: SignedIn) -> User:
+    """The signed-in user, who must be an admin. Everyone else gets the same 404 as for an
+    address that doesn't exist, so the page's existence isn't revealed."""
+    if not user.is_admin:
+        raise NotFound("There is no page here.", "Check the address.")
+    return user
+
+
+AdminUser = Annotated[User, Depends(current_admin)]
 
 
 def owner_access(con: sqlite3.Connection, user: User, owner_name: str) -> tuple[int, str]:

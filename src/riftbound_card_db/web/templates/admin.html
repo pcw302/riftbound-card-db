@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Admin · Riftdex{% endblock %}
+{% macro not_run(command) %}<p class="muted">Not run yet. Make it with <code>{{ command }}</code>.</p>{% endmacro %}
+{% macro pct(x) %}{{ "%.1f"|format(x * 100) }}%{% endmacro %}
+{% block body %}
+<main class="container stack">
+  <h1>Admin</h1>
+
+  {# --- Status strip: data, models in use, running job --- #}
+  <section class="panel admin-status" aria-label="Status">
+    <div>
+      <h2>Data</h2>
+      {% if data %}
+      <p>{{ data.cards }} cards in {{ data.sets|length }} sets.
+        Newest download: {{ data.newest_download or "none" }}.</p>
+      <p>{% if data.index_matches_catalog %}<span class="badge ok">Search index matches the catalog</span>
+        {% else %}<span class="badge warn">Search index is out of date</span> Run <code>uv run riftbound-card-db index</code>.{% endif %}</p>
+      <p class="small muted">{% for set_id, name, count in data.sets %}{{ set_id }} {{ name }} ({{ count }}){{ ", " if not loop.last }}{% endfor %}</p>
+      {% else %}{{ not_run("uv run riftbound-card-db update") }}{% endif %}
+    </div>
+    <div>
+      <h2>Models in use</h2>
+      <ul class="plain">
+        {% for name, changed in models %}<li><b>{{ name }}</b> <span class="muted">{{ changed or "missing" }}</span></li>{% endfor %}
+      </ul>
+    </div>
+    <div>
+      <h2>Running job</h2>
+      <p class="muted">None.</p>{# filled in by the Actions section (a later task) #}
+    </div>
+  </section>
+
+  {# --- Statistics --- #}
+  <section class="panel" aria-label="Statistics">
+    <h2>Statistics</h2>
+
+    <h3>Scans</h3>
+    {% if scans %}
+    <div class="stats">
+      <div class="stat"><b>{{ scans.cards }}</b><span>cards in {{ scans.scans }} scans</span></div>
+      <div class="stat"><b>{{ pct(scans.first_guess_kept) }}</b><span>first guess kept</span></div>
+      <div class="stat"><b>{{ pct(scans.skipped) }}</b><span>skipped</span></div>
+    </div>
+    <table class="admin-table">
+      <thead><tr><th>Week</th><th>Cards</th><th>First guess kept</th></tr></thead>
+      <tbody>{% for week, cards, share in scans.by_week %}<tr><td>{{ week }}</td><td>{{ cards }}</td><td>{{ pct(share) }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <p class="small muted">Scan labels are what people confirmed; a wrong guess accepted without checking counts as right.</p>
+    {% else %}{{ not_run("uv run riftbound-card-db scan PHOTO") }}{% endif %}
+
+    <h3>Simulated benchmark</h3>
+    {% if simulated %}
+    {% set single = simulated[1].get("single_cards") %}
+    <p class="small muted">{{ simulated[0] }}</p>
+    {% if single %}
+    <div class="stats">
+      <div class="stat"><b>{{ pct(single.top1) }}</b><span>top-1</span></div>
+      <div class="stat"><b>{{ pct(single.top3) }}</b><span>top-3</span></div>
+      <div class="stat"><b>{{ pct(single.same_name_top1) }}</b><span>same name top-1</span></div>
+    </div>
+    {% endif %}
+    <table class="admin-table">
+      <thead><tr><th>Detector</th><th>Cards found</th><th>False detections</th><th>Seconds per photo</th></tr></thead>
+      <tbody>{% for r in simulated[1].get("photos", []) %}<tr><td>{{ r.detector }}</td><td>{{ pct(r.detection_recall) }}</td><td>{{ r.false_detections }}</td><td>{{ "%.2f"|format(r.seconds_per_photo) }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% else %}{{ not_run("uv run riftbound-card-db evaluate") }}{% endif %}
+
+    <h3>Real photos</h3>
+    {% if real %}
+    <p class="small muted">{{ real[0] }}</p>
+    <ul class="plain">{% for key, value in real[1].items() if value is number %}<li>{{ key }}: <b>{{ value }}</b></li>{% endfor %}</ul>
+    {% else %}{{ not_run("uv run riftbound-card-db evaluate-real") }}{% endif %}
+
+    <h3>Identification layer</h3>
+    {% if identifier %}
+    {% set rep = identifier[1] %}
+    <p class="small muted">{{ rep.get("trained_cards", "?") }} trained cards, {{ rep.get("held_out_cards", "?") }} held out</p>
+    <table class="admin-table">
+      <thead><tr><th>Top-1</th><th>Plain CLIP</th><th>With layer</th></tr></thead>
+      <tbody>
+        <tr><td>Trained cards</td><td>{{ pct(rep.trained_cards_before) }}</td><td>{{ pct(rep.trained_cards_after) }}</td></tr>
+        <tr><td>Held-out cards</td><td>{{ pct(rep.held_out_before) }}</td><td>{{ pct(rep.held_out_after) }}</td></tr>
+        <tr><td>Held-out, tough photos</td><td>{{ pct(rep.held_out_tough_before) }}</td><td>{{ pct(rep.held_out_tough_after) }}</td></tr>
+      </tbody>
+    </table>
+    {% else %}{{ not_run("uv run riftbound-card-db train-identifier") }}{% endif %}
+
+    <h3>Card detector training</h3>
+    {% if detector_epochs %}
+    <p>After epoch {{ detector_epochs[0] }}: mAP50-95 <b>{{ "%.3f"|format(detector_epochs[1]) }}</b></p>
+    {% else %}{{ not_run("uv run riftbound-card-db train-detector") }}{% endif %}
+  </section>
+
+  {# --- Figures: filled in by a later task --- #}
+  <section class="panel" aria-label="Figures">
+    <h2>Figures</h2>
+    <div class="figure-grid"></div>
+  </section>
+
+  {# --- Actions: filled in by a later task --- #}
+  <section class="panel" aria-label="Actions">
+    <h2>Actions</h2>
+  </section>
+</main>
+{% endblock %}

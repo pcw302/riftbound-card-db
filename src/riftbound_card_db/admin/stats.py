@@ -1,0 +1,111 @@
+"""The admin page's numbers. Pure reads of files and the database: each function returns
+None when there is nothing yet, so the page can say "Not run yet" instead of failing.
+Nothing here imports torch (the page must load fast and without the models)."""
+
+import csv
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from riftbound_card_db.collection.db import ScanOutcome
+from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.files import JsonObject, read_json_object
+from riftbound_card_db.paths import DataPaths
+from riftbound_card_db.vision.index import catalog_sha256  # imports numpy/PIL only; torch stays unloaded
+
+# --- Scans ---------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ScanStats:
+    cards: int
+    scans: int
+    first_guess_kept: float  # of the cards the person confirmed, the share where the guess was right
+    skipped: float  # share of all cards the person skipped
+    by_week: list[tuple[str, int, float]]  # (ISO week "2026-W47", cards, first-guess share), oldest first
+
+
+def first_guess_share(outcomes: list[ScanOutcome]) -> float:
+    """Share of confirmed (not skipped) cards whose guess was kept; 0.0 if none were confirmed."""
+    confirmed = [o for o in outcomes if o.chosen_id is not None]
+    return sum(o.chosen_id == o.predicted_id for o in confirmed) / len(confirmed) if confirmed else 0.0
+
+
+def scan_stats(outcomes: list[ScanOutcome]) -> ScanStats | None:
+    """Summary of how often the app's first guess was kept. The scan count is not in the
+    outcomes, so `scans` is the number of distinct scan times (one scan saves in one go)."""
+    if not outcomes:
+        return None
+    weeks: dict[str, list[ScanOutcome]] = {}
+    for outcome in outcomes:
+        year, week, _ = datetime.fromisoformat(outcome.scanned_at).isocalendar()
+        weeks.setdefault(f"{year}-W{week:02d}", []).append(outcome)
+    return ScanStats(
+        cards=len(outcomes),
+        scans=len({o.scanned_at for o in outcomes}),
+        first_guess_kept=first_guess_share(outcomes),
+        skipped=sum(o.chosen_id is None for o in outcomes) / len(outcomes),
+        by_week=[(week, len(rows), first_guess_share(rows)) for week, rows in sorted(weeks.items())],
+    )
+
+
+# --- Files ---------------------------------------------------------------------------------------
+
+
+def latest_json(folder: Path, pattern: str) -> tuple[Path, JsonObject] | None:
+    """The newest matching JSON file (file names start with a UTC stamp, so the last name
+    sorted is the newest) and its contents, or None if there is none."""
+    files = sorted(folder.glob(pattern)) if folder.is_dir() else []
+    if not files:
+        return None
+    return files[-1], read_json_object(files[-1], (), f"Delete {files[-1]} and run the command that made it again.")
+
+
+@dataclass(frozen=True)
+class DataStatus:
+    sets: list[tuple[str, str, int]]  # (set id, name, cards in the catalog)
+    cards: int
+    newest_download: str | None  # the newest raw download's fetched_at
+    index_matches_catalog: bool
+
+
+def data_status(paths: DataPaths) -> DataStatus | None:
+    """What `update` has built, or None when catalog.db is missing."""
+    if not paths.catalog_db.is_file():
+        return None
+    con = sqlite3.connect(paths.catalog_db)
+    try:
+        sets = [(str(i), str(n), int(c)) for i, n, c in con.execute(
+            "SELECT s.set_id, s.name, COUNT(c.id) FROM sets s LEFT JOIN cards c ON c.set_id = s.set_id "
+            "GROUP BY s.set_id ORDER BY s.published_on DESC, s.set_id")]
+    finally:
+        con.close()
+    newest = latest_json(paths.raw, "*/manifest.json")
+    fetched = newest[1].get("fetched_at") if newest else None
+    return DataStatus(sets, sum(c for _, _, c in sets), str(fetched) if fetched else None, index_matches(paths))
+
+
+def index_matches(paths: DataPaths) -> bool:
+    """True when the search index was built from the current catalog (compares hashes
+    only; the embeddings are not loaded)."""
+    manifest_path = paths.index / "manifest.json"
+    if not manifest_path.is_file():
+        return False
+    try:
+        manifest = read_json_object(manifest_path, ("catalog_sha256",), "Run `uv run riftbound-card-db index`.")
+        return bool(manifest["catalog_sha256"] == catalog_sha256(paths.catalog_db))
+    except PipelineError:
+        return False  # unreadable or foreign: the page just shows the index as out of date
+
+
+def detector_curve(results_csv: Path) -> list[tuple[int, float]] | None:
+    """(epoch, mAP50-95) per training epoch from Ultralytics' results.csv, or None."""
+    if not results_csv.is_file():
+        return None
+    curve: list[tuple[int, float]] = []
+    with results_csv.open(encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            row = {key.strip(): value for key, value in row.items()}  # Ultralytics pads its headers
+            curve.append((int(float(row["epoch"])), float(row["metrics/mAP50-95(B)"])))
+    return curve or None

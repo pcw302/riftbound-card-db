@@ -22,7 +22,7 @@ from riftbound_card_db.web.auth import GoogleLogin, LoginProvider
 from riftbound_card_db.web.config import WebConfig
 from riftbound_card_db.web.deps import AppState
 from riftbound_card_db.web.error_pages import install_error_handlers
-from riftbound_card_db.web.routes import auth, bulk_add, collection, scan, sharing
+from riftbound_card_db.web.routes import admin, auth, bulk_add, collection, scan, sharing
 from riftbound_card_db.web.sessions import ClockSafeSessionMiddleware
 
 HERE = Path(__file__).parent
@@ -50,6 +50,6 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
     # starts before the first `update`, and tiles then show the card name instead.
     app.mount("/images", StaticFiles(directory=config.paths.images, check_dir=False), name="images")
     install_error_handlers(app)
-    for router in (auth.router, bulk_add.router, collection.router, scan.router, sharing.router):
+    for router in (admin.router, auth.router, bulk_add.router, collection.router, scan.router, sharing.router):
         app.include_router(router)
     return app

@@ -20,6 +20,7 @@
   {% for key, label in [("scan", "Scan"), ("collection", "Collection"), ("shared", "Shared"), ("settings", "Settings")] %}
   <a href="/{{ key }}"{% if active == key %} class="active" aria-current="page"{% endif %}>{{ icons[key]() }}{{ label }}</a>
   {% endfor %}
+  {% if user.is_admin %}<a href="/admin"{% if active == "admin" %} class="active" aria-current="page"{% endif %}>{{ icons.admin() }}Admin</a>{% endif %}
 </nav>
 {% endif %}
 {% block body %}{% endblock %}

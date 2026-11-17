@@ -212,6 +212,13 @@ The steps are separate functions so the CLI (now) and the web app (next) can sha
 
 ---
 
+## `admin/` and `web/routes/admin.py`: the admin page
+- `admin/stats.py` holds the pure reads behind `/admin`: `scan_stats` (how often the first guess was kept, per ISO week), `latest_json` (newest benchmark or report file), `data_status` (sets, card counts, newest download, whether the index matches the catalog) and `detector_curve` (mAP per epoch from `results.csv`). Each returns `None` when there is nothing yet, and the page then says "Not run yet" with the command that makes it.
+- `db.scan_outcomes` reads every user's scanned cards for these totals; it is the one read without a permission check, and only the admin page uses it.
+- `/admin` takes an `AdminUser` (`web/deps.py`): non-admins get the same 404 as an unknown address. The page never imports torch. Figures and Actions are empty sections for later.
+
+---
+
 ## `cli.py`: the commands
 - Each command is a small `cmd_…` function that connects the modules above.
 - `make_parser` lists every command and its options, and `main` is the only place where a `PipelineError` becomes "ERROR: … Suggested fix: …" with exit code 1.

@@ -44,6 +44,9 @@ class DataPaths:
         self.real_photos = root / "real_photos"
         self.benchmarks = root / "benchmarks"
         self.identifier_runs = root / "identifier_runs"
+        self.benchmarks_real = root / "benchmarks" / "real"  # evaluate-real results (admin page)
+        self.admin_jobs = root / "admin_jobs"  # logs of jobs started from the admin page
+        self.figures = root / "figures"  # charts drawn for the admin page
         self.detector_dataset = root / "detector_dataset"
         self.detector_runs = root / "detector_runs"
         # Web app
