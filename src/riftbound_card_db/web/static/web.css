@@ -116,3 +116,5 @@ textarea:focus-visible { outline: 2px solid var(--accent-hover); outline-offset:
 .job-log { max-height: 24rem; overflow: auto; margin: var(--space-2) 0 0; padding: var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere;
   font-size: var(--fs-xs); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .install-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
+.figure-card { margin: 0; }
+.figure-card img { width: 100%; height: auto; border-radius: var(--radius-sm); border: 1px solid var(--border); display: block; }

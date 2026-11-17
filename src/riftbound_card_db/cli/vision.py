@@ -163,3 +163,17 @@ def cmd_train_detector(args: argparse.Namespace, paths: DataPaths) -> None:
     else:
         print(f"Trained detector saved to {new_weights} (the detector in use was NOT changed).")
         print(f"To use it: cp {new_weights} {DETECTOR_PATH}  (or train with --install)")
+
+
+def cmd_figures(args: argparse.Namespace, paths: DataPaths) -> None:
+    """Redraw the admin page's figures from the saved results (nothing is measured)."""
+    from riftbound_card_db.admin.figures import make_figures  # matplotlib is slow to import
+    from riftbound_card_db.collection import db
+
+    con = db.connect(paths.collection_db)
+    try:
+        results = make_figures(paths, con)
+    finally:
+        con.close()
+    for name, reason in results.items():
+        print(f"{name}: written" if reason is None else f"{name}: skipped: {reason}")

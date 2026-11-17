@@ -33,7 +33,7 @@ from riftbound_card_db.cli.collection import (
     cmd_share,
     cmd_user,
 )
-from riftbound_card_db.cli.vision import cmd_evaluate, cmd_evaluate_real, cmd_train_detector, cmd_train_identifier
+from riftbound_card_db.cli.vision import cmd_evaluate, cmd_evaluate_real, cmd_figures, cmd_train_detector, cmd_train_identifier
 from riftbound_card_db.cli.web import cmd_web
 from riftbound_card_db.collection import db
 from riftbound_card_db.errors import PipelineError
@@ -89,6 +89,8 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--samples", type=positive_int, default=300, help="number of simulated photos (default: 300)")
     p.add_argument("--photos", type=positive_int, default=40, help="number of simulated multi-card photos (default: 40)")
     p.add_argument("--seed", type=int, default=0, help="random seed; the same seed gives the same photos")
+
+    sub.add_parser("figures", help="redraw the admin page's figures from saved results (data/figures/)")
 
     # --user is "who is using the program". Until there are logins it's chosen
     # on the command line; --owner picks someone else's collection to act on.
@@ -191,6 +193,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, DataPaths], object]] = {
     "prices": cmd_prices,
     "evaluate": cmd_evaluate,
     "evaluate-real": cmd_evaluate_real,
+    "figures": cmd_figures,
     "scan": cmd_scan,
     "identify": cmd_identify,
     "collection": cmd_collection,

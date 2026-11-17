@@ -342,3 +342,33 @@ def test_install_says_so_when_reload_fails(tmp_path: Path, google: FakeGoogle, c
     assert r.status_code == 500 and "installed, but the app could not load it" in r.text and "Restart" in r.text
     assert "and loaded" not in r.text and "Commit models/identify_head.npy" in r.text
     assert (models_in_use / "identify_head.npy").read_bytes() == b"new identifier"
+
+
+def test_figure_needs_admin(alex: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "figures").mkdir(parents=True)
+    (tmp_path / "figures" / "scans-by-week.png").write_bytes(b"png")
+    assert alex.get("/admin/figures/scans-by-week.png").status_code == 404
+
+
+def test_unknown_figure_is_404(admin: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "figures").mkdir(parents=True)
+    (tmp_path / "figures" / "secret.png").write_bytes(b"png")
+    assert admin.get("/admin/figures/secret.png").status_code == 404
+    assert admin.get("/admin/figures/..%2Fcollection.db").status_code == 404
+
+
+def test_figure_served_and_missing_says_how_to_make_it(admin: TestClient, tmp_path: Path) -> None:
+    r = admin.get("/admin/figures/scans-by-week.png")
+    assert r.status_code == 404 and "Redraw figures" in r.text
+    (tmp_path / "figures").mkdir(parents=True)
+    (tmp_path / "figures" / "scans-by-week.png").write_bytes(b"png")
+    r = admin.get("/admin/figures/scans-by-week.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == b"png"
+
+
+def test_page_lists_written_and_skipped_figures(admin: TestClient, tmp_path: Path) -> None:
+    (tmp_path / "figures").mkdir(parents=True)
+    (tmp_path / "figures" / "scans-by-week.png").write_bytes(b"png")
+    text = admin.get("/admin").text
+    assert 'href="/admin/figures/scans-by-week.png"' in text
+    assert "Not drawn yet" in text and "Redraw figures" in text

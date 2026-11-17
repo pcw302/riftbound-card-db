@@ -21,11 +21,12 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from riftbound_card_db.admin import compare, jobs, stats
 from riftbound_card_db.collection import db
-from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.admin.figures import FIGURES
+from riftbound_card_db.errors import NotFound, PipelineError
 from riftbound_card_db.files import JsonObject
 from riftbound_card_db.web.deps import AdminUser, Database, State, User, page
 
@@ -73,6 +74,7 @@ def admin_page(
         real=real,
         identifier=stats.latest_json(st.paths.identifier_runs / "seed0", "report.json"),
         detector_epochs=curve[-1] if curve else None,  # (last epoch, its mAP50-95)
+        figures=[(name, title, (st.paths.figures / name).is_file()) for name, title in FIGURES.items()],
         job_kinds=jobs.JOB_KINDS,
         running=running,
         job=shown,
@@ -131,3 +133,15 @@ def install(request: Request, st: State, user: AdminUser, con: Database, job_id:
             error=f"The new model was installed, but the app could not load it ({detail}). Restart the web app.",
         )
     return RedirectResponse(f"/admin?installed={job.kind}&loaded=1", status_code=303)
+
+
+@router.get("/admin/figures/{name}")
+def figure(st: State, user: AdminUser, name: str) -> Response:
+    # Admin-only (not under /static): figures can show scan statistics. Only the names in
+    # FIGURES are served, so the address can never point at another file.
+    if name not in FIGURES:
+        raise NotFound(f"There is no figure {name!r}.", "Pick one from the Figures list on the admin page.")
+    path = st.paths.figures / name
+    if not path.is_file():
+        raise NotFound(f"{name} has not been drawn yet.", "Press Redraw figures on the admin page.")
+    return FileResponse(path, media_type="image/png")
