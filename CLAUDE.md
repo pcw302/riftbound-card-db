@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for anyone working on this code: a person, or an AI coding assistant of any kind (Claude Code reads this file automatically; with ChatGPT/Codex or another LLM, upload or paste it at the start of a session). It is written to stand on its own: everything an assistant needs to make progress is here or in a file it names. Last checked against the code on **2026-11-17** (430 tests pass, `mypy` clean).
+Guidance for anyone working on this code: a person, or an AI coding assistant of any kind (Claude Code reads this file automatically; with ChatGPT/Codex or another LLM, upload or paste it at the start of a session). It is written to stand on its own: everything an assistant needs to make progress is here or in a file it names. Last checked against the code on **2026-11-17** (443 tests pass, `mypy` clean).
 
 ## What this is
 
