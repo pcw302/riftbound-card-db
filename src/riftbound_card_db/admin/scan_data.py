@@ -3,7 +3,7 @@
 Used to check a candidate model on photos it never trained on (the held-out half) and,
 later, to train on the rest."""
 
-import math
+import hashlib
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,16 +56,26 @@ def load_scan_crops(records: list[ConfirmedScanCard], scans_dir: Path) -> tuple[
     return crops, skipped
 
 
+def _hash_fraction(seed: int, scan_id: int) -> float:
+    """A fixed number in [0, 1) for this scan and seed."""
+    return int(hashlib.sha256(f"{seed}:{scan_id}".encode()).hexdigest(), 16) / 2**256
+
+
 def split_by_scan(
     crops: list[ScanCrop], share: float = VALIDATION_SHARE, seed: int = SPLIT_SEED
 ) -> tuple[list[ScanCrop], list[ScanCrop]]:
-    """(train, validation), whole scans going to one side. With 2 or more scans at least one is held out."""
+    """(train, validation), whole scans going to one side.
+
+    Each scan is judged alone: it is validation when its hash fraction is below `share`. That keeps the
+    split stable as scans are added: a scan saved after a model was trained can never move an old scan
+    from training to validation (which would let a candidate "see" its own validation data and wrongly
+    pass the install check). Only the fallback can change, and only while scans are few: with 2 or more
+    scans and none chosen, the scan with the smallest hash is held out, so there is always something
+    to score; it stops being validation once a scan is chosen by the threshold. One scan: nothing held out."""
     scan_ids = sorted({c.scan_id for c in crops})
-    if len(scan_ids) < 2:
-        return list(crops), []
-    order = np.random.default_rng(seed).permutation(len(scan_ids))
-    held_out = max(1, math.ceil(len(scan_ids) * share))
-    validation_ids = {scan_ids[i] for i in order[:held_out]}
+    validation_ids = {i for i in scan_ids if _hash_fraction(seed, i) < share}
+    if not validation_ids and len(scan_ids) >= 2:
+        validation_ids = {min(scan_ids, key=lambda i: _hash_fraction(seed, i))}
     train = [c for c in crops if c.scan_id not in validation_ids]
     validation = [c for c in crops if c.scan_id in validation_ids]
     return train, validation

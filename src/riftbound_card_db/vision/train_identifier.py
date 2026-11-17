@@ -65,7 +65,7 @@ class TrainingReport:
     held_out_after: float
     held_out_tough_before: float
     held_out_tough_after: float
-    scan_cards: int = 0  # real confirmed crops trained on (0 without --with-scans)
+    scan_cards: int = 0  # repeated real training examples (not distinct cards); 0 without --with-scans
 
 
 def card_picture(image_dir: Path, image_file: str) -> Image.Image:
@@ -101,14 +101,23 @@ def make_photo_vectors(
 
 
 def scan_photo_vectors(
-    train: list[ScanCrop], index: Index, embedder: ImageEmbedder, simulated_count: int, target_share: float = SCAN_SHARE
+    train: list[ScanCrop],
+    index: Index,
+    embedder: ImageEmbedder,
+    simulated_count: int,
+    target_share: float = SCAN_SHARE,
+    excluded_rows: frozenset[int] = frozenset(),
 ) -> PhotoVectors:
     """CLIP vectors of confirmed real crops, each repeated so that together they make about
-    `target_share` of all training examples (`simulated_count` simulated ones plus these)."""
+    `target_share` of all training examples (`simulated_count` simulated ones plus these).
+    Crops of cards in `excluded_rows` (the held-out cards) are dropped, so the held-out score stays "never seen"."""
     row_of = {card_id: row for row, entry in enumerate(index.entries) for card_id in entry.card_ids}
-    usable = [c for c in train if c.card_id in row_of]
-    if len(usable) < len(train):
-        print(f"skipped {len(train) - len(usable)} scan card(s): not in the index")
+    known = [c for c in train if c.card_id in row_of]
+    if len(known) < len(train):
+        print(f"skipped {len(train) - len(known)} scan card(s): not in the index")
+    usable = [c for c in known if row_of[c.card_id] not in excluded_rows]
+    if len(usable) < len(known):
+        print(f"skipped {len(known) - len(usable)} scan card(s): card is held out of training")
     if not usable:
         return PhotoVectors(np.empty((0, 512), dtype=np.float32), np.empty(0, dtype=int), np.empty(0, dtype=bool))
     # Embedded once, then repeated: the same crop twice gives the same vector.
@@ -182,7 +191,7 @@ def train_identifier(
     train = make_photo_vectors(index, image_dir, embedder, trained_rows, photos_per_card, seed)
     scan_cards = 0
     if scan_crops:
-        real = scan_photo_vectors(scan_crops, index, embedder, len(train.rows))
+        real = scan_photo_vectors(scan_crops, index, embedder, len(train.rows), excluded_rows=frozenset(held_out_rows))
         scan_cards = len(real.rows)
         train = PhotoVectors(
             np.concatenate([train.vectors, real.vectors]), np.concatenate([train.rows, real.rows]),

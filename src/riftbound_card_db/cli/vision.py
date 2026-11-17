@@ -118,17 +118,17 @@ def cmd_train_identifier(args: argparse.Namespace, paths: DataPaths) -> None:
         # Only the train half: the held-out half is what evaluate-real scores (admin/scan_data.py).
         con = db.connect(paths.collection_db)
         try:
-            scan_crops, skipped = scan_split(con, paths.scans)[0::2]
+            scan_crops, _, skipped = scan_split(con, paths.scans)
         finally:
             con.close()
+        if skipped:
+            print(f"skipped {skipped} scan card(s): photo missing")
         if not scan_crops:
             raise PipelineError(
                 "No confirmed scans to train on.",
                 "Scan and confirm some cards in the app first, or train without --with-scans.",
             )
         print(f"Using {len(scan_crops)} confirmed scan crop(s) from the training half of your scans.")
-        if skipped:
-            print(f"skipped {skipped} scan card(s): photo missing")
     catalog_db = paths.catalog_db
     index = load_index(catalog_db, paths.index)
     run_dir = paths.identifier_runs / f"seed{args.seed}"

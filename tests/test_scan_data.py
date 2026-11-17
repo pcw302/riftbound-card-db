@@ -8,7 +8,10 @@ from PIL import Image
 
 from conftest import HalvesEmbedder, fake_card, make_card, write_raw
 from riftbound_card_db.admin.scan_data import (
+    SPLIT_SEED,
+    VALIDATION_SHARE,
     ScanCrop,
+    _hash_fraction,
     load_scan_crops,
     run_scan_benchmark,
     split_by_scan,
@@ -58,16 +61,37 @@ def test_missing_photo_is_counted(tmp_path: Path) -> None:
     assert load_scan_crops(db.confirmed_scan_cards(con), scans_dir) == ([], 1)
 
 
-def test_split_is_by_scan_and_seeded() -> None:
+def scans_of_three(ids: range) -> list[ScanCrop]:
     blank = Image.new("RGB", (4, 4))
-    crops = [ScanCrop(scan, "c1", blank) for scan in range(10) for _ in range(3)]
+    return [ScanCrop(scan, "c1", blank) for scan in ids for _ in range(3)]
+
+
+def test_split_is_by_scan_and_seeded() -> None:
+    crops = scans_of_three(range(40))
     train, validation = split_by_scan(crops)
+    assert validation and train
     assert {c.scan_id for c in validation}.isdisjoint({c.scan_id for c in train})
-    assert len({c.scan_id for c in validation}) == 2 and len(validation) == 6
+    assert len(train) + len(validation) == len(crops)
+    assert len(validation) % 3 == 0  # whole scans only
     assert split_by_scan(crops) == (train, validation)
     assert {c.scan_id for c in split_by_scan(crops, seed=1)[1]} != {c.scan_id for c in validation}
-    assert split_by_scan(crops[:3])[1] == []  # one scan: nothing to hold out
-    assert len(split_by_scan(crops[:6])[1]) == 3  # two scans: one is held out
+
+
+def test_split_with_one_or_two_scans() -> None:
+    assert split_by_scan(scans_of_three(range(1)))[1] == []  # one scan: nothing to hold out
+    train, validation = split_by_scan(scans_of_three(range(2)), share=0.0)  # nobody chosen: fallback
+    assert len(validation) == 3 and len(train) == 3
+
+
+def test_adding_scans_never_moves_a_validation_scan_into_training() -> None:
+    previous: set[int] = set()
+    for count in range(2, 60):
+        validation = {c.scan_id for c in split_by_scan(scans_of_three(range(count)))[1]}
+        chosen = {i for i in previous if _hash_fraction(SPLIT_SEED, i) < VALIDATION_SHARE}  # not the fallback pick
+        assert chosen <= validation
+        # Once the threshold picks anything, the fallback is no longer used.
+        assert all(_hash_fraction(SPLIT_SEED, i) < VALIDATION_SHARE for i in validation) or len(validation) == 1
+        previous = validation
 
 
 def test_run_scan_benchmark() -> None:

@@ -109,3 +109,14 @@ def test_report_mentions_scans_only_when_used() -> None:
     assert "scan" not in train_identifier.format_training_report(train_identifier.TrainingReport(**base)).lower()
     with_scans = train_identifier.TrainingReport(**base, scan_cards=7)
     assert "7 real scan" in train_identifier.format_training_report(with_scans)
+
+
+def test_held_out_cards_are_not_trained_on_from_scans(capsys: pytest.CaptureFixture[str]) -> None:
+    from riftbound_card_db.admin.scan_data import ScanCrop
+
+    crops = [ScanCrop(1, "c1", coloured_crop((200, 10, 10))), ScanCrop(1, "c3", coloured_crop((10, 10, 200)))]
+    data = train_identifier.scan_photo_vectors(
+        crops, scan_index(), HalvesEmbedder(), simulated_count=100, excluded_rows=frozenset({2})
+    )
+    assert set(data.rows.tolist()) == {0}
+    assert "skipped 1 scan card(s): card is held out of training" in capsys.readouterr().out
