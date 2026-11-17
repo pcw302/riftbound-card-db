@@ -3,6 +3,7 @@
 {# Reload every 5 s only while a job runs, to follow its log; never otherwise. #}
 {% block head %}{% if running %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% macro not_run(command) %}<p class="muted">Not run yet. Make it with <code>{{ command }}</code>.</p>{% endmacro %}
+{% macro broken(section) %}<div class="panel error-box" role="alert"><p style="margin:0">{{ damaged[section] }}</p></div>{% endmacro %}
 {% macro pct(x) %}{{ "%.1f"|format(x * 100) }}%{% endmacro %}
 {% block body %}
 <main class="container stack">
@@ -15,7 +16,8 @@
   <section class="panel admin-status" aria-label="Status">
     <div>
       <h2>Data</h2>
-      {% if data %}
+      {% if damaged.data %}{{ broken("data") }}
+      {% elif data %}
       <p>{{ data.cards }} cards in {{ data.sets|length }} sets.
         Newest download: {{ data.newest_download or "none" }}.</p>
       <p>{% if data.index_matches_catalog %}<span class="badge ok">Search index matches the catalog</span>
@@ -54,7 +56,8 @@
     {% else %}{{ not_run("uv run riftbound-card-db scan PHOTO") }}{% endif %}
 
     <h3>Simulated benchmark</h3>
-    {% if simulated %}
+    {% if damaged.simulated %}{{ broken("simulated") }}
+    {% elif simulated %}
     {% set single = simulated[1].get("single_cards") %}
     <p class="small muted">{{ simulated[0] }}</p>
     {% if single %}
@@ -71,7 +74,8 @@
     {% else %}{{ not_run("uv run riftbound-card-db evaluate") }}{% endif %}
 
     <h3>Real photos</h3>
-    {% if real %}
+    {% if damaged.real %}{{ broken("real") }}
+    {% elif real %}
     <p class="small muted">{{ real.date }} · head {{ real.models[0] }}, detector {{ real.models[1] }}</p>
     <div class="stats">
       <div class="stat"><b>{{ real.found }}/{{ real.expected }}</b><span>cards found</span></div>
@@ -81,7 +85,8 @@
     {% else %}{{ not_run("uv run riftbound-card-db evaluate-real") }}{% endif %}
 
     <h3>Identification layer</h3>
-    {% if identifier %}
+    {% if damaged.identifier %}{{ broken("identifier") }}
+    {% elif identifier %}
     {% set rep = identifier[1] %}
     <p class="small muted">{{ rep.get("trained_cards", "?") }} trained cards, {{ rep.get("held_out_cards", "?") }} held out</p>
     <table class="admin-table">
@@ -95,7 +100,8 @@
     {% else %}{{ not_run("uv run riftbound-card-db train-identifier") }}{% endif %}
 
     <h3>Card detector training</h3>
-    {% if detector_epochs %}
+    {% if damaged.detector %}{{ broken("detector") }}
+    {% elif detector_epochs %}
     <p>After epoch {{ detector_epochs[0] }}: mAP50-95 <b>{{ "%.3f"|format(detector_epochs[1]) }}</b></p>
     {% else %}{{ not_run("uv run riftbound-card-db train-detector") }}{% endif %}
   </section>

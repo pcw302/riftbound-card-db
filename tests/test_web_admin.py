@@ -417,3 +417,21 @@ def test_same_origin_admin_posts_work(no_login_admin: tuple[TestClient, list[str
         r = client.post("/admin/jobs", data={"kind": "update"}, headers=headers, follow_redirects=False)
         assert r.status_code == 303, headers
     assert actions == ["start"] * 3
+
+
+def test_damaged_result_files_only_break_their_own_section(admin: TestClient, tmp_path: Path) -> None:
+    """A damaged newest file shows its error in its section; the rest of the page (Stop,
+    Redraw figures) stays usable."""
+    paths = DataPaths(tmp_path)
+    paths.benchmarks_real.mkdir(parents=True)
+    (paths.benchmarks / "20261116T100000Z-seed0.json").write_text("{bad")
+    (paths.benchmarks_real / "20261116T100000Z.json").write_text('{"photos": [{"found_cards": 1}]}')  # keys missing
+    (paths.identifier_runs / "seed0").mkdir(parents=True)
+    (paths.identifier_runs / "seed0" / "report.json").write_text("[]")
+    (paths.detector_runs / "card_detector").mkdir(parents=True)
+    (paths.detector_runs / "card_detector" / "results.csv").write_text("epoch, wrong\n1, x\n")
+    fake_job(paths, "20261117T090000Z", "evaluate", None)  # running
+    r = admin.get("/admin")
+    assert r.status_code == 200
+    assert r.text.count('class="panel error-box"') == 4
+    assert 'action="/admin/jobs/stop"' in r.text and "Redraw figures" in r.text

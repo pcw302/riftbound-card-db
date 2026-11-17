@@ -18,6 +18,7 @@ routes on a worker thread.
 """
 
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
@@ -58,13 +59,35 @@ def figure_rows(st: State) -> list[tuple[str, str, bool, str | None]]:
     return [(name, title, (st.paths.figures / name).is_file(), reasons.get(name)) for name, title in FIGURES.items()]
 
 
+def read_section[T](read: Callable[[], T], errors: dict[str, str], section: str) -> T | None:
+    """read(), or None with the reason in errors[section] when its file is damaged. One bad
+    result file then breaks only its own section, and Stop / Redraw figures stay usable."""
+    try:
+        return read()
+    except PipelineError as e:
+        errors[section] = f"{e.message} {e.fix}"
+    except (KeyError, TypeError, ValueError, AttributeError) as e:  # valid JSON/CSV, wrong contents
+        errors[section] = f"The newest result file is damaged ({e!r}). Run the command that made it again."
+    return None
+
+
+def read_real(st: State) -> stats.RealSummary | None:
+    found = newest(st.paths.benchmarks_real, "*.json")
+    return None if found is None else stats.real_summary(*found)
+
+
 def admin_page(
     request: Request, st: State, user: User, con: sqlite3.Connection, error: str | None = None, status_code: int = 200,
     installed: str | None = None, loaded: bool = False,
 ) -> Response:
-    found_real = newest(st.paths.benchmarks_real, "*.json")
-    real = None if found_real is None else stats.real_summary(*found_real)
-    curve = stats.detector_curve(st.paths.detector_runs / "card_detector" / "results.csv")
+    damaged: dict[str, str] = {}  # section -> why its file couldn't be read
+    data = read_section(lambda: stats.data_status(st.paths), damaged, "data")
+    simulated = read_section(lambda: newest(st.paths.benchmarks, "*.json"), damaged, "simulated")
+    real = read_section(lambda: read_real(st), damaged, "real")
+    identifier = read_section(lambda: stats.latest_json(st.paths.identifier_runs / "seed0", "report.json"),
+                              damaged, "identifier")
+    curve = read_section(lambda: stats.detector_curve(st.paths.detector_runs / "card_detector" / "results.csv"),
+                         damaged, "detector")
     # The job shown under Actions: the running one, else the newest (to see how it ended).
     running = jobs.running_job(st.paths)
     shown = running or next(iter(jobs.latest_jobs(st.paths, 1)), None)
@@ -78,14 +101,15 @@ def admin_page(
             comparison_error = f"{e.message} {e.fix}"
     return page(
         request, "admin.html", user, status_code=status_code, active="admin", error=error,
-        data=stats.data_status(st.paths),
+        data=data,
+        damaged=damaged,
         models=[model_file(compare.HEAD_PATH), model_file(compare.DETECTOR_PATH)],
         # Each of these is None when it has not been produced yet; the template then says
         # "Not run yet" and shows the command that makes it.
         scans=stats.scan_stats(db.scan_outcomes(con)),
-        simulated=newest(st.paths.benchmarks, "*.json"),
+        simulated=simulated,
         real=real,
-        identifier=stats.latest_json(st.paths.identifier_runs / "seed0", "report.json"),
+        identifier=identifier,
         detector_epochs=curve[-1] if curve else None,  # (last epoch, its mAP50-95)
         figures=figure_rows(st),
         job_kinds=jobs.JOB_KINDS,
