@@ -42,7 +42,7 @@ def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
     from dataclasses import asdict
     from datetime import datetime, timezone
 
-    from riftbound_card_db.admin.scan_data import load_scan_crops, run_scan_benchmark, split_by_scan
+    from riftbound_card_db.admin.scan_data import run_scan_benchmark, scan_split
     from riftbound_card_db.collection import db
     from riftbound_card_db.errors import PipelineError
     from riftbound_card_db.files import JsonObject, sha256_of
@@ -87,11 +87,9 @@ def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
     # Confirmed scans of real users, held out by scan (admin/scan_data.py): the picture-only score on them.
     con = db.connect(paths.collection_db)
     try:
-        records = db.confirmed_scan_cards(con)
+        validation, skipped = scan_split(con, paths.scans)[1:]
     finally:
         con.close()
-    crops, skipped = load_scan_crops(records, paths.scans)
-    validation = split_by_scan(crops)[1]
     scans: JsonObject | None = None
     if validation:
         benchmark = run_scan_benchmark(validation, index, embedder, skipped)
@@ -105,6 +103,9 @@ def cmd_evaluate_real(args: argparse.Namespace, paths: DataPaths) -> None:
 
 
 def cmd_train_identifier(args: argparse.Namespace, paths: DataPaths) -> None:
+    from riftbound_card_db.admin.scan_data import ScanCrop, scan_split
+    from riftbound_card_db.collection import db
+    from riftbound_card_db.errors import PipelineError
     from riftbound_card_db.vision.train_identifier import (  # slow import (PyTorch), see the note at the top
         HEAD_PATH,
         format_training_report,
@@ -112,11 +113,27 @@ def cmd_train_identifier(args: argparse.Namespace, paths: DataPaths) -> None:
         train_identifier,
     )
 
+    scan_crops: list[ScanCrop] | None = None
+    if args.with_scans:
+        # Only the train half: the held-out half is what evaluate-real scores (admin/scan_data.py).
+        con = db.connect(paths.collection_db)
+        try:
+            scan_crops, skipped = scan_split(con, paths.scans)[0::2]
+        finally:
+            con.close()
+        if not scan_crops:
+            raise PipelineError(
+                "No confirmed scans to train on.",
+                "Scan and confirm some cards in the app first, or train without --with-scans.",
+            )
+        print(f"Using {len(scan_crops)} confirmed scan crop(s) from the training half of your scans.")
+        if skipped:
+            print(f"skipped {skipped} scan card(s): photo missing")
     catalog_db = paths.catalog_db
     index = load_index(catalog_db, paths.index)
     run_dir = paths.identifier_runs / f"seed{args.seed}"
     new_head, report = train_identifier(
-        index, paths.images, Embedder(), run_dir, args.photos_per_card, args.epochs, args.seed
+        index, paths.images, Embedder(), run_dir, args.photos_per_card, args.epochs, args.seed, scan_crops
     )
     print(format_training_report(report))
     if args.install:

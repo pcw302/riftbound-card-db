@@ -1,13 +1,16 @@
 """The identification layer: measuring it, training it on toy data, installing and loading it."""
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+from PIL import Image
 import pytest
 
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision import train_identifier
-from riftbound_card_db.vision.index import load_head, project
+from riftbound_card_db.vision.index import Entry, Index, load_head, project
+from conftest import HalvesEmbedder
 from riftbound_card_db.vision.train_identifier import PhotoVectors, top1_accuracy, train_head
 
 
@@ -62,3 +65,47 @@ def test_layer_file_loading(tmp_path: Path) -> None:
     np.save(broken, np.zeros((3, 3), dtype=np.float32))
     with pytest.raises(PipelineError, match="not a 512 x 512"):
         load_head(broken)
+
+
+def scan_index() -> Index:
+    entries = [Entry(f"{n}.jpg", ids, False) for n, ids in (("a", ["c1"]), ("b", ["c2", "c2-promo"]), ("c", ["c3"]))]
+    return Index(embeddings=np.eye(3, 512, dtype=np.float32), entries=entries)
+
+
+def coloured_crop(colour: tuple[int, int, int]) -> Image.Image:
+    return Image.new("RGB", (60, 80), colour)
+
+
+def test_scan_vectors_repeat_to_target_share() -> None:
+    from riftbound_card_db.admin.scan_data import ScanCrop
+
+    crops = [
+        ScanCrop(1, "c1", coloured_crop((200, 10, 10))),
+        ScanCrop(1, "c2-promo", coloured_crop((10, 200, 10))),  # a second printing: same row as c2
+        ScanCrop(2, "c3", coloured_crop((10, 10, 200))),
+    ]
+    data = train_identifier.scan_photo_vectors(crops, scan_index(), HalvesEmbedder(), simulated_count=270)
+    assert len(data.rows) == 30  # 3 crops x 10 repeats = 10% of 300 training examples
+    assert data.vectors.shape == (30, 512)
+    assert sorted(set(data.rows.tolist())) == [0, 1, 2]
+    assert data.rows.tolist().count(1) == 10
+    assert not data.tough.any()
+
+
+def test_card_not_in_index_is_skipped(capsys: pytest.CaptureFixture[str]) -> None:
+    from riftbound_card_db.admin.scan_data import ScanCrop
+
+    crops = [ScanCrop(1, "c1", coloured_crop((200, 10, 10))), ScanCrop(1, "gone", coloured_crop((1, 2, 3)))]
+    data = train_identifier.scan_photo_vectors(crops, scan_index(), HalvesEmbedder(), simulated_count=100)
+    assert "skipped 1 scan card(s): not in the index" in capsys.readouterr().out
+    assert set(data.rows.tolist()) == {0}
+    assert len(data.rows) == 11  # one usable crop, repeated: 11 of 111 examples is about 10%
+
+
+def test_report_mentions_scans_only_when_used() -> None:
+    base: dict[str, Any] = dict(seed=0, photos_per_card=1, epochs=1, held_out_cards=1, trained_cards=1,
+                trained_cards_before=0.5, trained_cards_after=0.6, held_out_before=0.5,
+                held_out_after=0.6, held_out_tough_before=0.5, held_out_tough_after=0.6)
+    assert "scan" not in train_identifier.format_training_report(train_identifier.TrainingReport(**base)).lower()
+    with_scans = train_identifier.TrainingReport(**base, scan_cards=7)
+    assert "7 real scan" in train_identifier.format_training_report(with_scans)

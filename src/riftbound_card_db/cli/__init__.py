@@ -165,6 +165,7 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--epochs", type=positive_int, default=30, help="passes over the photos (default: 30)")
     p.add_argument("--seed", type=int, default=0, help="random seed for photos and training")
     p.add_argument("--install", action="store_true", help="use the newly trained layer from now on")
+    p.add_argument("--with-scans", action="store_true", help="also train on confirmed real scans (the held-out scans stay for evaluate-real)")
 
     p = sub.add_parser("share", help="let another user see or edit your collection")
     p.add_argument("viewer", help="the user to share with")

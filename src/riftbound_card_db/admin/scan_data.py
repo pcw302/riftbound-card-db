@@ -4,13 +4,14 @@ Used to check a candidate model on photos it never trained on (the held-out half
 later, to train on the rest."""
 
 import math
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from riftbound_card_db.collection.db import ConfirmedScanCard
+from riftbound_card_db.collection.db import ConfirmedScanCard, confirmed_scan_cards
 from riftbound_card_db.collection.scan import load_photo
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.detect import flatten
@@ -68,6 +69,14 @@ def split_by_scan(
     train = [c for c in crops if c.scan_id not in validation_ids]
     validation = [c for c in crops if c.scan_id in validation_ids]
     return train, validation
+
+
+def scan_split(con: sqlite3.Connection, scans_dir: Path) -> tuple[list[ScanCrop], list[ScanCrop], int]:
+    """All confirmed scans, re-cut and split by scan: (train, validation, skipped). Shared by
+    `evaluate-real` (scores the validation half) and `train-identifier --with-scans` (trains on the train half)."""
+    crops, skipped = load_scan_crops(confirmed_scan_cards(con), scans_dir)
+    train, validation = split_by_scan(crops)
+    return train, validation, skipped
 
 
 @dataclass

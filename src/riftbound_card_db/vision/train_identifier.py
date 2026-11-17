@@ -31,6 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from riftbound_card_db.admin.scan_data import ScanCrop
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.index import HEAD_PATH, Index, project
 from riftbound_card_db.vision.synthetic import simulate_photo, simulate_tough_photo
@@ -38,6 +39,9 @@ from riftbound_card_db.vision.synthetic import simulate_photo, simulate_tough_ph
 HELD_OUT_SHARE = 0.15  # share of cards never trained on, to measure new-set performance
 TEMPERATURE = 0.05  # sharpens the softmax over similarities (a standard value for this loss)
 STAY_CLOSE_TO_CLIP = 0.1  # penalty for moving W far from "change nothing"
+# Real crops are few; each is repeated until they make about 10% of the training examples,
+# so they matter without drowning the simulated cards.
+SCAN_SHARE = 0.10
 
 
 @dataclass
@@ -61,6 +65,7 @@ class TrainingReport:
     held_out_after: float
     held_out_tough_before: float
     held_out_tough_after: float
+    scan_cards: int = 0  # real confirmed crops trained on (0 without --with-scans)
 
 
 def card_picture(image_dir: Path, image_file: str) -> Image.Image:
@@ -93,6 +98,27 @@ def make_photo_vectors(
         if count % 200 == 0:
             print(f"  embedded photos of {count}/{len(rows)} cards")
     return PhotoVectors(np.concatenate(vectors), np.array(photo_rows), np.array(tough))
+
+
+def scan_photo_vectors(
+    train: list[ScanCrop], index: Index, embedder: ImageEmbedder, simulated_count: int, target_share: float = SCAN_SHARE
+) -> PhotoVectors:
+    """CLIP vectors of confirmed real crops, each repeated so that together they make about
+    `target_share` of all training examples (`simulated_count` simulated ones plus these)."""
+    row_of = {card_id: row for row, entry in enumerate(index.entries) for card_id in entry.card_ids}
+    usable = [c for c in train if c.card_id in row_of]
+    if len(usable) < len(train):
+        print(f"skipped {len(train) - len(usable)} scan card(s): not in the index")
+    if not usable:
+        return PhotoVectors(np.empty((0, 512), dtype=np.float32), np.empty(0, dtype=int), np.empty(0, dtype=bool))
+    # Embedded once, then repeated: the same crop twice gives the same vector.
+    vectors = embedder.embed([c.crop for c in usable])
+    # We want n / (simulated + n) = share, so n = share * simulated / (1 - share) real examples in all.
+    repeats = max(1, round(target_share * simulated_count / (1 - target_share) / len(usable)))
+    rows = np.array([row_of[c.card_id] for c in usable])
+    return PhotoVectors(
+        np.repeat(vectors, repeats, axis=0), np.repeat(rows, repeats), np.zeros(len(usable) * repeats, dtype=bool)
+    )
 
 
 def top1_accuracy(photo_vectors: np.ndarray, rows: np.ndarray, official: np.ndarray, head: np.ndarray | None) -> float:
@@ -141,7 +167,8 @@ def train_head(train: PhotoVectors, official: np.ndarray, epochs: int, seed: int
 
 
 def train_identifier(
-    index: Index, image_dir: Path, embedder: ImageEmbedder, run_dir: Path, photos_per_card: int, epochs: int, seed: int
+    index: Index, image_dir: Path, embedder: ImageEmbedder, run_dir: Path, photos_per_card: int, epochs: int, seed: int,
+    scan_crops: list[ScanCrop] | None = None,
 ) -> tuple[Path, TrainingReport]:
     """Make the data, train W, and measure it. Returns the saved W's path and the report."""
     official = index.plain_clip_embeddings()  # train on plain CLIP vectors, even if a layer is in use
@@ -153,6 +180,14 @@ def train_identifier(
 
     print(f"Simulating {photos_per_card} training photos for each of {len(trained_rows)} cards...")
     train = make_photo_vectors(index, image_dir, embedder, trained_rows, photos_per_card, seed)
+    scan_cards = 0
+    if scan_crops:
+        real = scan_photo_vectors(scan_crops, index, embedder, len(train.rows))
+        scan_cards = len(real.rows)
+        train = PhotoVectors(
+            np.concatenate([train.vectors, real.vectors]), np.concatenate([train.rows, real.rows]),
+            np.concatenate([train.tough, real.tough]),
+        )
     print(f"Simulating 2 test photos for each of {len(held_out_rows)} held-out cards and 300 trained cards...")
     held_out = make_photo_vectors(index, image_dir, embedder, held_out_rows, 2, seed + 1)
     trained_test = make_photo_vectors(index, image_dir, embedder, trained_rows[:300], 2, seed + 2)
@@ -173,6 +208,7 @@ def train_identifier(
         held_out_after=top1_accuracy(held_out.vectors, held_out.rows, official, head),
         held_out_tough_before=top1_accuracy(held_out.vectors[tough], held_out.rows[tough], official, None),
         held_out_tough_after=top1_accuracy(held_out.vectors[tough], held_out.rows[tough], official, head),
+        scan_cards=scan_cards,
     )
     run_dir.mkdir(parents=True, exist_ok=True)
     head_path = run_dir / "identify_head.npy"
@@ -182,13 +218,16 @@ def train_identifier(
 
 
 def format_training_report(report: TrainingReport) -> str:
-    return "\n".join([
+    lines = [
         "Identification layer: right picture ranked first (simulated photos)",
         f"                                   plain CLIP   with layer",
         f"  cards it trained on              {report.trained_cards_before:9.1%}   {report.trained_cards_after:9.1%}",
         f"  held-out cards (never seen)      {report.held_out_before:9.1%}   {report.held_out_after:9.1%}",
         f"    of which foil/tiny photos      {report.held_out_tough_before:9.1%}   {report.held_out_tough_after:9.1%}",
-    ])
+    ]
+    if report.scan_cards:
+        lines.append(f"Also trained on {report.scan_cards} real scan examples (confirmed crops, repeated).")
+    return "\n".join(lines)
 
 
 def install_head(new_head: Path) -> Path:

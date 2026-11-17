@@ -286,3 +286,10 @@ def test_detector_weights_need_the_ai_detector(data_dir: Path, tmp_path: Path, c
     assert run(data_dir, "evaluate-real", "--detector", "classic", "--detector-weights", str(weights)) == 1
     error = capsys.readouterr().err
     assert "only apply to the AI detector" in error and "--detector ai" in error
+
+
+def test_train_identifier_with_scans_needs_confirmed_scans(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "train-identifier", "--with-scans") == 1  # stops before any model loads
+    out = capsys.readouterr()
+    assert "No confirmed scans to train on." in out.out + out.err
+    assert "without --with-scans" in out.out + out.err

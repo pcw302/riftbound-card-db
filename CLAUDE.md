@@ -56,7 +56,7 @@ uv run riftbound-card-db user email me you@gmail.com   # let a Google account si
 uv run riftbound-card-db user admin NAME [--remove]    # make a user an admin (or take it away)
 uv run riftbound-card-db share VIEWER --level view|edit|none [--user OWNER]   # share a collection
 uv run riftbound-card-db train-detector [--install]     # retrain the card detector (~2 h CPU)
-uv run riftbound-card-db train-identifier [--install]   # retrain the identification layer (~7 min)
+uv run riftbound-card-db train-identifier [--install] [--with-scans]   # retrain the identification layer (~7 min); --with-scans adds confirmed real crops
 uv run riftbound-card-db key-cards               # expensive cards owned (collection/key_cards.py), for deck recommendations
 uv run riftbound-card-db demo-users [--remove]        # fake users (collection/demo.py) that share view/edit/none/empty with me
 uv run python design/copy_images.py && uv run python -m http.server 8765 --bind 127.0.0.1 --directory design   # web design mockup
@@ -123,6 +123,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - It trains a 512×512 matrix that starts as the identity, on frozen CLIP vectors of simulated photos (half `simulate_photo`, half `simulate_tough_photo` with foil and tiny cards, both `turn_like_detector=False`).
   - The loss is cross-entropy over all official pictures (temperature 0.05), plus a stay-close-to-identity penalty.
   - 15% of cards are held out to measure new-set performance.
+  - `--with-scans` also trains on confirmed real scan crops (`admin/scan_data.py::scan_split`, train half only; the held-out half is what `evaluate-real` scores). `scan_photo_vectors` repeats each crop so they make about `SCAN_SHARE` = 10% of the examples; cards missing from the index are skipped and printed; no confirmed scans raises a `PipelineError`. `TrainingReport.scan_cards` counts them.
   - It saves to `data/identifier_runs/` and only installs to `models/identify_head.npy` (committed, 1 MB) with `--install`.
   - `vision/index.py::load_head`/`project` apply it with NumPy at load time, and `Index.raw_embeddings` keeps the plain CLIP vectors.
 - `vision/evaluate_real.py` (`cli evaluate-real`) scores real photos in `data/real_photos/` (gitignored) against `labels.json` names, ignoring order. `save_real_results` writes each run to `data/benchmarks/real/<UTC time>.json` (`models` with the head/detector paths and sha256, `photos`, `scans` or null); `--head` / `--detector-weights` score a candidate file (`load_index(..., head_path)`) and a missing one is a `PipelineError` (so is `--detector-weights` with `--detector classic`). It also scores the held-out confirmed scans (picture only, `Held-out scans: right R/N`), see `admin/scan_data.py`.
