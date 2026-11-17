@@ -19,8 +19,8 @@ The design is in `README.md`, with slide diagrams of the pipelines in `docs/diag
 
 - **Built:** steps 1–5 (catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, the collection database with `scan`), an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo, identification by printed code → printed name → CLIP picture with a trained layer, and the step 6 web app: sign-in, collection page with filters, scan and review, sharing, card page, error pages, TCGplayer prices with Normal/Foil, bulk add (lists, CSVs, whole sets, undo), demo users and key cards.
 - **Not set up yet:** Google sign-in keys (no `.env` on the main machine), so the web app runs in `--no-login` test mode. Remove test mode once sign-in works (see the web section).
-- **Next:** top decks (`docs/top-decks-plan.md`: planned and decided, **nothing built**; step 1 needs a TopDeck.gg API key), then step 7 (benchmark on more real photos). The README's Status line and Roadmap (steps 1–8) list the same; keep them in step with this section.
-- **New set:** Radiance (RAD) went on sale 2026-10-23 and is on TCGplayer, but the Riftcodex API doesn't list it yet (checked 2026-10-28). Once it does, `uv run riftbound-card-db update` adds it; validation may stop and name an `ALLOWED_*` list in `catalog/models.py` to extend.
+- **Next:** the admin dashboard (`docs/admin-dashboard-plan.md`: designed 2026-11-17, **nothing built**; course requirement: retrain on new data, validation statistics, regenerated figures), top decks (`docs/top-decks-plan.md`: planned and decided, **nothing built**; step 1 needs a TopDeck.gg API key), then step 7 (benchmark on more real photos). The README's Status line and Roadmap (steps 1–8) list the same; keep them in step with this section.
+- **New set:** Radiance (RAD) went on sale 2026-10-23 and is on TCGplayer, but the Riftcodex API doesn't list it yet (checked 2026-11-17). Once it does, `uv run riftbound-card-db update` adds it; validation may stop and name an `ALLOWED_*` list in `catalog/models.py` to extend.
 
 ## Working together
 
@@ -209,6 +209,6 @@ An assistant that can't open the repo should ask for the file it needs from this
 
 - `code-guide.md`: every module, file by file, and how the AI models work. `code-walkthrough.md`: what happens, step by step, for each command.
 - `database-schema.md`: the three SQLite files (`catalog.db`, `collection.db`, `prices.db`) and their tables.
-- Plans with their recorded decisions: `web-design-plan.md` (step 6, done), `price-plan.md` (done), `bulk-add-plan.md` (done), `refactor-plan.md` (done), `top-decks-plan.md` (**next, not built**).
+- Plans with their recorded decisions: `web-design-plan.md` (step 6, done), `price-plan.md` (done), `bulk-add-plan.md` (done), `refactor-plan.md` (done), `admin-dashboard-plan.md` (**next, not built**), `top-decks-plan.md` (**next, not built**).
 - `google-login.md`: setting up the Google sign-in keys in `.env`.
 - `diagrams/`: six presentation slides of the pipelines (overview, catalog, scan, identification, training, multi-user web).
