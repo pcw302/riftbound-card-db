@@ -15,141 +15,38 @@
   {% if restart_for_update %}<div class="banner added" role="status"><span class="small">The catalog was updated.
     Restart the web app so scanning knows the new cards.</span></div>{% endif %}
 
-  {# --- Status strip: data, models in use, running job --- #}
-  <section class="panel admin-status" aria-label="Status">
-    <div>
+  {# A grid of boxes: each box is one topic. Wide boxes (actions, comparison) take two
+     columns and the job log and figures take a whole row; on a phone every box is one column. #}
+  <div class="admin-grid">
+
+    {# --- Status: data, models in use, the latest job --- #}
+    <section class="panel admin-box" aria-label="Data">
       <h2>Data</h2>
       {% if damaged.data %}{{ broken("data") }}
       {% elif data %}
-      <p>{{ data.cards }} cards in {{ data.sets|length }} sets.
-        Newest download: {{ data.newest_download or "none" }}.</p>
+      <div class="stats">
+        <div class="stat"><b>{{ data.cards }}</b><span>cards</span></div>
+        <div class="stat"><b>{{ data.sets|length }}</b><span>sets</span></div>
+      </div>
       <p>{% if data.index_matches_catalog %}<span class="badge ok">Search index matches the catalog</span>
         {% else %}<span class="badge warn">Search index is out of date</span> Run <code>uv run riftbound-card-db index</code>.{% endif %}</p>
+      <p class="small muted">Newest download: {{ data.newest_download or "none" }}.</p>
       <p class="small muted">{% for set_id, name, count in data.sets %}{{ set_id }} {{ name }} ({{ count }}){{ ", " if not loop.last }}{% endfor %}</p>
       {% else %}{{ not_run("uv run riftbound-card-db update") }}{% endif %}
-    </div>
-    <div>
+    </section>
+
+    <section class="panel admin-box" aria-label="Models in use">
       <h2>Models in use</h2>
       <ul class="plain">
-        {% for name, changed in models %}<li><b>{{ name }}</b> <span class="muted">{{ changed or "missing" }}</span></li>{% endfor %}
+        {% for name, changed in models %}<li><b>{{ name }}</b><br><span class="small muted">{{ changed or "missing" }}</span></li>{% endfor %}
       </ul>
-    </div>
-    <div>
-      <h2>Running job</h2>
-      {% if running %}<p>{{ job_label }}</p>{% else %}<p class="muted">None.</p>{% endif %}
-    </div>
-  </section>
+    </section>
 
-  {# --- Statistics --- #}
-  <section class="panel" aria-label="Statistics">
-    <h2>Statistics</h2>
-
-    <h3>Scans</h3>
-    {% if scans %}
-    <div class="stats">
-      <div class="stat"><b>{{ scans.cards }}</b><span>cards in {{ scans.scans }} scans</span></div>
-      <div class="stat"><b>{{ pct(scans.first_guess_kept) }}</b><span>first guess kept</span></div>
-      <div class="stat"><b>{{ pct(scans.skipped) }}</b><span>skipped</span></div>
-    </div>
-    <table class="admin-table">
-      <thead><tr><th>Week</th><th>Cards</th><th>First guess kept</th></tr></thead>
-      <tbody>{% for week, cards, share in scans.by_week %}<tr><td>{{ week }}</td><td>{{ cards }}</td><td>{{ pct(share) }}</td></tr>{% endfor %}</tbody>
-    </table>
-    <p class="small muted">Scan labels are what people confirmed; a wrong guess accepted without checking counts as right.</p>
-    {% else %}{{ not_run("uv run riftbound-card-db scan PHOTO") }}{% endif %}
-
-    <h3>Simulated benchmark</h3>
-    {% if damaged.simulated %}{{ broken("simulated") }}
-    {% elif simulated %}
-    {% set single = simulated[1].get("single_cards") %}
-    <p class="small muted">{{ simulated[0] }}</p>
-    {% if single %}
-    <div class="stats">
-      <div class="stat"><b>{{ pct(single.top1) }}</b><span>top-1</span></div>
-      <div class="stat"><b>{{ pct(single.top3) }}</b><span>top-3</span></div>
-      <div class="stat"><b>{{ pct(single.same_name_top1) }}</b><span>same name top-1</span></div>
-    </div>
-    {% endif %}
-    <table class="admin-table">
-      <thead><tr><th>Detector</th><th>Cards found</th><th>False detections</th><th>Seconds per photo</th></tr></thead>
-      <tbody>{% for r in simulated[1].get("photos", []) %}<tr><td>{{ r.detector }}</td><td>{{ pct(r.detection_recall) }}</td><td>{{ r.false_detections }}</td><td>{{ "%.2f"|format(r.seconds_per_photo) }}</td></tr>{% endfor %}</tbody>
-    </table>
-    {% else %}{{ not_run("uv run riftbound-card-db evaluate") }}{% endif %}
-
-    <h3>Real photos</h3>
-    {% if damaged.real %}{{ broken("real") }}
-    {% elif real %}
-    <p class="small muted">{{ real.date }} · head {{ real.models[0] }}, detector {{ real.models[1] }}</p>
-    <div class="stats">
-      <div class="stat"><b>{{ real.found }}/{{ real.expected }}</b><span>cards found</span></div>
-      <div class="stat"><b>{{ real.right }}/{{ real.labelled }}{% if real.labelled %} ({{ pct(real.right / real.labelled) }}){% endif %}</b><span>names right</span></div>
-    </div>
-    {% if real.scans %}<p>Held-out scans: <b>{{ real.scans.right }}/{{ real.scans.cards }}</b> right, {{ real.scans.skipped }} skipped.</p>{% endif %}
-    {% else %}{{ not_run("uv run riftbound-card-db evaluate-real") }}{% endif %}
-
-    <h3>Identification layer</h3>
-    {% if damaged.identifier %}{{ broken("identifier") }}
-    {% elif identifier %}
-    {% set rep = identifier[1] %}
-    <p class="small muted">{{ rep.get("trained_cards", "?") }} trained cards, {{ rep.get("held_out_cards", "?") }} held out</p>
-    <table class="admin-table">
-      <thead><tr><th>Top-1</th><th>Plain CLIP</th><th>With layer</th></tr></thead>
-      <tbody>
-        <tr><td>Trained cards</td><td>{{ pct(rep.trained_cards_before) }}</td><td>{{ pct(rep.trained_cards_after) }}</td></tr>
-        <tr><td>Held-out cards</td><td>{{ pct(rep.held_out_before) }}</td><td>{{ pct(rep.held_out_after) }}</td></tr>
-        <tr><td>Held-out, tough photos</td><td>{{ pct(rep.held_out_tough_before) }}</td><td>{{ pct(rep.held_out_tough_after) }}</td></tr>
-      </tbody>
-    </table>
-    {% else %}{{ not_run("uv run riftbound-card-db train-identifier") }}{% endif %}
-
-    <h3>Card detector training</h3>
-    {% if damaged.detector %}{{ broken("detector") }}
-    {% elif detector_epochs %}
-    <p>After epoch {{ detector_epochs[0] }}: mAP50-95 <b>{{ "%.3f"|format(detector_epochs[1]) }}</b></p>
-    {% else %}{{ not_run("uv run riftbound-card-db train-detector") }}{% endif %}
-  </section>
-
-  {# --- Figures: PNGs drawn by `figures` from saved results; served to admins only --- #}
-  <section class="panel" aria-label="Figures">
-    <h2>Figures</h2>
-    <div class="figure-grid">
-      {% for name, title, drawn, why in figures %}
-      <figure class="figure-card">
-        {% if drawn %}
-        <a href="/admin/figures/{{ name }}"><img src="/admin/figures/{{ name }}" alt="{{ title }}" loading="lazy" width="400"></a>
-        {% else %}
-        <p class="muted">Not drawn: {{ why or "press Redraw figures to draw it." }}</p>
-        {% endif %}
-        <figcaption class="small">{{ title }}</figcaption>
-      </figure>
-      {% endfor %}
-    </div>
-    <form method="post" action="/admin/jobs" class="inline-form">
-      <input type="hidden" name="kind" value="figures">
-      <button class="btn" type="submit"{% if running %} disabled{% endif %}>Redraw figures</button>
-    </form>
-  </section>
-
-  {# --- Actions: start a job, follow it, install what training made --- #}
-  <section class="panel" aria-label="Actions">
-    <h2>Actions</h2>
-    <p class="small muted">One job at a time; each runs in the background, so you can leave this page.</p>
-    <div class="job-buttons">
-      {% for kind, info in job_kinds.items() %}
-      <form method="post" action="/admin/jobs" class="inline-form">
-        <input type="hidden" name="kind" value="{{ kind }}">
-        <button class="btn" type="submit"{% if running %} disabled{% endif %}>{{ info.label }} <span class="muted small">{{ info.minutes }}</span></button>
-      </form>
-      {% endfor %}
-    </div>
-    <p class="small muted">Don't scan your labelled real photos (data/real_photos/) in the app: they're the test set.
-      Training and the held-out scans leave out any scan of them.</p>
-
-    {% if job %}
-    <h3>{{ "Running job" if running else "Latest job" }}</h3>
-    <div class="job-head">
-      <p>{{ job_label }}
-        <span class="badge {{ {'running': 'view', 'finished': 'ok'}.get(job_state, 'danger') }}">{{ job_state }}</span>
+    <section class="panel admin-box" aria-label="Job">
+      <h2>{{ "Running job" if running else "Latest job" }}</h2>
+      {% if job %}
+      <p>{{ job_label }}</p>
+      <p><span class="badge {{ {'running': 'view', 'finished': 'ok'}.get(job_state, 'danger') }}">{{ job_state }}</span>
         {% if job.exit_code is not none %}<span class="small muted">exit code {{ job.exit_code }}{% if job.finished_at %}, ended {{ job.finished_at.replace("T", " ")[:16] }} UTC{% endif %}</span>{% endif %}
         {% if running %}<span class="small muted">step {{ job.step }}</span>{% endif %}</p>
       {% if running %}
@@ -157,41 +54,168 @@
         <button class="btn danger" type="submit">Stop</button>
       </form>
       {% endif %}
-    </div>
-    <pre class="job-log">{{ log or "(nothing printed yet)" }}</pre>
+      {% else %}<p class="muted">None.</p>{% endif %}
+    </section>
+
+    {# --- Statistics: one box each --- #}
+    <section class="panel admin-box" aria-label="Scans">
+      <h2>Scans</h2>
+      {% if scans %}
+      <div class="stats">
+        <div class="stat"><b>{{ scans.cards }}</b><span>cards in {{ scans.scans }} scans</span></div>
+        <div class="stat"><b>{{ pct(scans.first_guess_kept) }}</b><span>first guess kept</span></div>
+        <div class="stat"><b>{{ pct(scans.skipped) }}</b><span>skipped</span></div>
+      </div>
+      <table class="admin-table">
+        <thead><tr><th>Week</th><th>Cards</th><th>First guess kept</th></tr></thead>
+        <tbody>{% for week, cards, share in scans.by_week %}<tr><td>{{ week }}</td><td>{{ cards }}</td><td>{{ pct(share) }}</td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="small muted">Scan labels are what people confirmed; a wrong guess accepted without checking counts as right.</p>
+      {% else %}{{ not_run("uv run riftbound-card-db scan PHOTO") }}{% endif %}
+    </section>
+
+    <section class="panel admin-box" aria-label="Real photos">
+      <h2>Real photos</h2>
+      {% if damaged.real %}{{ broken("real") }}
+      {% elif real %}
+      <div class="stats">
+        <div class="stat"><b>{{ real.found }}/{{ real.expected }}</b><span>cards found</span></div>
+        <div class="stat"><b>{{ real.right }}/{{ real.labelled }}{% if real.labelled %} ({{ pct(real.right / real.labelled) }}){% endif %}</b><span>names right</span></div>
+      </div>
+      {% if real.scans %}<p>Held-out scans: <b>{{ real.scans.right }}/{{ real.scans.cards }}</b> right, {{ real.scans.skipped }} skipped.</p>{% endif %}
+      <p class="small muted">{{ real.date }} · head {{ real.models[0] }}, detector {{ real.models[1] }}</p>
+      {% else %}{{ not_run("uv run riftbound-card-db evaluate-real") }}{% endif %}
+    </section>
+
+    <section class="panel admin-box" aria-label="Simulated benchmark">
+      <h2>Simulated benchmark</h2>
+      {% if damaged.simulated %}{{ broken("simulated") }}
+      {% elif simulated %}
+      {% set single = simulated[1].get("single_cards") %}
+      {% if single %}
+      <div class="stats">
+        <div class="stat"><b>{{ pct(single.top1) }}</b><span>top-1</span></div>
+        <div class="stat"><b>{{ pct(single.top3) }}</b><span>top-3</span></div>
+        <div class="stat"><b>{{ pct(single.same_name_top1) }}</b><span>same name top-1</span></div>
+      </div>
+      {% endif %}
+      <table class="admin-table">
+        <thead><tr><th>Detector</th><th>Found</th><th>False</th><th>s/photo</th></tr></thead>
+        <tbody>{% for r in simulated[1].get("photos", []) %}<tr><td>{{ r.detector }}</td><td>{{ pct(r.detection_recall) }}</td><td>{{ r.false_detections }}</td><td>{{ "%.2f"|format(r.seconds_per_photo) }}</td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="small muted">{{ simulated[0] }}</p>
+      {% else %}{{ not_run("uv run riftbound-card-db evaluate") }}{% endif %}
+    </section>
+
+    <section class="panel admin-box" aria-label="Identification layer">
+      <h2>Identification layer</h2>
+      {% if damaged.identifier %}{{ broken("identifier") }}
+      {% elif identifier %}
+      {% set rep = identifier[1] %}
+      <table class="admin-table">
+        <thead><tr><th>Top-1</th><th>Plain CLIP</th><th>With layer</th></tr></thead>
+        <tbody>
+          <tr><td>Trained cards</td><td>{{ pct(rep.trained_cards_before) }}</td><td>{{ pct(rep.trained_cards_after) }}</td></tr>
+          <tr><td>Held-out cards</td><td>{{ pct(rep.held_out_before) }}</td><td>{{ pct(rep.held_out_after) }}</td></tr>
+          <tr><td>Held-out, tough photos</td><td>{{ pct(rep.held_out_tough_before) }}</td><td>{{ pct(rep.held_out_tough_after) }}</td></tr>
+        </tbody>
+      </table>
+      <p class="small muted">{{ rep.get("trained_cards", "?") }} trained cards, {{ rep.get("held_out_cards", "?") }} held out</p>
+      {% else %}{{ not_run("uv run riftbound-card-db train-identifier") }}{% endif %}
+    </section>
+
+    <section class="panel admin-box" aria-label="Card detector training">
+      <h2>Card detector training</h2>
+      {% if damaged.detector %}{{ broken("detector") }}
+      {% elif detector_epochs %}
+      <div class="stats">
+        <div class="stat"><b>{{ "%.3f"|format(detector_epochs[1]) }}</b><span>mAP50-95 after epoch {{ detector_epochs[0] }}</span></div>
+      </div>
+      {% else %}{{ not_run("uv run riftbound-card-db train-detector") }}{% endif %}
+    </section>
+
+    {# --- Actions: start a job --- #}
+    <section class="panel admin-box span-2" aria-label="Actions">
+      <h2>Actions</h2>
+      <p class="small muted">One job at a time; each runs in the background, so you can leave this page.</p>
+      <div class="job-buttons">
+        {% for kind, info in job_kinds.items() %}
+        <form method="post" action="/admin/jobs" class="inline-form">
+          <input type="hidden" name="kind" value="{{ kind }}">
+          <button class="btn" type="submit"{% if running %} disabled{% endif %}>{{ info.label }} <span class="muted small">{{ info.minutes }}</span></button>
+        </form>
+        {% endfor %}
+      </div>
+      <p class="small muted">Don't scan your labelled real photos (data/real_photos/) in the app: they're the test set.
+        Training and the held-out scans leave out any scan of them.</p>
+    </section>
+
+    {# --- The newest training job's comparison, and Install --- #}
+    {% if trained %}
+    <section class="panel admin-box span-2" aria-label="New model vs the one in use">
+      <h2>New model vs the one in use</h2>
+      <p class="small muted">{{ job_kinds[trained.kind].label if trained.kind in job_kinds else trained.kind }}, job {{ trained.id }}, on the same real photos and held-out scans.</p>
+      {% if comparison_error %}
+      <div class="panel error-box" role="alert"><p style="margin:0">{{ comparison_error }}</p></div>
+      {% elif comparison %}
+      <table class="admin-table">
+        <thead><tr><th></th><th>In use</th><th>New</th></tr></thead>
+        <tbody>{% for r in comparison.rows %}<tr><td>{{ r.name }}</td><td>{{ r.installed }}/{{ r.installed_total }}</td><td>{{ r.candidate }}/{{ r.candidate_total }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% if comparison.problem %}
+      <p><span class="badge warn">Not comparable</span> {{ comparison.problem }} Train again.</p>
+      {% elif not comparison.no_loss %}
+      <p><span class="badge warn">Worse on at least one row</span> The model in use stays; there is nothing to install.</p>
+      {% elif install_state == "installed" %}
+      <p><span class="badge ok">Installed</span> Installed: this new model is the one in use.</p>
+      {% elif install_state == "stale" %}
+      <p><span class="badge warn">Out of date</span> The model in use changed since this comparison. Train again to compare with it.</p>
+      {% elif running %}
+      <p class="muted">No worse on any row. Install is offered again when the running job has finished.</p>
+      {% else %}
+      <form method="post" action="/admin/install" class="install-form">
+        <input type="hidden" name="job_id" value="{{ trained.id }}">
+        <button class="btn primary" type="submit">Install the new model</button>
+        <span class="small muted">No worse on any row. The web app loads it straight away.</span>
+      </form>
+      {% endif %}
+      {% else %}
+      <p class="muted">This job has no comparison (its evaluation steps did not both run).</p>
+      {% endif %}
+    </section>
     {% endif %}
 
-    {% if trained %}
-    <h3>New model vs the one in use</h3>
-    <p class="small muted">{{ job_kinds[trained.kind].label if trained.kind in job_kinds else trained.kind }}, job {{ trained.id }}, on the same real photos and held-out scans.</p>
-    {% if comparison_error %}
-    <div class="panel error-box" role="alert"><p style="margin:0">{{ comparison_error }}</p></div>
-    {% elif comparison %}
-    <table class="admin-table">
-      <thead><tr><th></th><th>In use</th><th>New</th></tr></thead>
-      <tbody>{% for r in comparison.rows %}<tr><td>{{ r.name }}</td><td>{{ r.installed }}/{{ r.installed_total }}</td><td>{{ r.candidate }}/{{ r.candidate_total }}</td></tr>{% endfor %}</tbody>
-    </table>
-    {% if comparison.problem %}
-    <p><span class="badge warn">Not comparable</span> {{ comparison.problem }} Train again.</p>
-    {% elif not comparison.no_loss %}
-    <p><span class="badge warn">Worse on at least one row</span> The model in use stays; there is nothing to install.</p>
-    {% elif install_state == "installed" %}
-    <p><span class="badge ok">Installed</span> Installed: this new model is the one in use.</p>
-    {% elif install_state == "stale" %}
-    <p><span class="badge warn">Out of date</span> The model in use changed since this comparison. Train again to compare with it.</p>
-    {% elif running %}
-    <p class="muted">No worse on any row. Install is offered again when the running job has finished.</p>
-    {% else %}
-    <form method="post" action="/admin/install" class="install-form">
-      <input type="hidden" name="job_id" value="{{ trained.id }}">
-      <button class="btn primary" type="submit">Install the new model</button>
-      <span class="small muted">No worse on any row. The web app loads it straight away.</span>
-    </form>
+    {# --- The job's output --- #}
+    {% if job %}
+    <section class="panel admin-box span-all" aria-label="Job log">
+      <h2>Job log</h2>
+      <pre class="job-log">{{ log or "(nothing printed yet)" }}</pre>
+    </section>
     {% endif %}
-    {% else %}
-    <p class="muted">This job has no comparison (its evaluation steps did not both run).</p>
-    {% endif %}
-    {% endif %}
-  </section>
+
+    {# --- Figures: PNGs drawn by `figures` from saved results; served to admins only --- #}
+    <section class="panel admin-box span-all" aria-label="Figures">
+      <div class="box-head">
+        <h2>Figures</h2>
+        <form method="post" action="/admin/jobs" class="inline-form">
+          <input type="hidden" name="kind" value="figures">
+          <button class="btn" type="submit"{% if running %} disabled{% endif %}>Redraw figures</button>
+        </form>
+      </div>
+      <div class="figure-grid">
+        {% for name, title, drawn, why in figures %}
+        <figure class="figure-card">
+          {% if drawn %}
+          <a href="/admin/figures/{{ name }}"><img src="/admin/figures/{{ name }}" alt="{{ title }}" loading="lazy" width="400"></a>
+          {% else %}
+          <p class="muted">Not drawn: {{ why or "press Redraw figures to draw it." }}</p>
+          {% endif %}
+          <figcaption class="small">{{ title }}</figcaption>
+        </figure>
+        {% endfor %}
+      </div>
+    </section>
+
+  </div>
 </main>
 {% endblock %}

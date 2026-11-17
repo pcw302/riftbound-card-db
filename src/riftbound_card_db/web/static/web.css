@@ -101,10 +101,17 @@ textarea:focus-visible { outline: 2px solid var(--accent-hover); outline-offset:
 .count-box input { width: 4.2em; font: inherit; text-align: center; background: var(--surface-2); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-2) 0; }
 
-/* Admin page */
-.admin-status { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); }
-.admin-status h2, .panel h3 { font-size: var(--fs-md); margin: 0 0 var(--space-2); }
-.panel h3 { margin-top: var(--space-4); color: var(--text-muted); }
+/* Admin page: a grid of boxes, one topic each. Boxes in a row share its height. */
+.admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: var(--space-4); }
+.admin-box { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.admin-box > * { margin: 0; }
+.admin-box h2 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.admin-box .stats { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
+.admin-box .stat b { font-size: var(--fs-lg); }
+.span-all { grid-column: 1 / -1; }
+/* Two columns only where two fit; on a phone every box is full width. */
+@media (min-width: 768px) { .span-2 { grid-column: span 2; } }
+.box-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .plain { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-1); }
 .admin-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; margin-top: var(--space-2); }
 .admin-table th, .admin-table td { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); }
