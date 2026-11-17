@@ -34,3 +34,6 @@ design/img/
 # Web app secrets: Google keys and the session-cookie signing key
 .env
 data/session_secret
+data/admin_jobs/
+data/figures/
+.superpowers/

@@ -1,6 +1,6 @@
 # Code walkthrough: what happens when you run each command
 
-Updated 2026-10-11. This document follows the program **command by command**: what you type, and what the code does, step by step. For a reference organised **file by file**, see [`code-guide.md`](code-guide.md). For the databases, see [`database-schema.md`](database-schema.md).
+Updated 2026-11-17. This document follows the program **command by command**: what you type, and what the code does, step by step. For a reference organised **file by file**, see [`code-guide.md`](code-guide.md). For the databases, see [`database-schema.md`](database-schema.md).
 
 ---
 
@@ -15,10 +15,11 @@ Updated 2026-10-11. This document follows the program **command by command**: wh
 | 5. Personal collection, multiple users, sharing, `scan` | ✅ done |
 | Code review fixes | ✅ all must-fix and should-fix items done |
 | Identification upgrade | ✅ reads the printed code and name, plus a trained layer on top of CLIP |
-| 6. Web app (FastAPI + HTML) and phone access | ⏳ next (plan ready) |
-| 7. Real-photo benchmark | ⏳ after the app |
+| 6. Web app (FastAPI + HTML) and phone access | ✅ done (sign-in keys still to set up) |
+| Admin dashboard (`/admin`) | ✅ done 2026-11-17 |
+| 7. More real photos for the benchmark | ⏳ next |
 
-There are 136 tests (about 30 seconds), and `mypy` checks every type hint.
+There are 430 tests, and `mypy` checks every type hint.
 
 ---
 
@@ -118,7 +119,10 @@ photo ─► load_photo ─► AI detector ─► one flat image per card ─►
 | `evaluate` | The accuracy benchmark on simulated photos, for both detectors (about 2 minutes). |
 | `evaluate-real` | Accuracy on real photos with known answers (`data/real_photos/`). |
 | `train-detector [--install]` | Re-trains the YOLO card finder (about 2 hours). It only replaces the model in use with `--install`. |
-| `train-identifier [--install]` | Re-trains the identification layer on top of CLIP (about 7 minutes). Same `--install` rule. |
+| `train-identifier [--install] [--with-scans]` | Re-trains the identification layer on top of CLIP (about 7 minutes). Same `--install` rule. `--with-scans` also learns from confirmed scan crops. |
+| `figures` | Redraws the admin page's charts from saved results into `data/figures/`. |
+| `check-sets` | Asks the Riftcodex API whether it lists a set the catalog lacks. |
+| `user admin NAME` | Makes a user an admin (can open `/admin`). |
 
 **Multiple users** are built in from the start:
 - every collection belongs to a user;
@@ -126,6 +130,19 @@ photo ─► load_photo ─► AI detector ─► one flat image per card ─►
 - every read and write goes through one permission check in `collection/db.py`.
 
 There are no passwords yet: `--user` says who you are, until the web app adds logins.
+
+---
+
+## What happens when the admin presses "Retrain identification"
+
+1. **The form.** The button posts `kind=train-identifier` to `POST /admin/jobs` (`web/routes/admin.py`). Only an admin gets past `AdminUser`; anyone else sees the 404 page.
+2. **The job.** `admin/jobs.py::start_job` refuses if another job is running (the message names it). Otherwise it makes `data/admin_jobs/<id>/` with `job.json` and `plan.json` (the fixed list of CLI steps for this kind, from `JOB_KINDS`), then starts `admin/runner.py` as a separate process. The page redirects to `/admin`, which refreshes every 5 seconds while a job runs and shows `log.txt`.
+3. **The runner.** It lowers its own priority (`os.nice(10)`) so scanning stays quick, then runs each step as `python -m riftbound_card_db.cli ...`, in order, appending to `log.txt`, and stops at the first failing step. It writes `exit_code` and `finished_at` into `job.json`.
+4. **Step 1, train.** `train-identifier` simulates photos of every card, trains the layer on frozen CLIP vectors, and saves the candidate to `data/identifier_runs/`. It does not touch `models/`.
+5. **Steps 2 and 3, evaluate twice.** `evaluate-real` runs once on the model in use (writing `installed.json` into the job folder) and once with `--head <candidate>` (writing `candidate.json`). Each file records the photos and scans scored, the results, and the sha256 of the model files.
+6. **Step 4, figures.** `figures` redraws the PNGs in `data/figures/`, including the new-vs-in-use chart. A figure with missing input says why it was skipped.
+7. **The comparison.** `admin/compare.py::compare` reads the two JSON files into rows (cards found, names right, held-out scans right). `no_loss` is true only if the new model is at least as good on every row and both runs scored the same totals.
+8. **The Install gate.** The Install button is shown only when `no_loss` is true. `POST /admin/install` calls `install_candidate`, which refuses if a job is running, the job is not a finished training job, the comparison shows a loss, the models in use changed since the comparison (stale), or the candidate file no longer matches its recorded hash. Otherwise it copies the file to a temporary name, checks the hash, renames it into place, and tells the scanner to `reload()` so the web app uses it without a restart. The admin must still commit the file under `models/` by hand.
 
 ---
 

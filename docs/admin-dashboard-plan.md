@@ -1,6 +1,6 @@
 # Admin dashboard plan
 
-Status: **designed 2026-11-17, nothing built.**
+Status: **built 2026-11-17.**
 
 ## Why
 
@@ -173,3 +173,15 @@ each with its expected duration) → Job log → Candidate comparison + Install.
 
 Exact page layout within the design system, log refresh interval, scan-crop weighting
 (commented), how `figures` styles axes, test structure.
+
+## Changes during the build
+
+- The scan split is per scan, by a hash of the scan id, so a scan stays on the same side
+  (training or held-out) as more scans are added.
+- Install refuses a stale comparison (the models in use changed since it was measured),
+  a running job, and runs that measured different photos or scans (different totals).
+- Install copies to a temporary file next to the destination, checks its sha256, then
+  renames it into place, so the app never sees half a file.
+- A figure whose input is missing or damaged is skipped on its own, and the page shows the
+  reason (`skipped: ...`) instead of an error.
+- The job runner checks that a job is alive by reading `/proc`, so jobs need Linux or WSL.
