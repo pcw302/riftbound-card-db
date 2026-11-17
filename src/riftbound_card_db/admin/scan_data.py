@@ -36,14 +36,17 @@ def load_scan_crops(records: list[ConfirmedScanCard], scans_dir: Path) -> tuple[
     (or can't be decoded) is counted, not raised; callers print `skipped N scan card(s): photo missing`."""
     crops: list[ScanCrop] = []
     skipped = 0
-    photos: dict[str, np.ndarray] = {}  # a photo usually holds several cards: open it once
+    # Records come ordered by scan, so only the current photo is needed: keep just the last
+    # one decoded (a 12 MP photo is ~36 MB as an array; keeping them all would grow with use).
+    current_file: str | None = None
+    photo = np.empty(0)
     for record in records:
-        if record.photo_file not in photos:
+        if record.photo_file != current_file:
+            current_file = record.photo_file
             try:
-                photos[record.photo_file] = np.asarray(load_photo(scans_dir / record.photo_file)[0].convert("RGB"))
+                photo = np.asarray(load_photo(scans_dir / record.photo_file)[0].convert("RGB"))
             except PipelineError:  # missing file, or one that can't be decoded: this scan can't be used
-                photos[record.photo_file] = np.empty(0)
-        photo = photos[record.photo_file]
+                photo = np.empty(0)
         if photo.size == 0:
             skipped += 1
             continue
@@ -71,7 +74,7 @@ def split_by_scan(
 class ScanBenchmark:
     cards: int  # held-out cards scored
     right: int  # of those, how many the picture search got right
-    skipped: int  # confirmed cards left out because their photo is missing
+    skipped: int  # confirmed cards (across ALL confirmed scans, not only the held-out ones) left out because their photo is missing
 
 
 def run_scan_benchmark(validation: list[ScanCrop], index: Index, embedder: ImageEmbedder, skipped: int = 0) -> ScanBenchmark:
