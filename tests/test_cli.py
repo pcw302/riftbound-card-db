@@ -6,11 +6,13 @@ real data/ folder and no AI model is loaded.
 
 from pathlib import Path
 
+import httpx
 import pytest
 
-from conftest import make_card, write_raw
+from conftest import BASE_SET, make_card, write_raw
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
+from riftbound_card_db.cli import catalog as cli_catalog
 from riftbound_card_db.cli import main
 from riftbound_card_db.collection import db
 
@@ -293,3 +295,45 @@ def test_train_identifier_with_scans_needs_confirmed_scans(data_dir: Path, capsy
     out = capsys.readouterr()
     assert "No confirmed scans to train on." in out.out + out.err
     assert "without --with-scans" in out.out + out.err
+
+
+def fake_sets_api(monkeypatch: pytest.MonkeyPatch, sets: list[dict[str, object]]) -> None:
+    """Make check-sets talk to a fake /sets endpoint instead of the network."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"items": sets, "total": len(sets), "page": 1, "size": 100, "pages": 1})
+
+    monkeypatch.setattr(
+        cli_catalog, "make_client",
+        lambda: httpx.Client(base_url="https://fake", transport=httpx.MockTransport(handler)),
+    )
+
+
+def test_check_sets_names_a_new_set(
+    data_dir: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_sets_api(monkeypatch, [BASE_SET, {**BASE_SET, "set_id": "RAD", "name": "Radiance"}])
+    assert run(data_dir, "check-sets") == 0
+    assert "New in the API: RAD (Radiance). Run `update`" in capsys.readouterr().out
+
+
+def test_check_sets_when_nothing_is_new(
+    data_dir: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_sets_api(monkeypatch, [BASE_SET])
+    assert run(data_dir, "check-sets") == 0
+    assert "No new sets: the catalog has all 1." in capsys.readouterr().out
+
+
+def test_check_sets_mentions_a_set_the_api_dropped(
+    data_dir: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_sets_api(monkeypatch, [{**BASE_SET, "set_id": "RAD", "name": "Radiance"}])
+    run(data_dir, "check-sets")
+    assert "no longer listed by the API: TST" in capsys.readouterr().out
+
+
+def test_check_sets_needs_a_catalog(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(tmp_path / "empty", "check-sets") == 1
+    captured = capsys.readouterr()
+    assert "Run `uv run riftbound-card-db update` first." in captured.err + captured.out

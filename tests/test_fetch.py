@@ -11,7 +11,7 @@ import pytest
 
 from conftest import BASE_SET, make_card
 from riftbound_card_db.catalog.checks import validate_raw
-from riftbound_card_db.catalog.fetch import API_URL, fetch_catalog
+from riftbound_card_db.catalog.fetch import API_URL, api_set_ids, fetch_catalog
 from riftbound_card_db.errors import PipelineError
 
 
@@ -75,3 +75,15 @@ def test_wrong_types_in_response(tmp_path: Path) -> None:
 
     with pytest.raises(PipelineError, match="'pages'/'total' numbers"):
         fetch_catalog(tmp_path, client_for(text_instead_of_numbers))
+
+
+def test_api_set_ids_maps_id_to_name() -> None:
+    assert api_set_ids(client_for(fake_api([]))) == {"TST": "Test Set"}
+
+
+def test_api_set_ids_offline_is_a_pipeline_error() -> None:
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no network")
+
+    with pytest.raises(PipelineError):
+        api_set_ids(client_for(down))

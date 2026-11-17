@@ -61,13 +61,21 @@ def fetch_all_pages(client: httpx.Client, path: str, params: dict[str, str] | No
         page += 1
 
 
+def make_client() -> httpx.Client:
+    """The API client. retries=3 retries failed connections (not HTTP error codes)."""
+    return httpx.Client(base_url=API_URL, timeout=30, transport=httpx.HTTPTransport(retries=3))
+
+
+def api_set_ids(client: httpx.Client) -> dict[str, str]:
+    """The sets the API lists now, as {set_id: name}. One small request; downloads no cards."""
+    items = fetch_all_pages(client, "/sets")["items"]
+    return {str(item["set_id"]): str(item.get("name", item["set_id"])) for item in items}
+
+
 def fetch_catalog(raw_root: Path, client: httpx.Client | None = None) -> Path:
     """Fetch cards and sets into a new folder raw_root/<UTC timestamp>/ and return it."""
     if client is None:
-        # retries=3 retries failed connections (not HTTP error codes).
-        client = httpx.Client(
-            base_url=API_URL, timeout=30, transport=httpx.HTTPTransport(retries=3)
-        )
+        client = make_client()
     with client:
         # A fixed sort order keeps pages from shifting while we page through them.
         cards = fetch_all_pages(client, "/cards", {"sort": "public_code"})

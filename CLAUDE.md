@@ -38,6 +38,7 @@ uv sync                                        # install
 uv run riftbound-card-db update                # fetch -> validate -> build catalog.db -> images -> index
 uv run riftbound-card-db update --source snapshot --catalog-only   # fully offline
 uv run riftbound-card-db fetch | validate | build | index   # the steps of update, one at a time
+uv run riftbound-card-db check-sets              # ask the API if it lists sets the catalog lacks (also an admin button)
 uv run pytest                                  # all tests (no network or model needed)
 uv run mypy                                    # type-check src/ and tests/
 uv run riftbound-card-db evaluate              # accuracy benchmark (~1.5 min, needs the index)
@@ -82,6 +83,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
 
 - `cli/` package: `__init__.py` holds the parser, the `COMMANDS` table and `main` (entry point `riftbound_card_db.cli:main`); commands live in `catalog.py`, `collection.py`, `vision.py` and `web.py`; `common.py` has `acting_users` (viewer = --user, owner = --owner or --user), `make_detector` and `make_reader`. Commands are `cmd_x(args, paths)`. Commands catch `PipelineError` (`errors.py`) and print the message and suggested fix, then exit with code 1. Any new failure should raise `PipelineError(message, fix)`.
 - `catalog/fetch.py` downloads from the API into `data/raw/<UTC ts>/{cards,sets,manifest}.json`.
+  - `api_set_ids(client)` (one `/sets` request, no cards) backs `check-sets`, which compares it with `sets.set_id` in `catalog.db` and names new sets; `make_client()` builds the client (tests swap it). Never called on page load.
   - Raw folders are never edited, and later stages read only from them, which is what makes builds reproducible.
   - Pages are requested with `sort=public_code` so they don't shift during paging.
   - The page size is capped at 100 by the API.

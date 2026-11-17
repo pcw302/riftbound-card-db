@@ -16,6 +16,7 @@ from pathlib import Path
 
 from riftbound_card_db.cli.catalog import (
     cmd_build,
+    cmd_check_sets,
     cmd_fetch,
     cmd_index,
     cmd_prices,
@@ -84,6 +85,8 @@ def make_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("prices", help="download today's TCGplayer market prices (from tcgcsv.com)")
     p.add_argument("--allow-shrink", action="store_true", help="accept a price list much shorter than the current one")
+
+    sub.add_parser("check-sets", help="ask the API whether it lists sets the catalog doesn't have yet")
 
     p = sub.add_parser("evaluate", help="measure detection and identification accuracy on simulated photos")
     p.add_argument("--samples", type=positive_int, default=300, help="number of simulated photos (default: 300)")
@@ -191,6 +194,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, DataPaths], object]] = {
     "index": cmd_index,
     "update": cmd_update,
     "prices": cmd_prices,
+    "check-sets": cmd_check_sets,
     "evaluate": cmd_evaluate,
     "evaluate-real": cmd_evaluate_real,
     "figures": cmd_figures,

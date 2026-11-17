@@ -1,12 +1,13 @@
 """Catalog commands: fetch, validate, build, index, update and prices."""
 
 import argparse
+import sqlite3
 import time
 from pathlib import Path
 
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import Catalog, validate_raw
-from riftbound_card_db.catalog.fetch import fetch_catalog
+from riftbound_card_db.catalog.fetch import api_set_ids, fetch_catalog, make_client
 from riftbound_card_db.catalog.images import download_images
 from riftbound_card_db.catalog.prices import build_prices, fetch_prices
 from riftbound_card_db.errors import PipelineError
@@ -88,3 +89,26 @@ def cmd_prices(args: argparse.Namespace, paths: DataPaths) -> None:
     raw_dir = fetch_prices(paths.raw_prices)
     count = build_prices(raw_dir, paths.prices_db, allow_shrink=args.allow_shrink)
     print(f"Saved {count} prices to {paths.prices_db} (raw files in {raw_dir}).")
+
+
+def cmd_check_sets(args: argparse.Namespace, paths: DataPaths) -> None:
+    """Say whether the API lists sets the catalog lacks. The only place (besides fetch) that asks the API."""
+    if not paths.catalog_db.is_file():
+        raise PipelineError(f"No catalog found at {paths.catalog_db}.", "Run `uv run riftbound-card-db update` first.")
+    con = sqlite3.connect(paths.catalog_db)
+    try:
+        ours = {str(i) for (i,) in con.execute("SELECT set_id FROM sets")}
+    finally:
+        con.close()
+    # make_client is looked up here at call time, so a test can swap in a fake API.
+    with make_client() as client:
+        theirs = api_set_ids(client)
+    new = sorted(set(theirs) - ours)
+    gone = sorted(ours - set(theirs))
+    if new:
+        named = ", ".join(f"{i} ({theirs[i]})" for i in new)
+        print(f"New in the API: {named}. Run `update` (or Update on the admin page) to add them.")
+    else:
+        print(f"No new sets: the catalog has all {len(ours)}.")
+    if gone:
+        print(f"In the catalog but no longer listed by the API: {', '.join(gone)}.")
