@@ -76,6 +76,23 @@ def read_real(st: State) -> stats.RealSummary | None:
     return None if found is None else stats.real_summary(*found)
 
 
+def update_since_start(st: State) -> bool:
+    """Did an `update` job finish after this web app started? The scanner loaded the catalog,
+    index and card names at start-up, so it doesn't know the new cards until a restart.
+    (Reloading them from the page instead would mean noticing, on some page load, that a
+    job in another process finished; a restart is simpler and says plainly what happens.)"""
+    if st.scanner is None:
+        return False  # scanning is off: nothing loaded, nothing to restart for
+    for job in jobs.all_jobs(st.paths):
+        if job.kind == "update" and jobs.job_state(job) == "finished" and job.finished_at:
+            try:
+                # finished_at is to the second (jobs.now), so compare whole seconds.
+                return datetime.fromisoformat(job.finished_at) >= st.started_at.replace(microsecond=0)
+            except ValueError:
+                return False
+    return False
+
+
 def admin_page(
     request: Request, st: State, user: User, con: sqlite3.Connection, error: str | None = None, status_code: int = 200,
     installed: str | None = None, loaded: bool = False,
@@ -119,6 +136,7 @@ def admin_page(
         job_state=None if shown is None else jobs.job_state(shown),
         log=None if shown is None else jobs.read_log(st.paths, shown.id),
         trained=trained,
+        restart_for_update=update_since_start(st),
         comparison=comparison,
         comparison_error=comparison_error,
         # Only for a usable no-loss comparison: whether Install is offered, or why not.

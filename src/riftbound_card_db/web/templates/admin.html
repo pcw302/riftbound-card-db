@@ -12,6 +12,9 @@
   {% if installed_file %}<div class="banner added" role="status"><span class="small">New model installed{% if loaded %} and loaded{% endif %}.
     Commit models/{{ installed_file }} with these numbers in the message (CLAUDE.md).</span></div>{% endif %}
 
+  {% if restart_for_update %}<div class="banner added" role="status"><span class="small">The catalog was updated.
+    Restart the web app so scanning knows the new cards.</span></div>{% endif %}
+
   {# --- Status strip: data, models in use, running job --- #}
   <section class="panel admin-status" aria-label="Status">
     <div>

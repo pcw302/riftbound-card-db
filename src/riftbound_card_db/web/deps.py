@@ -9,7 +9,8 @@ share one sign-in check and one permission check.
 import sqlite3
 import zlib
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -40,6 +41,9 @@ class AppState:
     paths: DataPaths
     login: LoginProvider
     scanner: Scanner | None  # the loaded recognition models; None = scanning unavailable
+    # When this app was made, i.e. when the scanner loaded the catalog and index: an `update`
+    # that finished later isn't known to scanning until a restart (the admin page says so).
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
 def app_state(request: Request) -> AppState:

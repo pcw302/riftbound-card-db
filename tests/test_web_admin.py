@@ -439,3 +439,31 @@ def test_damaged_result_files_only_break_their_own_section(admin: TestClient, tm
     assert r.status_code == 200
     assert r.text.count('class="panel error-box"') == 4
     assert 'action="/admin/jobs/stop"' in r.text and "Redraw figures" in r.text
+
+
+def finished_update(paths: DataPaths, finished_at: str) -> None:
+    folder = paths.admin_jobs / "20261117T090000Z"
+    folder.mkdir(parents=True)
+    jobs.write_job(folder, jobs.Job("20261117T090000Z", "update", "alex", "2026-11-17T09:00:00+00:00", None,
+                                    finished_at, 0, 2))
+
+
+def test_finished_update_asks_for_a_restart(tmp_path: Path, google: FakeGoogle, con: sqlite3.Connection) -> None:
+    """The scanner loaded the catalog and index at start-up; an update since then needs a restart.
+    An update from before this start, or no scanner loaded at all, needs none."""
+    with_scanner = TestClient(create_app(make_config(tmp_path), login=google, scanner=ReloadRecorder()))
+    sign_in(with_scanner)
+    db.set_admin(con, "alex", True)
+    finished_update(DataPaths(tmp_path), jobs.now())
+    assert "Restart the web app so scanning knows the new cards." in with_scanner.get("/admin").text
+    without_scanner = TestClient(create_app(make_config(tmp_path), login=google))
+    sign_in(without_scanner)
+    assert "Restart the web app" not in without_scanner.get("/admin").text
+
+
+def test_update_from_before_this_start_asks_nothing(tmp_path: Path, google: FakeGoogle, con: sqlite3.Connection) -> None:
+    client = TestClient(create_app(make_config(tmp_path), login=google, scanner=ReloadRecorder()))
+    sign_in(client)
+    db.set_admin(con, "alex", True)
+    finished_update(DataPaths(tmp_path), "2020-01-01T00:00:00+00:00")
+    assert "Restart the web app" not in client.get("/admin").text
