@@ -125,3 +125,180 @@ textarea:focus-visible { outline: 2px solid var(--accent-hover); outline-offset:
 .install-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-3); }
 .figure-card { margin: 0; }
 .figure-card img { width: 100%; height: auto; border-radius: var(--radius-sm); border: 1px solid var(--border); display: block; }
+
+/* Trading Page Styles */
+.trade-start {
+  margin-bottom: var(--space-4);
+}
+
+.trade-start summary {
+  list-style: none;
+}
+
+.trade-start summary::-webkit-details-marker {
+  display: none;
+}
+
+.trade-picker {
+  margin-top: var(--space-3);
+}
+
+.trade-picker h2 {
+  margin: 0 0 var(--space-2);
+}
+
+.trade-picker p {
+  margin: 0;
+}
+
+.trade-heading,
+.trade-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.trade-heading {
+  justify-content: space-between;
+}
+
+.trading {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.trading > *,
+.trade-columns > * {
+  min-width: 0;
+}
+
+.trading h1 {
+  margin-top: var(--space-2);
+}
+
+.trading .trade-heading p {
+  margin-bottom: 0;
+}
+
+.trade-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.trade-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  border-top: 3px solid var(--accent);
+}
+
+.trade-side[data-side="demand"] {
+  border-top-color: var(--text-muted);
+}
+
+.trade-inventory {
+  max-height: 32rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.trade-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.trade-card[hidden] {
+  display: none;
+}
+
+.trade-card .grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.trade-card:focus-within {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+
+.trade-card input {
+  min-height: 44px;
+}
+
+.trade-review {
+  margin-top: var(--space-4);
+}
+
+.trade-review > p {
+  margin: var(--space-4) 0 0;
+}
+
+.trade-exchange {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  background: var(--surface-2);
+  border-radius: var(--radius-md);
+}
+
+.trade-panel li,
+.trade-review li {
+  overflow-wrap: anywhere;
+}
+
+.trade-submit {
+  position: sticky;
+  bottom: var(--space-3);
+  z-index: 5;
+  margin-top: var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+}
+
+@media (max-width: 767px) {
+  .trade-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .trade-submit {
+    bottom: 68px;
+  }
+
+  .trade-inventory {
+    max-height: 24rem;
+  }
+}
+
+/* More vertical breathing room between trading panels. */
+.trading {
+  row-gap: var(--space-6); /* 32px between major sections */
+}
+
+.trading > .stack > * + * {
+  margin-top: var(--space-5); /* 24px between trade boxes */
+}
+
+#trade-form {
+  display: grid;
+  row-gap: var(--space-5);
+}
+
+/* Grid gap now handles these spaces; avoid doubling them. */
+#trade-form > .trade-review,
+#trade-form > .trade-submit {
+  margin-top: 0;
+}
+
+/* Space between the collection panels when stacked on mobile. */
+#trade-form > .trade-columns {
+  row-gap: var(--space-5);
+}

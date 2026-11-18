@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Trades · Riftdex{% endblock %}
+{% block body %}
+<main class="container trading">
+  <header class="trade-heading">
+    <div>
+      <h1>Trades</h1>
+      <p class="muted">Exchange cards and keep both collections up to date.</p>
+    </div>
+    <span class="badge warn">
+      {{ trades|selectattr("status", "equalto", "pending")|list|length }} pending
+    </span>
+  </header>
+
+  {% if error %}
+  <div class="panel error-box" role="alert">{{ error }}</div>
+  {% elif sent %}
+  <div class="panel" role="status">
+    Proposal sent. Your cards stay in your collection until it is accepted.
+  </div>
+  {% endif %}
+
+  <section class="panel">
+    <h2>Start a trade</h2>
+    <p class="small muted">Choose a player who has shared their collection with you.</p>
+    <div class="trade-actions">
+      {% for player in players %}
+      <a class="btn"
+         href="{{ url_for('new_trade', recipient_name=player.name) }}">
+        {{ player.name }} →
+      </a>
+      {% else %}
+      <p class="muted">
+        No players available yet. Ask a friend to share their collection
+        with you from Settings.
+      </p>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% for group_status, heading in [
+      ("pending", "Awaiting a response"),
+      ("history", "Trade history")
+  ] %}
+  {% if group_status == "pending" %}
+    {% set group = trades|selectattr("status", "equalto", "pending")|list %}
+  {% else %}
+    {% set group = trades|rejectattr("status", "equalto", "pending")|list %}
+  {% endif %}
+
+  <section class="stack">
+    <h2>{{ heading }}</h2>
+    {% for trade in group %}
+    <article class="panel trade-panel">
+      <header class="trade-heading">
+        <div>
+          <h2>
+            {% if trade.incoming %}From {{ trade.requester_name }}
+            {% else %}To {{ trade.recipient_name }}{% endif %}
+          </h2>
+          <p class="small muted">
+            Trade #{{ trade.id }} · {{ trade.created_at[:10] }}
+          </p>
+        </div>
+        <span class="badge {{ 'ok' if trade.status == 'accepted'
+                          else 'warn' if trade.status == 'pending' else 'view' }}">
+          {{ trade.status|capitalize }}
+        </span>
+      </header>
+
+      <div class="trade-columns trade-exchange">
+        {% for label, side in [
+          ("You give", "demand" if trade.incoming else "offer"),
+          ("You receive", "offer" if trade.incoming else "demand")
+        ] %}
+        <div>
+          <h3 class="small muted">{{ label }}</h3>
+          <ul class="plain">
+            {% for item in trade.items|selectattr("side", "equalto", side) %}
+            {% set card = cards.get(item.card_id) %}
+            <li>
+              <b>{{ item.quantity }} × {{ card.name if card else item.card_id }}</b>
+              <span class="small muted">· {{ item.finish|capitalize }}</span>
+            </li>
+            {% else %}
+            <li class="small muted">No cards</li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endfor %}
+      </div>
+
+      {% if trade.status == "pending" %}
+        {% if trade.incoming %}
+        <div class="trade-actions">
+          <form method="post" action="{{ url_for('accept', trade_id=trade.id) }}">
+            <button class="btn primary" type="submit">Accept trade</button>
+          </form>
+          <form method="post" action="{{ url_for('decline', trade_id=trade.id) }}">
+            <button class="btn danger" type="submit">Decline</button>
+          </form>
+        </div>
+        {% else %}
+        <p class="small muted">Waiting for {{ trade.recipient_name }} to respond.</p>
+        {% endif %}
+      {% endif %}
+    </article>
+    {% else %}
+    <p class="muted">
+      {{ "No pending trades." if group_status == "pending"
+         else "Completed trades will appear here." }}
+    </p>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</main>
+{% endblock %}
