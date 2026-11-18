@@ -102,7 +102,8 @@ never detector training.
   `data/real_photos/` **plus held-out scans** (below), because 2 photos / 9 cards alone is
   too small to judge. More real photos are coming (week of 2026-11-17); add them to
   `data/real_photos/labels.json` and the gate gets stronger with no code change.
-- **Install** appears only when the candidate is not worse on names right and cards found.
+- **Install** appears only when the candidate is not worse on names right and cards found
+  (and, added during the build, has no more false finds: see below).
   Installing copies the file (`install_head` / `install_detector`) and reloads the
   web app's `ModelScanner` in place under its existing lock, so no restart is needed.
 - The commit rule still applies: installing on one machine doesn't commit the model. The
@@ -176,6 +177,9 @@ Exact page layout within the design system, log refresh interval, scan-crop weig
 
 ## Changes during the build
 
+- "Cards found" counted things that aren't cards (on the real photos: 11 found for 9
+  cards), so a detector that found more junk passed as no loss. Found is now capped at each
+  photo's own card count and the extra are a "False finds" row where fewer is better.
 - Figures (2026-11-17, after trying the dashboard): the six planned figures said little, so
   there are two: accuracy over time (real photos with counts, held-out scans, simulated top-1,
   and where the models in use changed) and the new model vs the one in use (counts, difference

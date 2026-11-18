@@ -80,6 +80,7 @@
       {% elif real %}
       <div class="stats">
         <div class="stat"><b>{{ real.found }}/{{ real.expected }}</b><span>cards found</span></div>
+        <div class="stat"><b>{{ real.false_finds }}</b><span>false finds (not cards)</span></div>
         <div class="stat"><b>{{ real.right }}/{{ real.labelled }}{% if real.labelled %} ({{ pct(real.right / real.labelled) }}){% endif %}</b><span>names right</span></div>
       </div>
       {% if real.scans %}<p>Held-out scans: <b>{{ real.scans.right }}/{{ real.scans.cards }}</b> right, {{ real.scans.skipped }} skipped.</p>{% endif %}
@@ -160,7 +161,7 @@
       {% elif comparison %}
       <table class="admin-table">
         <thead><tr><th></th><th>In use</th><th>New</th></tr></thead>
-        <tbody>{% for r in comparison.rows %}<tr><td>{{ r.name }}</td><td>{{ r.installed }}/{{ r.installed_total }}</td><td>{{ r.candidate }}/{{ r.candidate_total }}</td></tr>{% endfor %}</tbody>
+        <tbody>{% for r in comparison.rows %}{% if r.lower_is_better %}<tr><td>{{ r.name }} <span class="small muted">(fewer is better)</span></td><td>{{ r.installed }}</td><td>{{ r.candidate }}</td></tr>{% else %}<tr><td>{{ r.name }}</td><td>{{ r.installed }}/{{ r.installed_total }}</td><td>{{ r.candidate }}/{{ r.candidate_total }}</td></tr>{% endif %}{% endfor %}</tbody>
       </table>
       {% if comparison.problem %}
       <p><span class="badge warn">Not comparable</span> {{ comparison.problem }} Train again.</p>

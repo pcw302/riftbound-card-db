@@ -30,18 +30,33 @@ def write(job: Path, installed: JsonObject, candidate: JsonObject) -> Path:
 def test_compare_no_loss(tmp_path: Path) -> None:
     c = compare(write(tmp_path / "job", result(9, 7, 4), result(9, 8, 5)))
     assert c is not None and c.no_loss
-    assert c.rows == [Row("Cards found", 9, 10, 9, 10), Row("Names right", 7, 8, 8, 8),
-                      Row("Held-out scans right", 4, 6, 5, 6)]
+    assert c.rows == [Row("Cards found", 9, 10, 9, 10), Row("False finds", 0, 10, 0, 10, lower_is_better=True),
+                      Row("Names right", 7, 8, 8, 8), Row("Held-out scans right", 4, 6, 5, 6)]
     assert c.problem is None
 
 
 def test_compare_loss(tmp_path: Path) -> None:
     worse_names = compare(write(tmp_path / "a", result(9, 7), result(10, 6)))
     assert worse_names is not None and not worse_names.no_loss
-    assert [row.name for row in worse_names.rows] == ["Cards found", "Names right"]  # no scans measured: no row
+    assert [row.name for row in worse_names.rows] == ["Cards found", "False finds", "Names right"]  # no scans: no row
     assert worse_names.worse() == ["Names right"]
     worse_scans = compare(write(tmp_path / "b", result(9, 7, 5), result(9, 7, 4)))
     assert worse_scans is not None and not worse_scans.no_loss
+
+
+def test_finding_more_than_is_there_is_not_better(tmp_path: Path) -> None:
+    """A false find (something that isn't a card) used to count as "found", so a detector that
+    found more junk passed as no loss. Found is capped at the photo's cards; extras are false finds."""
+    c = compare(write(tmp_path / "job", result(10, 7), result(12, 7)))
+    assert c is not None
+    assert c.rows[0] == Row("Cards found", 10, 10, 10, 10)
+    assert c.rows[1] == Row("False finds", 0, 10, 2, 10, lower_is_better=True)
+    assert not c.no_loss and c.worse() == ["False finds"]
+
+
+def test_fewer_false_finds_is_no_loss(tmp_path: Path) -> None:
+    c = compare(write(tmp_path / "job", result(11, 7), result(10, 7)))
+    assert c is not None and c.no_loss and c.rows[1] == Row("False finds", 1, 10, 0, 10, lower_is_better=True)
 
 
 def test_compare_needs_both_results(tmp_path: Path) -> None:

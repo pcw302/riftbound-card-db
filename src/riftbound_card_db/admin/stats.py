@@ -64,7 +64,8 @@ def latest_json(folder: Path, pattern: str) -> tuple[Path, JsonObject] | None:
 @dataclass(frozen=True)
 class RealSummary:
     date: str  # from the file name's UTC stamp, e.g. "2026-11-17"
-    found: int  # cards the detector found
+    found: int  # cards found, at most each photo's own count: a false find doesn't count
+    false_finds: int  # things found beyond each photo's card count (not cards)
     expected: int
     right: int  # names right
     labelled: int
@@ -80,7 +81,11 @@ def real_summary(file_name: str, data: JsonObject) -> RealSummary:
     date = f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]}" if stamp.isdigit() else file_name
     return RealSummary(
         date=date,
-        found=sum(p["found_cards"] for p in photos),
+        # Per photo, finding more than were there can't make up for a missed card elsewhere:
+        # the extra are false finds. (Without per-card outlines this can't tell a false find
+        # that hides a miss in the same photo; it is the best the saved counts allow.)
+        found=sum(min(p["found_cards"], p["expected_cards"]) for p in photos),
+        false_finds=sum(max(p["found_cards"] - p["expected_cards"], 0) for p in photos),
         expected=sum(p["expected_cards"] for p in photos),
         right=sum(p["names_right"] for p in photos),
         labelled=sum(p["labelled"] for p in photos),

@@ -68,6 +68,7 @@ class Row:
     installed_total: int  # ...out of this many
     candidate: int
     candidate_total: int
+    lower_is_better: bool = False  # False finds: fewer is better
 
 
 @dataclass(frozen=True)
@@ -80,10 +81,11 @@ class Comparison:
     @property
     def no_loss(self) -> bool:
         """The candidate is at least as good on every row, measured on the same things."""
-        return self.problem is None and all(r.candidate >= r.installed for r in self.rows)
+        return self.problem is None and not self.worse()
 
     def worse(self) -> list[str]:
-        return [r.name for r in self.rows if r.candidate < r.installed]
+        return [r.name for r in self.rows
+                if (r.candidate > r.installed if r.lower_is_better else r.candidate < r.installed)]
 
 
 DIFFERENT_RUNS = "The two runs measured different photos or scans."
@@ -102,7 +104,9 @@ def compare(job_dir: Path) -> Comparison | None:
     try:
         old, new = real_summary(files[0].name, installed), real_summary(files[1].name, candidate)
         # Raw counts, not shares: "7/8" is easier to check by hand than 87.5%.
+        # False finds are out of the same card count, so a different photo set shows as different totals.
         rows = [Row("Cards found", old.found, old.expected, new.found, new.expected),
+                Row("False finds", old.false_finds, old.expected, new.false_finds, new.expected, lower_is_better=True),
                 Row("Names right", old.right, old.labelled, new.right, new.labelled)]
         if old.scans and new.scans:  # only measured when there are confirmed scans
             rows.append(Row("Held-out scans right", int(old.scans["right"]), int(old.scans["cards"]),

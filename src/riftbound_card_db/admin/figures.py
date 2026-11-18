@@ -192,9 +192,11 @@ def new_vs_in_use(paths: DataPaths, colours: dict[str, str]) -> Any:
     ):
         bars = ax.barh([i + offset for i in y], [a / b if b else 0.0 for a, b in zip(right, total)], height,
                        color=colours[colour], label=label)
-        ax.bar_label(bars, labels=[f" {a}/{b}" for a, b in zip(right, total)], color=colours["text"], fontsize=8)
-    ax.set_yticks(y, [f"{r.name}  ({r.candidate - r.installed:+d})" for r in rows])
-    # "Cards found" can pass 100% (a false find counts as found), so the axis grows to show it.
+        ax.bar_label(bars, labels=[f" {a}" if r.lower_is_better else f" {a}/{b}" for r, a, b in zip(rows, right, total)],
+                     color=colours["text"], fontsize=8)
+    ax.set_yticks(y, [f"{r.name}{' (fewer is better)' if r.lower_is_better else ''}  ({r.candidate - r.installed:+d})"
+                      for r in rows])
+    # Shares stay at or below 100% (found is capped at the cards there), but keep room for the labels.
     shares = [r.installed / r.installed_total for r in rows if r.installed_total] + \
         [r.candidate / r.candidate_total for r in rows if r.candidate_total]
     ax.set_xlim(0, max([1.0, *shares]) + 0.15)

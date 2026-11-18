@@ -90,7 +90,8 @@ def test_admin_page_shows_every_results_section(alex: TestClient, con: sqlite3.C
     (paths.detector_runs / "card_detector" / "results.csv").write_text(
         "epoch, metrics/mAP50-95(B)\n1, 0.5\n2, 0.8123\n", encoding="utf-8")
     result = PhotoResult(photo="a.jpg", expected_cards=10, found_cards=9, labelled=8, names_right=7, wrong=["Lux"], seconds=1.0)
-    save_real_results([result], {"cards": 6, "right": 5, "skipped": 1}, {"head": "/m/my_head.npy", "detector": "classic"},
+    extra = PhotoResult(photo="b.jpg", expected_cards=2, found_cards=4, labelled=0, names_right=0, wrong=[], seconds=1.0)
+    save_real_results([result, extra], {"cards": 6, "right": 5, "skipped": 1}, {"head": "/m/my_head.npy", "detector": "classic"},
                       paths.benchmarks_real / "20261117T083000Z.json")
 
     r = alex.get("/admin")
@@ -98,7 +99,9 @@ def test_admin_page_shows_every_results_section(alex: TestClient, con: sqlite3.C
     assert "98.8%" in r.text  # simulated top-1
     assert "60.0%" in r.text  # identifier, trained cards after
     assert "0.812" in r.text  # detector training
-    assert "9/10" in r.text and "7/8 (87.5%)" in r.text  # real photos: found / expected, right / labelled
+    # real photos: found / expected (b.jpg's 2 extra are false finds, not found cards), right / labelled
+    assert "11/12" in r.text and "7/8 (87.5%)" in r.text
+    assert "false finds (not cards)" in r.text
     assert "2026-11-17" in r.text and "my_head.npy" in r.text and "classic" in r.text
     assert "Held-out scans" in r.text and "5/6" in r.text
 

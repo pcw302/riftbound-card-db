@@ -165,3 +165,17 @@ def test_old_figure_files_are_removed(tmp_path: Path) -> None:
     (paths.figures / "scans-by-week.png").write_bytes(PNG)  # from the six figures this replaced
     make_figures(paths)
     assert not (paths.figures / "scans-by-week.png").exists()
+
+
+def test_false_finds_row_says_fewer_is_better(tmp_path: Path) -> None:
+    paths = DataPaths(tmp_path / "data")
+    folder = training_job(paths, "20261117T090000Z", running=False)
+    for name, found in (("installed.json", 11), ("candidate.json", 12)):  # 10 cards in the photo
+        photo = {"photo": "a.jpg", "expected_cards": 10, "found_cards": found, "labelled": 8, "names_right": 8,
+                 "wrong": [], "seconds": 1.0}
+        (folder / name).write_text(json.dumps({"models": {}, "photos": [photo], "scans": None}))
+    fig = new_vs_in_use(paths, read_colours())
+    drawn = texts(fig)
+    close(fig)
+    assert "False finds (fewer is better)  (+1)" in drawn
+    assert "Worse on false finds: not installable" in drawn
