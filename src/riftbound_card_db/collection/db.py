@@ -147,6 +147,38 @@ CREATE INDEX imports_user ON imports(user_id, created_at);
 
 SCHEMA_V6 = "ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;"
 
+SCHEMA_V7 = """
+CREATE TABLE trade_requests(
+    id  INTEGER PRIMARY KEY,
+
+    requester_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recipient_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+
+    status      TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'accepted', 'declined')),
+    created_at  TEXT NOT NULL,
+    resolved_at TEXT,
+
+    CHECK (requester_id <> recipient_id),
+    CHECK ((status = 'pending') = (resolved_at IS NULL))
+);
+
+CREATE TABLE trade_request_items (
+    trade_id    INTEGER NOT NULL REFERENCES trade_requests(id) ON DELETE CASCADE,
+    
+    side    TEXT NOT NULL CHECK (side IN ('offer', 'demand')),
+    card_id TEXT NOT NULL,
+
+    finish      TEXT NOT NULL CHECK (finish IN ('normal', 'foil')),
+    quantity    INTEGER NOT NULL CHECK (quantity > 0),
+
+    PRIMARY KEY (trade_id, side, card_id, finish)
+);
+
+CREATE INDEX trade_requests_recipient ON trade_requests(recipient_id, id);
+CREATE INDEX trade_requests_requester ON trade_requests(requester_id, id);
+"""
+
 # MIGRATIONS[i] is the SQL that upgrades a database from version i to i + 1.
 # Never edit an existing step (databases out there already ran it); add a new one.
 MIGRATIONS: list[str] = [
@@ -156,6 +188,7 @@ MIGRATIONS: list[str] = [
     SCHEMA_V4,  # 3 -> 4: collection_entries.finish and scan_cards.chosen_finish (Normal / Foil)
     SCHEMA_V5,  # 4 -> 5: imports and import_cards, for bulk add and its undo
     SCHEMA_V6,  # 5 -> 6: users.is_admin, for the admin dashboard
+    SCHEMA_V7,  # 6 -> 7: player trade requests
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
