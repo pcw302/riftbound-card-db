@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block title %}Trade with {{ recipient_name }} · Riftdex{% endblock %}
+{% block body %}
+<main class="container trading">
+  <a href="/trades" class="small">← All trades</a>
+  <header class="trade-heading">
+    <div>
+      <h1>Build a trade</h1>
+      <p class="muted">Choose what to exchange with {{ recipient_name }}.</p>
+    </div>
+    <span class="badge view">New proposal</span>
+  </header>
+
+  {% if error %}
+  <div class="panel error-box" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <form method="post"
+        action="{{ url_for('submit_trade', recipient_name=recipient_name) }}"
+        id="trade-form">
+    <div class="trade-columns">
+      {% for side, label, rows in sections %}
+      <section class="panel trade-side" data-side="{{ side }}">
+        <header class="trade-heading">
+          <h2>{{ label }}</h2>
+          <span class="badge view">{{ rows|length }} options</span>
+        </header>
+
+        <label class="field">
+          <span class="small muted">Search this collection</span>
+          <input type="search" placeholder="Card name, set, or finish"
+                 data-search autocomplete="off">
+        </label>
+
+        <div class="trade-inventory">
+          {% for card, finish, quantity in rows %}
+          {% set key = side ~ ":" ~ finish ~ ":" ~ card.id %}
+          <div class="trade-card"
+               data-search-text="{{ card.name }} {{ card.id }} {{ card.set_id }} {{ finish }}">
+            <div class="grow">
+              <b>{{ card.name }}</b>
+              <div class="small muted">
+                {{ card.set_id }} #{{ card.collector_number }}
+                · {{ finish|capitalize }}
+              </div>
+              <div class="small muted">{{ quantity }} available</div>
+            </div>
+            <label class="count-box">
+              <span class="small muted">Copies</span>
+              <input type="number" name="{{ key }}"
+                     value="{{ values.get(key, '') }}"
+                     min="0" max="{{ quantity }}" step="1"
+                     inputmode="numeric" placeholder="0"
+                     aria-label="{{ label }}: {{ card.name }}, {{ finish }}"
+                     data-quantity data-card-name="{{ card.name }}"
+                     data-finish="{{ finish }}">
+            </label>
+          </div>
+          {% else %}
+          <p class="muted">No cards available in this collection.</p>
+          {% endfor %}
+        </div>
+        <p class="small muted" data-no-results hidden>No matching cards.</p>
+      </section>
+      {% endfor %}
+    </div>
+
+    <section class="panel trade-review">
+      <h2>Review your proposal</h2>
+      <div class="trade-columns">
+        <div>
+          <h3 class="small">You give</h3>
+          <ul class="plain" id="offer-summary"></ul>
+        </div>
+        <div>
+          <h3 class="small">You receive</h3>
+          <ul class="plain" id="demand-summary"></ul>
+        </div>
+      </div>
+    </section>
+
+    <footer class="trade-submit panel">
+      <span id="trade-total" class="small" role="status" aria-live="polite">
+        Select at least one card.
+      </span>
+      <div class="trade-actions">
+        <a href="/trades" class="btn">Cancel</a>
+        <button type="submit" class="btn primary" id="send-trade">
+          Send proposal
+        </button>
+      </div>
+    </footer>
+  </form>
+</main>
+
+<script>
+(() => {
+  const form = document.getElementById("trade-form");
+  const send = document.getElementById("send-trade");
+  const total = document.getElementById("trade-total");
+  let submitting = false;
+
+  function update() {
+    let copies = 0;
+    let valid = true;
+
+    for (const side of ["offer", "demand"]) {
+      const summary = document.getElementById(`${side}-summary`);
+      summary.replaceChildren();
+
+      form.querySelectorAll(
+        `[data-side="${side}"] [data-quantity]`
+      ).forEach(input => {
+        if (!input.validity.valid) valid = false;
+        const quantity = input.valueAsNumber;
+        if (!Number.isFinite(quantity) || quantity <= 0) return;
+
+        copies += quantity;
+        const item = document.createElement("li");
+        item.textContent =
+          `${quantity} × ${input.dataset.cardName} · ${input.dataset.finish}`;
+        summary.append(item);
+      });
+
+      if (!summary.children.length) {
+        const empty = document.createElement("li");
+        empty.className = "muted small";
+        empty.textContent = "No cards selected";
+        summary.append(empty);
+      }
+    }
+
+    total.textContent = !valid
+      ? "Check quantities: use whole numbers within available copies."
+      : copies
+        ? `${copies} total ${copies === 1 ? "copy" : "copies"} selected`
+        : "Select at least one card.";
+
+    send.disabled = submitting || !valid || copies === 0;
+  }
+
+  form.querySelectorAll("[data-search]").forEach(search => {
+    search.addEventListener("input", () => {
+      const section = search.closest("[data-side]");
+      const query = search.value.trim().toLocaleLowerCase();
+      const rows = [...section.querySelectorAll("[data-search-text]")];
+
+      rows.forEach(row => {
+        row.hidden = !row.dataset.searchText.toLocaleLowerCase().includes(query);
+      });
+
+      section.querySelector("[data-no-results]").hidden =
+        rows.length === 0 || rows.some(row => !row.hidden);
+    });
+  });
+
+  form.addEventListener("input", update);
+  form.addEventListener("submit", event => {
+    if (submitting || send.disabled) {
+      event.preventDefault();
+      return;
+    }
+    submitting = true;
+    send.disabled = true;
+    send.textContent = "Sending…";
+  });
+
+  window.addEventListener("pageshow", () => {
+    submitting = false;
+    send.textContent = "Send proposal";
+    update();
+  });
+
+  update();
+})();
+</script>
+{% endblock %}

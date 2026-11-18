@@ -18,7 +18,7 @@
 {% import "icons.html" as icons %}
 <nav class="nav" aria-label="Main">
   <div class="brand">Rift<span>dex</span></div>
-  {% for key, label in [("scan", "Scan"), ("collection", "Collection"), ("shared", "Shared"), ("settings", "Settings")] %}
+  {% for key, label in [("scan", "Scan"), ("collection", "Collection"), ("shared", "Shared"), ("trades", "Trades"), ("settings", "Settings")] %}
   <a href="/{{ key }}"{% if active == key %} class="active" aria-current="page"{% endif %}>{{ icons[key]() }}{{ label }}</a>
   {% endfor %}
   {% if user.is_admin %}<a href="/admin"{% if active == "admin" %} class="active" aria-current="page"{% endif %}>{{ icons.admin() }}Admin</a>{% endif %}

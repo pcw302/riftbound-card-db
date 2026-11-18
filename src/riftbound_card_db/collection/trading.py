@@ -21,7 +21,28 @@ def create_trade(con: sql.Connection, requester_id: int, recipient_id: int, offe
 
     with con:
         con.execute('BEGIN IMMEDIATE')
-        db.require(db.can_view(con, requester_id, recipient_id), f"Request cards from {db.user_name(con, recipient_id)}'s collection."),
+        if requester_id == recipient_id:
+            raise PipelineError("You cannot trade with yourself.", "Choose another player.")
+
+        db.require(db.can_view(con, requester_id, recipient_id), f"Request cards from {db.user_name(con, recipient_id)}'s collection.")
+
+        for owner_id, copies in ((requester_id, offer), (recipient_id, demand)):
+            for (card_id, finish), quantity in copies.items():
+                if ((finish not in db.FINISHES) or (type(quantity) is not int) or (not 1 <= quantity <= 999_999_999_999_999_999)):
+                    raise PipelineError("Invalid card quantity or finish.", "Choose a positive whole number of copies.")
+
+        row = con.execute(
+            """
+            SELECT quantity FROM collection_entries
+               WHERE user_id = ? AND card_id = ? AND finish = ?
+            """, (owner_id, card_id, finish),
+        ).fetchone()
+
+        available = row[0] if row else 0
+        if quantity > available:
+            raise PipelineError(f"{db.user_name(con, owner_id)} has only " f"{available} {finish} copies of {card_id}.",
+                "Reduce the quantity and try again.",
+            )
 
         cursor = con.execute('INSERT INTO trade_requests (requester_id, recipient_id, created_at) VALUES (?, ?, ?)', (requester_id, recipient_id, db.now()))
         trade_id = cursor.lastrowid
@@ -111,7 +132,7 @@ class TradeItem:
     side: str
     card_id: str
     finish: str
-    quantity: str
+    quantity: int
 
 @dataclass
 class TradeRequest:
