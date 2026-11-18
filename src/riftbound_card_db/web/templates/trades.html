@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Trades · Riftdex{% endblock %}
+{% block body %}
+<main class = "container">
+        <h1>Trades</h1>
+            {% for trade in trades %}
+                <section class = "panel">
+                    {% if trade.incoming %}
+                    <h2>From {{trade.requester_name}}</h2>
+
+                    {% else %}
+                    <h2>To {{trade.recipient_name}}</h2>
+                {% endif %}
+            <p>{{trade.status | capitalize}}</p>
+
+            <ul>
+                {% for item in trade.items %}
+                    {% set card = cards.get(item.card_id) %}
+                    {% set giver = trade.requester_name if item.side == "offer" else trade.recipient_name %}
+                    <li>{{giver}} gives {{item.quantity}} x {{card.name if card else item.card_id}} ({{item.finish}})</li>
+                {% endfor %}
+            </ul>
+            {% if trade.incoming and trade.status == "pending" %}
+                <form method = "post" action = "/trades/{{trade.id}}/accept">
+                    <button type = "submit">Accept</button>
+                </form>
+
+                <form method = "post" action = "/trades/{{trade.id}}/decline">
+                    <button type = "submit">Decline</button>
+                </form>
+            {% endif %}
+        </section>
+    {% else %}
+        <p>No Trade Requests</p>
+    {% endfor %}
+</main>
+{% endblock %}
