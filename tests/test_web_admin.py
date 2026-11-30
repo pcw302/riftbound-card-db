@@ -53,6 +53,14 @@ def test_admin_page_with_no_data(alex: TestClient, con: sqlite3.Connection) -> N
     assert r.status_code == 200 and r.text.count("Not run yet") >= 3
 
 
+def test_a_damaged_catalog_breaks_only_its_own_sections(alex: TestClient, con: sqlite3.Connection, tmp_path: Path) -> None:
+    db.set_admin(con, "alex", True)
+    DataPaths(tmp_path).catalog_db.write_bytes(b"not a database" * 100)
+    r = alex.get("/admin")
+    assert r.status_code == 200 and "Actions" in r.text  # the rest of the page, Stop and the job buttons
+    assert "isn&#39;t a readable database" in r.text and "riftbound-card-db update" in r.text
+
+
 def test_admin_page_shows_scan_statistics(alex: TestClient, con: sqlite3.Connection) -> None:
     db.set_admin(con, "alex", True)
     uid = db.user_id(con, "alex")

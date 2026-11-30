@@ -106,11 +106,16 @@ def data_status(paths: DataPaths) -> DataStatus | None:
     """What `update` has built, or None when catalog.db is missing."""
     if not paths.catalog_db.is_file():
         return None
-    con = sqlite3.connect(paths.catalog_db)
+    # Read-only: the admin page must never create or change the catalog. A damaged file is a
+    # PipelineError, so the page shows it in the Data section instead of failing as a whole.
+    con = sqlite3.connect(f"file:{paths.catalog_db}?mode=ro", uri=True)
     try:
         sets = [(str(i), str(n), int(c)) for i, n, c in con.execute(
             "SELECT s.set_id, s.name, COUNT(c.id) FROM sets s LEFT JOIN cards c ON c.set_id = s.set_id "
             "GROUP BY s.set_id ORDER BY s.published_on DESC, s.set_id")]
+    except sqlite3.DatabaseError as e:
+        raise PipelineError(f"{paths.catalog_db} isn't a readable database ({e}).",
+                            "Rebuild it with `uv run riftbound-card-db update` (it holds no user data).") from e
     finally:
         con.close()
     newest = latest_json(paths.raw, "*/manifest.json")
