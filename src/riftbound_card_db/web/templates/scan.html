@@ -37,6 +37,13 @@
   </div>
 </main>
 <script>
+  // Phones (Safari especially) restore this page from their back/forward cache when you
+  // go Back from a failed scan, still greyed out and saying "Finding…": reset it.
+  window.addEventListener("pageshow", () => {
+    document.querySelector(".scanning").hidden = true;
+    document.querySelectorAll(".dropzone .busy").forEach((el) => el.classList.remove("busy"));
+    document.querySelectorAll("form.upload").forEach((form) => form.reset());
+  });
   // Upload as soon as a photo is chosen, and say that scanning has started.
   // Without JavaScript the Upload buttons do the same.
   document.querySelectorAll("form.upload").forEach((form) => {
