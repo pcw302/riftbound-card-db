@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for anyone working on this code: a person, or an AI coding assistant of any kind (Claude Code reads this file automatically; with ChatGPT/Codex or another LLM, upload or paste it at the start of a session). It is written to stand on its own: everything an assistant needs to make progress is here or in a file it names. Last checked against the code on **2026-11-30** (510 tests pass, `mypy` clean).
+Guidance for anyone working on this code: a person, or an AI coding assistant of any kind (Claude Code reads this file automatically; with ChatGPT/Codex or another LLM, upload or paste it at the start of a session). It is written to stand on its own: everything an assistant needs to make progress is here or in a file it names. Last checked against the code on **2026-11-30** (511 tests pass, `mypy` clean).
 
 ## What this is
 
@@ -159,7 +159,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - **Single cards:** exact-printing top-1/top-3, same-name top-1, time per card, and a threshold table.
   - **Whole photos:** detection recall (IoU ≥ 0.7 with the true outline), false detections, and found-and-identified share. Light and dark tables are reported separately.
   - Check changes on several seeds, since one seed of 40 photos varies by about ±2 percentage points. Results are saved in `data/benchmarks/` (gitignored). **Re-run it after any change to the model, preprocessing or `identify` logic.**
-- `catalog/lookup.py`: `card_details(ids)` and `search_by_name(text)`, plus a `CardInfo` with a `.label()` for display and `domains` (a tuple, alphabetical, from the `card_domains` table; templates read `t.card.domains`). `placeholders(n)` gives the `?,?,?` for an SQL `IN (...)` list; use it instead of building one by hand.
+- `catalog/lookup.py`: **`open_catalog` / `open_locked` take turns** (`READ_LOCK`, a re-entrant lock held from opening until `close()` by `LockedConnection`; measured 2026-11-30): with SQLite 3.45.1 under WSL, the same 7 ms query in 10 threads at once took 6.7–10 s, but 67 ms taking turns, so the Cards page went from 0.7 to about 27 pages/s with 5–50 people at once. Open catalog/prices files that pages read through these (always closing in a `finally`), not `sqlite3.connect`. `catalog/lookup.py`: `card_details(ids)` and `search_by_name(text)`, plus a `CardInfo` with a `.label()` for display and `domains` (a tuple, alphabetical, from the `card_domains` table; templates read `t.card.domains`). `placeholders(n)` gives the `?,?,?` for an SQL `IN (...)` list; use it instead of building one by hand.
 - `collection/db.py`: `data/collection.db`, which holds user data (schema version 7). It must stay a **separate** file from `catalog.db` and is never rebuilt.
   - Tables: `users`, `collection_entries` (user, card, quantity), `collection_shares` (owner, viewer, `view`/`edit`), `scans` and `scan_cards` (the prediction and the user's choice, per detected card), `imports` and `import_cards`, `trade_requests` and `trade_request_items`.
   - `connect()` sets `PRAGMA foreign_keys=ON`, applies `MIGRATIONS` according to `PRAGMA user_version`, and creates the default user `me`.

@@ -1,8 +1,10 @@
 """Read card details from data/catalog.db, for showing scan results and collections."""
 
 import sqlite3
+import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from riftbound_card_db.errors import PipelineError
 
@@ -35,10 +37,49 @@ def placeholders(count: int) -> str:
     return ",".join(["?"] * count)
 
 
+# One catalog or prices read at a time in this process (measured 2026-11-30, SQLite 3.45.1
+# under WSL): the same 7 ms query run by 10 threads at once took 6.7-10 s in total, but
+# 67 ms when they took turns, and 50 ms in 10 separate processes. So when several people
+# loaded the Cards page together, each waited seconds. Taking turns costs a few ms of
+# queueing instead. Re-entrant, so a read that opens the catalog again on the same thread
+# can't deadlock itself.
+READ_LOCK = threading.RLock()
+
+
+class LockedConnection(sqlite3.Connection):
+    """A connection that holds READ_LOCK from opening until close(). Every caller closes in
+    a `finally`, so the lock is always given back."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        READ_LOCK.acquire()
+        self._holds_lock = True
+        try:
+            super().__init__(*args, **kwargs)
+        except BaseException:
+            self._release()
+            raise
+
+    def _release(self) -> None:
+        if self._holds_lock:  # closing twice must not give the lock back twice
+            self._holds_lock = False
+            READ_LOCK.release()
+
+    def close(self) -> None:
+        try:
+            super().close()
+        finally:
+            self._release()
+
+
+def open_locked(db_path: Path) -> sqlite3.Connection:
+    """Open the catalog or prices file for reading, taking turns with other threads (READ_LOCK)."""
+    return sqlite3.connect(db_path, factory=LockedConnection)
+
+
 def open_catalog(catalog_db: Path) -> sqlite3.Connection:
     if not catalog_db.is_file():
         raise PipelineError(f"{catalog_db} does not exist.", "Run `uv run riftbound-card-db update` first.")
-    return sqlite3.connect(catalog_db)
+    return open_locked(catalog_db)
 
 
 def domains_of(con: sqlite3.Connection, card_ids: list[str]) -> dict[str, tuple[str, ...]]:

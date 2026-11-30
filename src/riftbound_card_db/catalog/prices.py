@@ -24,7 +24,7 @@ from pathlib import Path
 
 import httpx
 
-from riftbound_card_db.catalog.lookup import open_catalog, placeholders
+from riftbound_card_db.catalog.lookup import open_catalog, open_locked, placeholders
 from riftbound_card_db.collection.db import FINISHES
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import JsonObject, read_json_object, sha256_of
@@ -278,7 +278,7 @@ def price_info(prices_db: Path) -> PriceInfo | None:
     """When the prices are from, or None if they were never downloaded."""
     if not prices_db.is_file():
         return None
-    con = sqlite3.connect(prices_db)
+    con = open_locked(prices_db)  # pages call this: take turns (lookup.READ_LOCK)
     try:
         row = con.execute("SELECT tcgcsv_updated FROM price_info").fetchone()
     finally:
