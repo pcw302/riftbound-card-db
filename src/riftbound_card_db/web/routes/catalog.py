@@ -42,13 +42,13 @@ def catalog(request: Request, st: State, user: SignedIn, con: Database) -> Respo
                 for c in page_cards]
 
     sets = all_sets(paths.catalog_db)
-    # The query string without `page`, for the Previous / Next links and for each card's
-    # link back (so "← All cards" returns to the same filtered list).
+    # The query string without `page`, for the Previous / Next links (which the infinite scroll
+    # follows) and for each card's link back (so "← All cards" returns to the same filtered list).
     kept = [(k, v) for k, v in query.multi_items() if k != "page"]
     return page(
         request, "catalog.html", user, active="cards", filters=filters, tiles=tiles_of(shown.cards), page_info=shown,
         total=len(cards), owned_shown=sum(1 for c in cards if any(i in owned for i in c.ids)),
-        query_without_page=urlencode(kept), query=urlencode(query.multi_items()),
+        query_without_page=urlencode(kept),
         sets=sets, tags=browse.all_tags(paths.catalog_db), domains=browse.DOMAINS,
         rarities=browse.RARITIES, rarity_colours=RARITY_COLOURS, types=browse.TYPES,
         supertypes=browse.SUPERTYPES, stats=browse.STATS, owned_choices=browse.OWNED_CHOICES,

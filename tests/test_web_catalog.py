@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import BASE_SET, make_card, write_raw
+from riftbound_card_db.catalog import browse
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.collection import db
@@ -54,6 +55,19 @@ def test_filters_come_from_the_address(alex: TestClient) -> None:
     empty = alex.get("/cards?type=Gear")
     assert tile_names(empty.text) == [] and "No cards match these filters" in empty.text
     assert alex.get("/cards?type=Nonsense&page=x").status_code == 200  # dropped, not refused
+
+
+def test_pages_have_what_the_infinite_scroll_reads(alex: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page script appends `#catalog-grid > .tile` from the page that `#pager`'s Next link
+    points to; tiles link back to the list without `page`, since it then starts at the top."""
+    # One card per page. `size=PAGE_SIZE` is fixed when page_of is defined, so set the default itself.
+    monkeypatch.setattr(browse.page_of, "__defaults__", (1,))
+    first = alex.get("/cards?domain=Calm&domain=Fury&page=1").text
+    assert 'id="catalog-grid"' in first and 'id="pager"' in first
+    assert 'href="/cards?domain=Calm&amp;domain=Fury&amp;page=2" rel="next"' in first
+    assert "page%3D" not in first  # no back link keeps the page number
+    last = alex.get("/cards?domain=Calm&domain=Fury&page=2").text
+    assert tile_names(last) == ["Fury Bolt"] and '" rel="next">' not in last  # no Next link (the script names rel="next" too)
 
 
 def test_a_catalog_card_shows_how_many_you_own(alex: TestClient) -> None:

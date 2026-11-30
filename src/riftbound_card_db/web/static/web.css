@@ -357,6 +357,13 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 }
 .range input:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
 .filter-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+/* Smaller tiles on the Cards page than in a collection, so more cards fit on a line
+   (asked for by the user, 2026-11-30): still 3 columns on a ~360 px phone. */
+.catalog-results .grid { --tile-min: 96px; }
+@media (min-width: 600px) { .catalog-results .grid { --tile-min: 116px; } }
+@media (min-width: 1024px) { .catalog-results .grid { --tile-min: 136px; } }
+.scroll-status { text-align: center; min-height: 1.5em; }
+.pager[hidden] { display: none; }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: var(--space-5) 0; }
 /* Owned copies on a catalog tile: the accent, so "I have this" reads at a glance */
 .tile .qty.owned { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
