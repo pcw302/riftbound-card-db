@@ -182,7 +182,10 @@ def test_an_empty_collection_suggests_scanning(client: TestClient) -> None:
 
 def test_collection_shows_owned_cards(client: TestClient, owned: sqlite3.Connection) -> None:
     text = client.get("/collection").text
-    assert names_shown(text) == ["Altar to Unity", "Fury Bolt", "Loyal Pup"]  # by name; Not Owned is absent
+    # In the Cards page's order (here one set, so by collector number); Not Owned is absent.
+    assert names_shown(text) == ["Loyal Pup", "Fury Bolt", "Altar to Unity"]
+    owned_on_cards_page = [n for n in names_shown(client.get("/cards").text) if n != "Not Owned"]
+    assert names_shown(text) == owned_on_cards_page
     assert "6 cards · 3 unique" in text
     assert "×3" in text and "×1" not in text  # a single copy shows no count
     assert '<img src="/images/c1.jpg"' in text and "/images/c2.jpg" not in text  # c2 isn't downloaded
@@ -195,11 +198,12 @@ def test_collection_shows_owned_cards(client: TestClient, owned: sqlite3.Connect
     [
         ("q=PUP", ["Loyal Pup"]),
         ("domain=Mind", ["Altar to Unity"]),
-        ("domain=Fury&domain=Chaos", ["Fury Bolt", "Loyal Pup"]),
+        ("domain=Fury&domain=Chaos", ["Loyal Pup", "Fury Bolt"]),
         ("type=Spell", ["Fury Bolt"]),
         ("sort=qty", ["Altar to Unity", "Loyal Pup", "Fury Bolt"]),
         ("sort=rarity", ["Altar to Unity", "Fury Bolt", "Loyal Pup"]),
-        ("domain=Purple&type=Nope&sort=nope", ["Altar to Unity", "Fury Bolt", "Loyal Pup"]),  # ignored
+        ("sort=name", ["Altar to Unity", "Fury Bolt", "Loyal Pup"]),
+        ("domain=Purple&type=Nope&sort=nope", ["Loyal Pup", "Fury Bolt", "Altar to Unity"]),  # ignored: set order
     ],
 )
 def test_collection_filters(client: TestClient, owned: sqlite3.Connection, query: str, expected: list[str]) -> None:

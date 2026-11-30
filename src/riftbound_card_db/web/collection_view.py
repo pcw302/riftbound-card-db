@@ -15,7 +15,9 @@ from riftbound_card_db.catalog.prices import CardPrice
 # Same order as the mockup's chips. The names match catalog/models.py ALLOWED_DOMAINS.
 DOMAINS = ["Fury", "Calm", "Mind", "Body", "Chaos", "Order", "Colorless"]
 TYPES = ["Unit", "Spell", "Gear", "Rune", "Legend", "Battlefield"]
-SORTS = {"name": "name", "set": "set & number", "rarity": "rarity", "qty": "quantity", "price": "price"}
+# "set" (the default) is the Cards page's order: newest set first, special printings after
+# each set's cards, then runes and battlefields (catalog/browse.py set_order).
+SORTS = {"set": "set, newest first", "name": "name", "rarity": "rarity", "qty": "quantity", "price": "price"}
 # Lowest to highest; sorting by rarity shows the rarest first.
 RARITY_ORDER = ["Common", "Uncommon", "Rare", "Epic", "Showcase", "Promo"]
 
@@ -38,7 +40,7 @@ class Filters:
     text: str = ""
     domains: frozenset[str] = frozenset()
     type: str = ""
-    sort: str = "name"
+    sort: str = "set"
 
     @classmethod
     def from_query(cls, text: str | None, domains: list[str], type: str | None, sort: str | None) -> "Filters":
@@ -48,7 +50,7 @@ class Filters:
             text=(text or "").strip(),
             domains=frozenset(d for d in domains if d in DOMAINS),
             type=type if type in TYPES else "",
-            sort=sort if sort in SORTS else "name",
+            sort=sort if sort in SORTS else "set",
         )
 
     @property
@@ -93,11 +95,13 @@ def matches(tile: Tile, filters: Filters) -> bool:
     )
 
 
-def sort_key(tile: Tile, sort: str) -> tuple[object, ...]:
+def sort_key(tile: Tile, sort: str, set_order: dict[str, int] | None = None) -> tuple[object, ...]:
+    """set_order: browse.set_order(catalog), needed for the "set" sort."""
     card = tile.card
     by_name = (card.name.lower(), card.set_id, card.collector_number)
     if sort == "set":
-        return (card.set_id, card.collector_number)
+        order = set_order or {}
+        return (order.get(card.id, len(order)), *by_name)  # a card it doesn't know goes last
     if sort == "rarity":
         rank = RARITY_ORDER.index(card.rarity) if card.rarity in RARITY_ORDER else -1
         return (-rank, *by_name)
@@ -108,5 +112,5 @@ def sort_key(tile: Tile, sort: str) -> tuple[object, ...]:
     return by_name
 
 
-def filter_tiles(tiles: list[Tile], filters: Filters) -> list[Tile]:
-    return sorted((t for t in tiles if matches(t, filters)), key=lambda t: sort_key(t, filters.sort))
+def filter_tiles(tiles: list[Tile], filters: Filters, set_order: dict[str, int] | None = None) -> list[Tile]:
+    return sorted((t for t in tiles if matches(t, filters)), key=lambda t: sort_key(t, filters.sort, set_order))

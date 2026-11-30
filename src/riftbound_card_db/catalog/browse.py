@@ -252,6 +252,13 @@ def find_cards(catalog_db: Path, f: CatalogFilters) -> list[CatalogCard]:
     return merge_runes(sorted(cards, key=place))
 
 
+def set_order(catalog_db: Path) -> dict[str, int]:
+    """Each card id's place in the Cards page's "set" order (find_cards, no filters), so a
+    collection can be sorted the same way (asked for by the user, 2026-11-30). Every printing
+    of a merged basic rune gets the same place."""
+    return {card_id: place for place, c in enumerate(find_cards(catalog_db, CatalogFilters())) for card_id in c.ids}
+
+
 def rune_printings(catalog_db: Path, card: CardInfo) -> tuple[str, ...]:
     """Every printing a basic rune's merged entry stands for (card.id among them), or ()
     for any other card. The card page uses it to show the copies of all of them."""
