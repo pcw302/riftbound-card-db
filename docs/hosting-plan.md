@@ -73,6 +73,7 @@ To stop serving the site publicly: Ctrl+C the app, then run `tailscale funnel re
 | `tailscale funnel` says Funnel isn't enabled | Open the link it prints and approve Funnel for this machine, or check that HTTPS certificates are on (step 2). |
 | The phone can't find the address | DNS for a new Funnel name is still spreading: wait about 10 minutes. Also check that `tailscale funnel status` lists it. |
 | The address hangs **from inside WSL itself** | Inside WSL, MagicDNS resolves the name to this machine's own Tailscale IP, which doesn't answer the Funnel port. Test from a phone or the Windows browser instead, or with `curl --doh-url https://1.1.1.1/dns-query https://riftdex.tailfeaf7c.ts.net/`. |
+| `tailscale status` says `offline`, the log shows `map response long-poll timed out` | The daemon got stuck (seen after WSL slept, 2026-11-30): `sudo systemctl restart tailscaled`, then `tailscale funnel --bg 8000` again if `tailscale funnel status` says `No serve config`. |
 | A Tailscale error page or 502 | The tunnel works but the app isn't running on port 8000. |
 | Google **redirect_uri_mismatch** | The redirect URI in Google isn't exactly `PUBLIC_URL/auth/google` (see `docs/google-login.md`). |
 | "came back to a different address" | You opened `localhost` while `PUBLIC_URL` is the Funnel address, or the other way round. Use the Funnel address. |
@@ -121,7 +122,8 @@ Done:
 - [x] **`backup` command:** `uv run riftbound-card-db backup [--to DIR]`.
 
 Still to do:
-- [ ] Google sign-in keys in `.env` with `PUBLIC_URL=https://riftdex.tailfeaf7c.ts.net` (setup step 4).
+- [x] Google sign-in keys in `.env` with `PUBLIC_URL=https://riftdex.tailfeaf7c.ts.net` (setup step 4; done 2026-11-30, and `me` is linked to the owner's Gmail).
+- [x] **Open sign-up** (2026-11-30, the user's choice): `OPEN_SIGNUP=true`, so any Google account gets a new, empty user named after its email. For Google to let strangers in, the consent screen must also be **published** (Audience → Publish app), not in Testing.
 - [ ] Invite your partner: `user add NAME`, then `user email NAME their@gmail.com`. Link your own Gmail: `user email me <your gmail>`.
 - [ ] Copy a backup off the computer, e.g. `backup --to /mnt/c/Users/<you>/OneDrive/riftdex-backups`. Run it weekly by hand or with a cron job.
 
