@@ -26,7 +26,7 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
-from riftbound_card_db.admin import compare, jobs, stats
+from riftbound_card_db.admin import compare, jobs, schema, stats
 from riftbound_card_db.collection import db
 from riftbound_card_db.admin.figures import FIGURES, SKIPPED_FILE
 from riftbound_card_db.errors import NotFound, PipelineError
@@ -105,6 +105,7 @@ def admin_page(
                               damaged, "identifier")
     curve = read_section(lambda: stats.detector_curve(st.paths.detector_runs / "card_detector" / "results.csv"),
                          damaged, "detector")
+    schema_graph = read_section(lambda: schema.schema_layout(st.paths), damaged, "schema")
     # The job shown under Actions: the running one, else the newest (to see how it ended).
     running = jobs.running_job(st.paths)
     shown = running or next(iter(jobs.latest_jobs(st.paths, 1)), None)
@@ -129,6 +130,7 @@ def admin_page(
         identifier=identifier,
         detector_epochs=curve[-1] if curve else None,  # (last epoch, its mAP50-95)
         figures=figure_rows(st),
+        schema=schema_graph,
         job_kinds=jobs.JOB_KINDS,
         running=running,
         job=shown,

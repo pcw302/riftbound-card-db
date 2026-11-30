@@ -381,3 +381,24 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
   .nav .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
+
+/* Admin: the database schema graph (admin/schema.py). Wide, so it scrolls sideways on a
+   phone rather than shrinking past reading; on a wide screen it fits the box. */
+.schema-scroll { overflow-x: auto; }
+.schema { display: block; width: 100%; min-width: 860px; height: auto; font-family: var(--font-mono); }
+.schema-group { fill: var(--bg); stroke: var(--border); }
+.schema-db { fill: var(--text); font: 600 14px var(--font-ui); }
+.schema-note { fill: var(--text-muted); font-weight: 400; }
+.schema-box { fill: var(--surface-2); stroke: var(--border); }
+.schema-rule { stroke: var(--border); }
+.schema-name { fill: var(--text); font-size: 13px; font-weight: 600; }
+.schema-col { fill: var(--text); font-size: 11.5px; }
+.schema-col.pk { font-weight: 700; }
+.schema-type { fill: var(--text-muted); font-size: 10.5px; }
+.schema-tag { fill: var(--accent); font-weight: 700; }
+.schema-line { fill: none; stroke: var(--text-muted); stroke-width: 1.4; }
+.schema-line.cross-file { stroke-dasharray: 5 4; }
+.schema-line:hover { stroke: var(--accent-hover); stroke-width: 2.4; }
+.schema-arrow { fill: var(--text-muted); }
+.schema-key { white-space: nowrap; margin-left: var(--space-2); }
+.schema-key svg { vertical-align: middle; }

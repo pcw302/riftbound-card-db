@@ -10,6 +10,8 @@ The project uses three SQLite databases, kept as separate files on purpose:
 
 Keeping them apart means refreshing the card list or the prices can never erase anyone's collection, and prices (which change daily) can be refreshed without rebuilding the catalog.
 
+The admin page (`/admin` → Database schema) draws every table, column and link, read from the files themselves (`admin/schema.py`), so it is always current.
+
 The diagrams below are [Mermaid](https://mermaid.js.org/) and render as pictures on GitHub. In VS Code, install the "Markdown Preview Mermaid Support" extension to see them.
 
 ## How the two databases connect

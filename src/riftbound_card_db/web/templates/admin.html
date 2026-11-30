@@ -217,6 +217,48 @@
       </div>
     </section>
 
+    {# --- Database schema: read from the three files (admin/schema.py), drawn here as SVG --- #}
+    <section class="panel admin-box span-all" aria-label="Database schema">
+      <h2>Database schema</h2>
+      {% if damaged.schema %}{{ broken("schema") }}{% elif schema %}
+      <p class="small muted">Read from the database files now, so it always matches them.
+        <span class="schema-key"><svg width="28" height="8" aria-hidden="true"><line x1="0" y1="4" x2="28" y2="4" class="schema-line"/></svg> foreign key</span>
+        <span class="schema-key"><svg width="28" height="8" aria-hidden="true"><line x1="0" y1="4" x2="28" y2="4" class="schema-line cross-file"/></svg> link between files (SQLite can't enforce it; the code checks it)</span>
+        · <b>PK</b> primary key · <b>FK</b> holds another table's value. Hover a line for its columns. More in <code>docs/database-schema.md</code>.</p>
+      {% if schema.missing %}<p class="small muted">Not built yet: {{ schema.missing|join(", ") }}.</p>{% endif %}
+      <div class="schema-scroll">
+        <svg class="schema" viewBox="0 0 {{ schema.width }} {{ schema.height }}" width="{{ schema.width }}" role="img"
+             aria-label="Database schema: {{ schema.boxes|length }} tables in {{ schema.groups|length }} files, {{ schema.lines|length }} links">
+          <defs>
+            <marker id="schema-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L8,4 L0,8 z" class="schema-arrow"/>
+            </marker>
+          </defs>
+          {% for g in schema.groups %}
+          <rect class="schema-group" x="{{ g.x - 14 }}" y="6" width="{{ g.width + 28 }}" height="{{ schema.height - 10 }}" rx="12"/>
+          <text class="schema-db" x="{{ g.x }}" y="30">{{ g.name }} <tspan class="schema-note">· {{ g.note }}</tspan></text>
+          {% endfor %}
+          {% for line in schema.lines %}
+          <path class="schema-line{% if not line.enforced %} cross-file{% endif %}" d="{{ line.path }}" marker-end="url(#schema-arrow)"><title>{{ line.title }}</title></path>
+          {% endfor %}
+          {% for b in schema.boxes %}
+          <g class="schema-table">
+            <rect class="schema-box" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.width }}" height="{{ b.height }}" rx="6"/>
+            <text class="schema-name" x="{{ b.x + 10 }}" y="{{ b.y + 18 }}">{{ b.table.name }}</text>
+            <line class="schema-rule" x1="{{ b.x }}" x2="{{ b.x + b.width }}" y1="{{ b.y + b.header }}" y2="{{ b.y + b.header }}"/>
+            {% for c, y in b.rows() %}
+            <text class="schema-col{% if c.primary_key %} pk{% endif %}" x="{{ b.x + 10 }}" y="{{ y }}">{{ c.name }}</text>
+            <text class="schema-type" x="{{ b.x + b.width - 10 }}" y="{{ y }}" text-anchor="end">
+              {%- if c.primary_key %}<tspan class="schema-tag">PK </tspan>{% endif %}
+              {%- if c.name in b.linked %}<tspan class="schema-tag">FK </tspan>{% endif %}{{ c.type|lower }}</text>
+            {% endfor %}
+          </g>
+          {% endfor %}
+        </svg>
+      </div>
+      {% else %}<p class="muted">No database files yet: run <code>uv run riftbound-card-db update</code>.</p>{% endif %}
+    </section>
+
   </div>
 </main>
 {% endblock %}
