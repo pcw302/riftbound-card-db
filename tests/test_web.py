@@ -184,7 +184,8 @@ def test_collection_shows_owned_cards(client: TestClient, owned: sqlite3.Connect
     text = client.get("/collection").text
     # In the Cards page's order (here one set, so by collector number); Not Owned is absent.
     assert names_shown(text) == ["Loyal Pup", "Fury Bolt", "Altar to Unity"]
-    owned_on_cards_page = [n for n in names_shown(client.get("/cards").text) if n != "Not Owned"]
+    cards_page = re.findall(r'<a class="tile compact" title="([^"]+)"', client.get("/cards").text)
+    owned_on_cards_page = [n for n in cards_page if n != "Not Owned"]
     assert names_shown(text) == owned_on_cards_page
     assert "6 cards · 3 unique" in text
     assert "×3" in text and "×1" not in text  # a single copy shows no count

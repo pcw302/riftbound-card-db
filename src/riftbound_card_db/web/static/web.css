@@ -366,6 +366,8 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .pager[hidden] { display: none; }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: var(--space-5) 0; }
 /* Owned copies on a catalog tile: the accent, so "I have this" reads at a glance */
+/* A picture-only tile (Cards page): no panel below, so the card's own rounded corners show */
+.tile.compact { background: none; }
 .tile .qty.owned { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
 /* Card page: the rules text and the "You own N" line */

@@ -8,9 +8,11 @@
 {%- endmacro %}
 
 {# href: where the tile leads (the card page), or none for a tile that isn't a link.
-   catalog: on the Cards page every card shows, so even one owned copy gets the badge. #}
+   catalog: on the Cards page every card shows, so even one owned copy gets the badge, and the
+   tile is the picture alone (asked for by the user, 2026-11-30): the name, code and price are
+   on the card page a tap away, and the name shows on hover. #}
 {% macro tile(t, href=none, catalog=false) %}
-{% if href %}<a class="tile" href="{{ href }}" style="{{ domain_style(t.card.domains) }}">{% else %}<article class="tile" style="{{ domain_style(t.card.domains) }}">{% endif %}
+{% if href %}<a class="tile{% if catalog %} compact{% endif %}"{% if catalog %} title="{{ t.card.name }}"{% endif %} href="{{ href }}" style="{{ domain_style(t.card.domains) }}">{% else %}<article class="tile" style="{{ domain_style(t.card.domains) }}">{% endif %}
   <div class="art">
     {% if t.image %}
     <img src="/images/{{ t.image }}" alt="{{ t.card.name }}, {{ t.code }}" loading="lazy">
@@ -21,11 +23,13 @@
   {% if catalog and t.quantity %}<span class="qty owned" aria-label="You own {{ t.quantity }}">Owned ×{{ t.quantity }}</span>
   {%- elif not catalog and t.quantity > 1 %}<span class="qty" aria-label="{{ t.quantity }} copies">×{{ t.quantity }}</span>{% endif %}
   {% if t.foil %}<span class="foil" title="{{ t.foil }} foil">Foil</span>{% endif %}
+  {% if not catalog %}
   <div class="meta">
     <div class="name" title="{{ t.card.name }}">{{ t.card.name }}</div>
     <div class="code">{{ t.code }}{% if t.card.domains %} · {{ t.card.domains|join(" / ") }}{% endif %}</div>
     {% if t.price is not none %}<div class="price">{{ t.price|money }}</div>{% endif %}
   </div>
+  {% endif %}
 {% if href %}</a>{% else %}</article>{% endif %}
 {% endmacro %}
 

@@ -35,13 +35,15 @@ def alex(tmp_path: Path, google: FakeGoogle, con: sqlite3.Connection) -> TestCli
 
 
 def tile_names(html: str) -> list[str]:
-    return re.findall(r'<div class="name" title="([^"]+)"', html)
+    """Names on the Cards page, whose tiles are the picture alone: each link's hover title."""
+    return re.findall(r'<a class="tile compact" title="([^"]+)"', html)
 
 
 def test_the_cards_page_lists_every_card_and_marks_owned_ones(alex: TestClient) -> None:
     response = alex.get("/cards")
     assert response.status_code == 200
     assert tile_names(response.text) == ["Loyal Pup", "Fury Bolt"]
+    assert '<div class="meta">' not in response.text  # picture-only tiles: the details are a tap away
     assert "2 cards · you own 1" in response.text
     assert "Owned ×2" in response.text  # only Loyal Pup
     assert 'href="/cards" class="active" aria-current="page"' in response.text  # the nav tab
