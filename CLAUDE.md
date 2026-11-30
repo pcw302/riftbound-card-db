@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for anyone working on this code: a person, or an AI coding assistant of any kind (Claude Code reads this file automatically; with ChatGPT/Codex or another LLM, upload or paste it at the start of a session). It is written to stand on its own: everything an assistant needs to make progress is here or in a file it names. Last checked against the code on **2026-11-30** (500 tests pass, `mypy` clean).
+Guidance for anyone working on this code: a person, or an AI coding assistant of any kind (Claude Code reads this file automatically; with ChatGPT/Codex or another LLM, upload or paste it at the start of a session). It is written to stand on its own: everything an assistant needs to make progress is here or in a file it names. Last checked against the code on **2026-11-30** (502 tests pass, `mypy` clean).
 
 ## What this is
 
@@ -105,6 +105,7 @@ uv run pytest tests/test_validate.py::test_missing_field   # a single test
   - Each entry has a `landscape` flag taken from the catalog's `orientation`.
 - **Identification order (decided with the user): printed code → printed name → CLIP picture.** It's implemented in `collection/scan.py`: `scan_photo(..., reader)` calls `identify_by_picture`, then `use_printed_text`.
   - `ScannedCard.source` is `FROM_CODE`, `FROM_NAME` or `FROM_IMAGE`; `confident` and `several_printings` are set when the card is scanned.
+  - **No-card cutoff (2026-11-30, asked for by the user):** a card identified only by its picture (`FROM_IMAGE`) with a best score under `NO_CARD_BELOW = 0.40` is dropped as not a card (the detector's false finds scored about 0.20, real cards ≥ 0.74 on the phone photos); a card whose code or name was read is always kept. No cards left, or none detected, raises `PipelineError(NO_CARD, PHOTO_TIPS)` ("No card was detected in the photo. Please try again."). It applies to the web app, CLI `scan` and `evaluate-real`.
   - A code is always confident. A name is confident at similarity ≥ 0.9. The code is only read when the card is ≥ 500 px tall in the photo, from a 3× flatten.
 - `vision/read_text.py`: `CardTextReader(matcher)` (RapidOCR with `log_level` error; the models ship with the package, so it works offline). It only reads text; `catalog/match.py::CardMatcher` says which cards the text means.
   - **Speed:** `DETECT_MIN_SIDE = 160` stops RapidOCR's text finder from enlarging every area to a 736 px short side. Before this, OCR was about 80% of scan time (about 1.1 s per card); scans became about 3× faster with the same answers (on the 2 phone photos, 9/9). Text reading is still the slowest stage, at about 0.3 s per card.

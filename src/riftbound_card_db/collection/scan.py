@@ -32,6 +32,12 @@ PHOTO_TIPS = (
     "Lay the cards flat on a plain table, not touching each other, with some table visible "
     "around them, and avoid strong glare. Then take the photo again."
 )
+# A card identified only by its picture with a best score under this is treated as no card
+# (asked for by the user, 2026-11-30). On the real phone photos, every real card scored 0.74
+# or more, and the detector's false finds (a box, part of a playmat) scored about 0.20.
+# A card whose printed code or name was read is always kept: reading beats the picture.
+NO_CARD_BELOW = 0.40
+NO_CARD = "No card was detected in the photo. Please try again."
 
 
 def load_photo(path: Path) -> tuple[Image.Image, bytes]:
@@ -111,13 +117,14 @@ def scan_photo(
     reader: CardReader | None = None,
 ) -> list[ScannedCard]:
     """Find and identify every card. Raises PipelineError if there are none.
+    Detections that are probably not cards (NO_CARD_BELOW) are left out.
 
     Each card is identified by, in this order: its printed code, its printed name,
     its picture. Without a reader only the picture is used.
     """
     detections = detector.detect(photo)
     if not detections:
-        raise PipelineError("No cards were found in the photo.", PHOTO_TIPS)
+        raise PipelineError(NO_CARD, PHOTO_TIPS)
     results = identify([detection.crop for detection in detections], index, embedder)
     rgb = np.asarray(photo.convert("RGB"))
 
@@ -127,7 +134,15 @@ def scan_photo(
         if reader is not None:
             card = use_printed_text(card, reader, rgb, index, catalog_db)
         scanned.append(card)
+    scanned = [card for card in scanned if not is_probably_not_a_card(card)]
+    if not scanned:
+        raise PipelineError(NO_CARD, PHOTO_TIPS)
     return scanned
+
+
+def is_probably_not_a_card(card: ScannedCard) -> bool:
+    """See NO_CARD_BELOW. Looked up at call time, so tests can change it."""
+    return card.source == FROM_IMAGE and card.identification.best.score < NO_CARD_BELOW
 
 
 def identify_by_picture(detection: Detection, result: Identification, catalog_db: Path) -> ScannedCard:

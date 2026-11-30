@@ -176,7 +176,7 @@ def test_bad_review_addresses(client: TestClient, token: str) -> None:
 def test_a_photo_without_cards_gives_tips(client: TestClient) -> None:
     response = client.post("/scan", files={"photo": ("empty.jpg", photo_of([]), "image/jpeg")})
     assert response.status_code == 400
-    assert "No cards were found" in response.text and "not touching" in response.text
+    assert "No card was detected" in response.text and "not touching" in response.text
 
 
 def test_a_file_that_is_not_a_photo(client: TestClient) -> None:

@@ -11,7 +11,7 @@ from conftest import HalvesEmbedder, fake_card, make_card, write_raw
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import validate_raw
 from riftbound_card_db.catalog.lookup import CardInfo, search_by_name
-from riftbound_card_db.collection import db
+from riftbound_card_db.collection import db, scan
 from riftbound_card_db.collection.scan import (
     draw_outlines,
     Decisions,
@@ -58,8 +58,21 @@ def test_scan_finds_and_names_every_card(scanned: list[ScannedCard]) -> None:
 
 def test_photo_without_cards_gives_tips(catalog_db: Path, index: Index) -> None:
     empty, _ = simulate_scene([], np.random.default_rng(0), light_table=True)
-    with pytest.raises(PipelineError, match="No cards were found") as exc:
+    with pytest.raises(PipelineError, match="No card was detected") as exc:
         scan_photo(empty, index, HalvesEmbedder(), catalog_db, ClassicDetector())
+    assert "not touching" in exc.value.fix
+
+
+def test_low_picture_scores_count_as_no_card(catalog_db: Path, index: Index, monkeypatch: pytest.MonkeyPatch) -> None:
+    photo, _ = simulate_scene([fake_card(c) for c in COLOURS], np.random.default_rng(3), light_table=True)
+    scores = sorted(card.identification.best.score
+                    for card in scan_photo(photo, index, HalvesEmbedder(), catalog_db, ClassicDetector()))
+    # Between the lowest and the next: only the worst match is dropped.
+    monkeypatch.setattr(scan, "NO_CARD_BELOW", (scores[0] + scores[1]) / 2)
+    assert len(scan_photo(photo, index, HalvesEmbedder(), catalog_db, ClassicDetector())) == 2
+    monkeypatch.setattr(scan, "NO_CARD_BELOW", 2.0)  # above any similarity: nothing is a card
+    with pytest.raises(PipelineError, match="No card was detected in the photo. Please try again.") as exc:
+        scan_photo(photo, index, HalvesEmbedder(), catalog_db, ClassicDetector())
     assert "not touching" in exc.value.fix
 
 

@@ -11,6 +11,8 @@ import pytest
 from PIL import Image
 
 from conftest import HalvesEmbedder, fake_card
+from riftbound_card_db.collection import scan
+from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.collection.scan import FROM_CODE, FROM_IMAGE, FROM_NAME, scan_photo
 from riftbound_card_db.vision.detect import ClassicDetector
 from riftbound_card_db.vision.index import Entry, Index
@@ -53,6 +55,16 @@ def test_without_reader_the_picture_decides(one_card_photo: Image.Image, index: 
     [card] = scan_with(one_card_photo, index, text_catalog_db, None)
     assert card.source == FROM_IMAGE
     assert card.candidates[0].card.id == "c3"
+
+
+def test_a_card_read_by_code_is_kept_whatever_its_picture_score(
+        one_card_photo: Image.Image, index: Index, text_catalog_db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scan, "NO_CARD_BELOW", 2.0)  # every picture score is below this
+    text = CardText(code_card_ids=["c1", "c2"], name_card_ids=[], code_text="UNL·125/219", name_text="", name_similarity=0)
+    [card] = scan_with(one_card_photo, index, text_catalog_db, text)
+    assert card.source == FROM_CODE
+    with pytest.raises(PipelineError, match="No card was detected"):
+        scan_with(one_card_photo, index, text_catalog_db, None)  # the picture alone isn't enough
 
 
 def test_code_wins_over_the_picture(one_card_photo: Image.Image, index: Index, text_catalog_db: Path) -> None:
