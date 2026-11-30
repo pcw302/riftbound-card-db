@@ -36,6 +36,10 @@ class WebConfig:
     # TEMPORARY test mode (`web --no-login`): nobody signs in and every visitor is this
     # user. Only for trying the app on this computer before Google sign-in is set up.
     no_login_user: str | None = None
+    # OPEN_SIGNUP in .env. False (the default): invite-only, a Google account only gets in
+    # once an admin has linked it to a user with `user email`. True: any Google account that
+    # signs in gets a new, empty user named after its email (before the @).
+    open_signup: bool = False
 
     @property
     def paths(self) -> DataPaths:
@@ -77,12 +81,17 @@ def load_config(env_file: Path = ENV_FILE, data_dir: Path = DATA_DIR) -> WebConf
             "Use http://localhost:8000 on this computer, or an HTTPS tunnel address for phones (docs/google-login.md).",
         )
     check_google_keys(values["GOOGLE_CLIENT_ID"], values["GOOGLE_CLIENT_SECRET"])
+    open_signup = values.get("OPEN_SIGNUP", "false").strip().lower()
+    if open_signup not in ("true", "false"):
+        raise PipelineError(f"OPEN_SIGNUP is {open_signup!r}, but it can only be true or false.",
+                            "In .env, set OPEN_SIGNUP=false (invite-only, the default) or OPEN_SIGNUP=true.")
     return WebConfig(
         google_client_id=values["GOOGLE_CLIENT_ID"],
         google_client_secret=values["GOOGLE_CLIENT_SECRET"],
         public_url=public_url,
         session_secret=session_secret(data_dir),
         data_dir=data_dir,
+        open_signup=open_signup == "true",
     )
 
 

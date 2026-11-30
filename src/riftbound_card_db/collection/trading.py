@@ -1,182 +1,189 @@
-import sqlite3 as sql
+"""Trade requests between players: propose, accept, decline or cancel.
+
+A trade lists the copies the requester gives ('offer') and the copies they ask for
+('demand'). Nothing moves until the recipient accepts; then both sides move in one
+transaction, or not at all. Collections are only read and changed through `db`'s
+helpers (`_require_copies_sql`, `_take_copies_sql`, `_add_copies_sql`), never here.
+"""
+
+import sqlite3
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from riftbound_card_db.collection import db
-from riftbound_card_db.errors import PipelineError, PermissionDenied, NotFound
+from riftbound_card_db.collection.bulk import MAX_COPIES
+from riftbound_card_db.errors import NotFound, PermissionDenied, PipelineError
 
-from dataclasses import dataclass, field
+NO_TRADE_FIX = "Refresh your trades page and pick a trade from it."
 
-def create_trade(con: sql.Connection, requester_id: int, recipient_id: int, offer: db.Copies, demand: db.Copies) -> int:
-    '''
-    Opens a trade request. Returns the trade requests's id as an integer.
 
-    - requester_id: User ID of the initiator
-    - recipient_id: User ID of the recipient
-    - offer: The cards being send to the recipient
-    - demand: The cards being recieved by the initiator
-    '''
+def create_trade(
+    con: sqlite3.Connection,
+    requester_id: int,
+    recipient_id: int,
+    offer: db.Copies,
+    demand: db.Copies,
+    catalog_db: Path,
+) -> int:
+    """Open a trade request and return its id.
 
-    # A user can offer or demand a card w/o anything in return
-    if (not offer) and (not demand):
-        raise PipelineError('You may not trade nothing!', 'Select at least one card to be traded.')
+    - offer: copies the requester gives the recipient.
+    - demand: copies the requester asks for from the recipient.
+    One side may be empty (a gift, or a request for a gift), but not both.
+    """
+    if requester_id == recipient_id:
+        raise PipelineError("You cannot trade with yourself.", "Choose another player.")
+    if not offer and not demand:
+        raise PipelineError("This trade has no cards in it.", "Choose at least one card to give or to receive.")
+    # You can only ask for cards you can see, so trading needs the recipient's view share.
+    db.require(db.can_view(con, requester_id, recipient_id), f"trade with {db.user_name(con, recipient_id)}")
+    for copies in (offer, demand):
+        db.check_copies(copies, catalog_db)  # finishes, quantity >= 1, card ids in the catalog
+        if any(quantity > MAX_COPIES for quantity in copies.values()):
+            raise PipelineError(f"A trade can move at most {MAX_COPIES} copies of a card.",
+                                f"Use a number from 1 to {MAX_COPIES}.")
 
     with con:
-        con.execute('BEGIN IMMEDIATE')
-        if requester_id == recipient_id:
-            raise PipelineError("You cannot trade with yourself.", "Choose another player.")
-
-        db.require(db.can_view(con, requester_id, recipient_id), f"Request cards from {db.user_name(con, recipient_id)}'s collection.")
-
-        for owner_id, copies in ((requester_id, offer), (recipient_id, demand)):
-            for (card_id, finish), quantity in copies.items():
-                if ((finish not in db.FINISHES) or (type(quantity) is not int) or (not 1 <= quantity <= 999_999_999_999_999_999)):
-                    raise PipelineError("Invalid card quantity or finish.", "Choose a positive whole number of copies.")
-
-        row = con.execute(
-            """
-            SELECT quantity FROM collection_entries
-               WHERE user_id = ? AND card_id = ? AND finish = ?
-            """, (owner_id, card_id, finish),
-        ).fetchone()
-
-        available = row[0] if row else 0
-        if quantity > available:
-            raise PipelineError(f"{db.user_name(con, owner_id)} has only " f"{available} {finish} copies of {card_id}.",
-                "Reduce the quantity and try again.",
-            )
-
-        cursor = con.execute('INSERT INTO trade_requests (requester_id, recipient_id, created_at) VALUES (?, ?, ?)', (requester_id, recipient_id, db.now()))
+        # IMMEDIATE takes the write lock now, so the copies can't change between the
+        # check and the insert.
+        con.execute("BEGIN IMMEDIATE")
+        db._require_copies_sql(con, requester_id, offer, "Offer only copies you have.")
+        db._require_copies_sql(con, recipient_id, demand, "Ask only for copies they have.")
+        cursor = con.execute(
+            "INSERT INTO trade_requests (requester_id, recipient_id, created_at) VALUES (?, ?, ?)",
+            (requester_id, recipient_id, db.now()),
+        )
         trade_id = cursor.lastrowid
+        assert trade_id is not None  # always set after an INSERT
+        con.executemany(
+            "INSERT INTO trade_request_items (trade_id, side, card_id, finish, quantity) VALUES (?, ?, ?, ?, ?)",
+            [
+                (trade_id, side, card_id, finish, quantity)
+                for side, copies in (("offer", offer), ("demand", demand))
+                for (card_id, finish), quantity in copies.items()
+            ],
+        )
+    return trade_id
 
-        if trade_id is not None:
-            con.executemany('INSERT INTO trade_request_items (trade_id, side, card_id, finish, quantity) VALUES (?, ?, ?, ?, ?)',
-                            [
-                               (trade_id, side, card_id, finish, quantity) 
-                                for side, copies in (('offer', offer), ('demand', demand))
-                                for (card_id, finish), quantity in copies.items()
-                            ]
-            )
 
-            return trade_id
+def _trade_parties(con: sqlite3.Connection, trade_id: int, actor_id: int) -> tuple[int, int, str]:
+    """(requester_id, recipient_id, status) of a trade actor takes part in.
 
-    raise ValueError('trade_id must be an integer, but is None.') # maybe need something more?
+    A trade between two other players gets the same NotFound as no trade at all, so nobody
+    can find out which trade numbers exist.
+    """
+    row = con.execute(
+        "SELECT requester_id, recipient_id, status FROM trade_requests WHERE id = ?", (trade_id,)
+    ).fetchone()
+    if row is None or actor_id not in (row[0], row[1]):
+        raise NotFound(f"There is no trade {trade_id}.", NO_TRADE_FIX)
+    return row[0], row[1], row[2]
 
-def accept_trade(con: sql.Connection, trade_id: int, actor_id: int) -> None:
-    '''
-    Accepts a proposed trade and transfers the cards in question.
 
-    - trade_id: ID of the trade being considered (integer).
-    - actor_id: User ID of the user accepting the trade (integer).
-    '''
+def accept_trade(con: sqlite3.Connection, trade_id: int, actor_id: int) -> None:
+    """The recipient accepts: both sides' copies move, all or nothing.
 
+    Each player's copies are checked again, because they may have been removed or traded
+    away since the trade was proposed.
+    """
     with con:
-        con.execute('BEGIN IMMEDIATE')
-
-        trade = con.execute('SELECT requester_id, recipient_id, status FROM trade_requests WHERE id = ?', (trade_id,)).fetchone()
-
-        if (trade is None) or (actor_id not in (trade[0], trade[1])):
-            raise PipelineError('Trade requests not found.', 'Select a trade request from your inbox.')
-
-        requester_id, recipient_id, status = trade
+        con.execute("BEGIN IMMEDIATE")
+        requester_id, recipient_id, status = _trade_parties(con, trade_id, actor_id)
         if actor_id != recipient_id:
-            raise PermissionDenied('Only the recipient may accept the trade!', "Wait for the recipient's response.")
-        if status != 'pending':
-            raise PipelineError('Trade already completed.', 'Refresh your trade requests.')
+            raise PermissionDenied("Only the player a trade was sent to can accept it.",
+                                   "Wait for their answer, or cancel the trade.")
+        if status != "pending":
+            raise PipelineError(f"Trade {trade_id} was already {status}.", NO_TRADE_FIX)
 
-        lines = con.execute('SELECT side, card_id, finish, quantity FROM trade_request_items WHERE trade_id = ?', (trade_id,)).fetchall()
+        offered: dict[tuple[str, str], int] = {}
+        demanded: dict[tuple[str, str], int] = {}
+        items = con.execute(
+            "SELECT side, card_id, finish, quantity FROM trade_request_items WHERE trade_id = ?", (trade_id,)
+        )
+        for side, card_id, finish, quantity in items.fetchall():
+            (offered if side == "offer" else demanded)[card_id, finish] = quantity
 
-        offered = {}
-        demanded = {}
-
-        for side, card_id, finish, quantity in lines:
-            copies = offered if side == 'offer' else demanded
-            copies[card_id, finish] = quantity
-
-        stamp = db.now()
-        for owner_id, copies in ((requester_id, offered), (recipient_id, demanded)):
-            for (card_id, finish), quantity in copies.items():
-
-                key = (owner_id, card_id, finish)
-                row = con.execute('SELECT quantity FROM collection_entries WHERE user_id = ? AND card_id = ? AND finish = ?', key).fetchone()
-
-                if (row is None) or (row[0] < quantity):
-                    raise PipelineError('A user no longer has enough copies to complete the trade.', 'Start a new trade.')
-
-                remaining = row[0] - quantity
-                if remaining == 0:
-                    con.execute('DELETE FROM collection_entries WHERE user_id = ? AND card_id = ? AND finish = ?', key)
-
-                else:
-                    con.execute('UPDATE collection_entries SET quantity = ?, updated_at = ? WHERE user_id = ? AND card_id = ? AND finish = ?', (remaining, stamp, *key))
-
+        fix = "Decline this trade and ask for a new one."
+        db._require_copies_sql(con, requester_id, offered, fix)
+        db._require_copies_sql(con, recipient_id, demanded, fix)
+        db._take_copies_sql(con, requester_id, offered)
+        db._take_copies_sql(con, recipient_id, demanded)
         db._add_copies_sql(con, recipient_id, offered)
         db._add_copies_sql(con, requester_id, demanded)
-        con.execute("UPDATE trade_requests SET status = 'accepted', resolved_at = ? WHERE id = ?", (stamp, trade_id))
+        con.execute(
+            "UPDATE trade_requests SET status = 'accepted', resolved_at = ? WHERE id = ?", (db.now(), trade_id)
+        )
 
-def decline_trade(con: sql.Connection, trade_id: int, actor_id: int) -> None:
-    '''
-    Declines a trade request,
 
-    - trade_id: ID of the trade.
-    - actor_id: User ID of the user denying the trade.
-    '''
-
+def decline_trade(con: sqlite3.Connection, trade_id: int, actor_id: int) -> None:
+    """The recipient declines a pending trade. It stays in both players' history."""
     with con:
-        cursor = con.execute("UPDATE trade_requests SET status = 'declined', resolved_at = ? WHERE id = ? AND recipient_id = ? AND status = 'pending'",
-                             (db.now(), trade_id, actor_id))
-
+        cursor = con.execute(
+            "UPDATE trade_requests SET status = 'declined', resolved_at = ? "
+            "WHERE id = ? AND recipient_id = ? AND status = 'pending'",
+            (db.now(), trade_id, actor_id),
+        )
         if cursor.rowcount != 1:
-            raise NotFound('No pending trade found.', 'Refresh your trade requests.')
+            raise NotFound(f"There is no pending trade {trade_id} sent to you.", NO_TRADE_FIX)
 
-@dataclass(frozen = True)
+
+def cancel_trade(con: sqlite3.Connection, trade_id: int, actor_id: int) -> None:
+    """The requester withdraws a pending trade.
+
+    It is deleted rather than given a 'cancelled' status: nothing moved and the recipient
+    never answered, so there is nothing worth keeping (and the status list in SCHEMA_V7
+    can't change without rebuilding the table).
+    """
+    with con:
+        con.execute("BEGIN IMMEDIATE")
+        requester_id, _, status = _trade_parties(con, trade_id, actor_id)
+        if actor_id != requester_id or status != "pending":
+            raise NotFound(f"There is no pending trade {trade_id} sent by you.", NO_TRADE_FIX)
+        con.execute("DELETE FROM trade_request_items WHERE trade_id = ?", (trade_id,))
+        con.execute("DELETE FROM trade_requests WHERE id = ?", (trade_id,))
+
+
+@dataclass(frozen=True)
 class TradeItem:
-    side: str
+    side: str  # 'offer' (requester gives) or 'demand' (requester receives)
     card_id: str
     finish: str
     quantity: int
 
+
 @dataclass
 class TradeRequest:
     id: int
-
     requester_name: str
     recipient_name: str
-
-    incoming: bool
+    incoming: bool  # True when the user asked about is the recipient
     status: str
     created_at: str
     resolved_at: str | None
+    items: list[TradeItem] = field(default_factory=list)
 
-    items: list[TradeItem] = field(default_factory = list)
 
-def list_trades(con: sql.Connection, user_id: int) -> list[TradeRequest]:
-    '''
-    Returns the player's incoming and outgoing trades as a list.
-
-    - user_id: User ID of the user to be evaluated.
-    '''
-
+def list_trades(con: sqlite3.Connection, user_id: int) -> list[TradeRequest]:
+    """The user's incoming and outgoing trades, newest first."""
     rows = con.execute(
-        '''
+        """
         SELECT t.id, requester.name, recipient.name, t.recipient_id,
-        t.status, t.created_at, t.resolved_at,
-        i.side, i.card_id, i.finish, i.quantity
+               t.status, t.created_at, t.resolved_at,
+               i.side, i.card_id, i.finish, i.quantity
         FROM trade_requests AS t
         JOIN users AS requester ON requester.id = t.requester_id
         JOIN users AS recipient ON recipient.id = t.recipient_id
         JOIN trade_request_items AS i ON i.trade_id = t.id
         WHERE t.requester_id = ? OR t.recipient_id = ?
         ORDER BY t.id DESC, i.side, i.card_id, i.finish
-        ''', (user_id, user_id)
+        """,
+        (user_id, user_id),
     )
-
     trades: dict[int, TradeRequest] = {}
-
-    for row in rows:
-        (trade_id, requester_name, recipient_name, recipient_id, status, created_at, resolved_at, side, card_id, finish, quantity) = row
-
+    for (trade_id, requester_name, recipient_name, recipient_id, status, created_at, resolved_at,
+         side, card_id, finish, quantity) in rows:
         if trade_id not in trades:
-            trades[trade_id] = TradeRequest(trade_id, requester_name, recipient_name, recipient_id == user_id, status, created_at, resolved_at)
-        
+            trades[trade_id] = TradeRequest(trade_id, requester_name, recipient_name, recipient_id == user_id,
+                                            status, created_at, resolved_at)
         trades[trade_id].items.append(TradeItem(side, card_id, finish, quantity))
-
     return list(trades.values())

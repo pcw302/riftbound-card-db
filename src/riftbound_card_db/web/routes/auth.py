@@ -4,6 +4,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, Response
 
 from riftbound_card_db.collection import db
+from riftbound_card_db.errors import PermissionDenied
 from riftbound_card_db.web.auth import LoginFailed
 from riftbound_card_db.web.deps import Database, SignedIn, State, page
 
@@ -41,7 +42,11 @@ async def auth_google(request: Request, st: State, con: Database) -> Response:
         account = await st.login.finish(request)
     except LoginFailed as e:
         return page(request, "login.html", None, status_code=400, error=str(e))
-    user_id = db.user_for_google_account(con, account.subject, account.email, account.email_verified)
+    try:
+        user_id = db.user_for_google_account(con, account.subject, account.email, account.email_verified,
+                                             create_new=st.config.open_signup)
+    except PermissionDenied as e:  # invite-only and not invited: say so on the sign-in page
+        return page(request, "login.html", None, status_code=403, error=f"{e.message} {e.fix}")
     next_path = safe_next(request.session.get("next"))
     # A fresh session on every sign-in, so a cookie set before signing in can't be
     # reused afterwards ("session fixation").

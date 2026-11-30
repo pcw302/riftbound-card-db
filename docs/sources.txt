@@ -1,0 +1,104 @@
+RIFTBOUND CARD DB: EXTERNAL DATA SOURCES
+========================================
+
+Compiled 2026-10-23 by reading the repository. Only external data sources are listed
+(where the app's card, image, price and decklist data comes from); software libraries,
+models and tools are left out.
+
+Each entry gives: what it is, what this project uses it for (and where), its URL,
+its licence or terms, and an access date.
+- "(planned)" means researched or designed for, but not used by the code yet.
+
+
+[D1] Riftcodex API (card catalog)
+  Used for: every official card and set (names, codes, stats, domains, image URLs,
+    TCGplayer ids). Downloaded by `update`/`fetch` into data/raw/<ts>/; an offline
+    copy is committed in data/snapshot/.
+  Files: src/riftbound_card_db/catalog/fetch.py (API_URL), catalog/models.py,
+    catalog/checks.py, catalog/build.py; README.md.
+  URL: https://api.riftcodex.com  (docs: https://api.riftcodex.com/docs)
+  Licence/terms: no terms recorded in the repo; no API key needed. The card data
+    itself is Riot Games' intellectual property (https://www.riotgames.com/en/legal).
+  Accessed: 2026-10-23
+
+[D2] Riot Games card image CDN (cmsassets.rgpub.io)
+  Used for: the official card pictures (1,172 distinct images). Downloaded once,
+    shrunk to 520 px, stored in data/images/; used to build the CLIP search index,
+    to train the detector and identification layer (as simulated photos), and shown
+    in the web app at /images/.
+  Files: src/riftbound_card_db/catalog/images.py, vision/index.py,
+    vision/synthetic.py, web/app.py; image URLs come from the Riftcodex data.
+  URL: https://cmsassets.rgpub.io (host of every image URL in data/snapshot/cards.json)
+  Licence/terms: card art (c) Riot Games; used under Riot's "Legal Jibber Jabber" fan-content policy (https://www.riotgames.com/en/legal).
+  Accessed: 2026-10-23
+
+[D3] tcgcsv.com (TCGplayer prices, republished)
+  Used for: daily TCGplayer market prices (Riftbound = category 89), stored in
+    data/prices.db; per-card prices and collection value; also key-cards.
+  Files: src/riftbound_card_db/catalog/prices.py (base URL and USER_AGENT),
+    collection/owned.py, collection/key_cards.py, web/templates/card.html and
+    collection.html (credit line "TCGplayer market prices via tcgcsv.com");
+    docs/price-plan.md.
+  URLs: https://tcgcsv.com/
+        https://tcgcsv.com/tcgplayer/89/groups
+        https://tcgcsv.com/tcgplayer/89/{groupId}/prices
+        https://tcgcsv.com/docs (referred to in prices.py)
+  Licence/terms: free JSON, updated daily; the app shows a credit line. No formal
+    licence recorded in the repo.
+  Accessed: 2026-10-23
+
+[D4] TCGplayer (prices and product pages)
+  Used for: the source of the market prices (via [D3]), the productId that links
+    cards to prices (cards.tcgplayer_id), "View on TCGplayer" links on the card page,
+    and reading the TCGplayer app's CSV collection export (bulk add).
+  Files: catalog/prices.py (product URL), web/templates/card.html, add.html,
+    collection/bulk.py; docs/price-plan.md, docs/bulk-add-plan.md.
+  URL: https://www.tcgplayer.com/product/<id>
+  Licence/terms: TCGplayer is a trademark of its owner; its own API is closed to new
+    developers (docs/price-plan.md). Prices are shown with attribution.
+  Accessed: 2026-10-23
+
+[D5] TopDeck.gg API v2 (planned)
+  Used for (planned): recent top tournament decklists, matched to the catalog, to
+    recommend decks built around the user's key cards.
+  Files: docs/top-decks-plan.md; collection/key_cards.py (built, the other half).
+  URLs: https://topdeck.gg/docs/tournaments-v2
+        https://topdeck.gg/docs/webhooks
+        https://topdeck.gg/robots.txt
+  Licence/terms: free API key; a visible credit and link to TopDeck.gg is required;
+    100 requests/min.
+  Accessed: 2026-10-23
+
+[D6] Riot Games "Top Decks" articles on playriftbound.com (planned, second source)
+  Used for (planned): decklists from official Regional Qualifiers.
+  Files: docs/top-decks-plan.md.
+  URLs: https://playriftbound.com/en-us/news/organizedplay/los-angeles-top-decks/
+        https://playriftbound.com/en-us/news/organizedplay/utrechts-top-decks/
+        https://playriftbound.com/robots.txt
+  Licence/terms: robots.txt allows all; content under Riot's "Legal Jibber Jabber" policy (https://www.riotgames.com/en/legal).
+  Accessed: 2026-10-23
+
+[D7] RiftHunt API (card catalog for sets Riftcodex lacks)
+  Used for: the Radiance (RAD) set, which Riftcodex didn't list (and which blocked
+    scripts with a Cloudflare check on 2026-11-28). The bulk file is saved unchanged as
+    data/raw/<ts>/supplement.json and converted to Riftcodex-shaped records when
+    validating; only sets in SUPPLEMENT_SETS that Riftcodex lacks are taken.
+  Files: src/riftbound_card_db/catalog/supplement.py, catalog/checks.py;
+    docs/radiance-plan.md.
+  URL: https://api.rifthunt.com/bulk/cards  (docs: https://rifthunt.com/api/)
+  Licence/terms: free, no API key; RiftHunt says its data comes from Riot Games' card
+    gallery. The card data is Riot Games' intellectual property (https://www.riotgames.com/en/legal).
+  Accessed: 2026-11-28
+
+
+BIBLIOGRAPHY (APA-like)
+-----------------------
+Riftcodex. (n.d.). Riftcodex API [Data API]. Retrieved October 23, 2026, from https://api.riftcodex.com/docs
+Riot Games. (n.d.). Riftbound card images [Images]. Retrieved October 23, 2026, from https://cmsassets.rgpub.io
+tcgcsv.com. (n.d.). TCGplayer catalog and prices as JSON (category 89, Riftbound). Retrieved October 23, 2026, from https://tcgcsv.com/
+TCGplayer. (n.d.). Product pages and market prices. Retrieved October 23, 2026, from https://www.tcgplayer.com/
+TopDeck.gg. (n.d.). Tournaments API v2 documentation. Retrieved October 23, 2026, from https://topdeck.gg/docs/tournaments-v2
+Riot Games. (n.d.). Los Angeles' top decks. Retrieved October 23, 2026, from https://playriftbound.com/en-us/news/organizedplay/los-angeles-top-decks/
+Riot Games. (n.d.). Utrecht's top decks. Retrieved October 23, 2026, from https://playriftbound.com/en-us/news/organizedplay/utrechts-top-decks/
+Riot Games. (n.d.). Legal (Legal Jibber Jabber). Retrieved October 23, 2026, from https://www.riotgames.com/en/legal
+RiftHunt. (n.d.). Riftbound API: free JSON card data [Data API]. Retrieved November 28, 2026, from https://rifthunt.com/api/

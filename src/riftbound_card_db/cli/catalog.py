@@ -9,6 +9,7 @@ from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.fetch import api_set_ids, fetch_catalog, make_client
 from riftbound_card_db.catalog.images import download_images
+from riftbound_card_db.catalog import supplement
 from riftbound_card_db.catalog.prices import build_prices, fetch_prices
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.paths import DataPaths
@@ -36,8 +37,19 @@ def resolve_raw_dir(args: argparse.Namespace, paths: DataPaths) -> Path:
 
 
 def cmd_fetch(args: argparse.Namespace, paths: DataPaths) -> Path:
-    print("Downloading cards and sets from the Riftcodex API...")
-    raw_dir = fetch_catalog(paths.raw)
+    """Riftcodex, then RiftHunt's cards for the sets Riftcodex lacks (catalog/supplement.py).
+    With --keep-riftcodex (or `update --source supplement`), Riftcodex isn't asked: its files
+    are copied from the newest raw folder, for when it can't be reached."""
+    if getattr(args, "keep_riftcodex", False) or getattr(args, "source", "") == "supplement":
+        base = latest_raw_dir(paths)
+        print(f"Not asking Riftcodex: copying its files from {base}")
+        raw_dir = supplement.copy_riftcodex_files(base, paths.raw)
+    else:
+        print("Downloading cards and sets from the Riftcodex API...")
+        raw_dir = fetch_catalog(paths.raw)
+    print(f"Downloading RiftHunt's catalogue for sets Riftcodex lacks ({', '.join(supplement.SUPPLEMENT_SETS)})...")
+    # Looked up at call time, so a test can swap in a fake RiftHunt.
+    supplement.save_supplement(raw_dir, supplement.fetch_supplement(supplement.make_supplement_client()))
     print(f"Saved to {raw_dir}")
     return raw_dir
 
@@ -79,7 +91,7 @@ def cmd_update(args: argparse.Namespace, paths: DataPaths) -> None:
     cmd_build(args, paths, raw_dir)
     if not args.catalog_only:
         cmd_index(args, paths)
-    if not args.no_prices and args.source == "api":  # the snapshot source is for offline runs
+    if not args.no_prices and args.source != "snapshot":  # the snapshot source is for offline runs
         cmd_prices(args, paths)
     print(f"Done in {time.perf_counter() - start:.0f} s.")
 

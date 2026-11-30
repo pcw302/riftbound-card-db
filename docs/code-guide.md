@@ -77,6 +77,16 @@ Problems are either `error` (stop) or `warning` (print and continue).
 - **Resumable:** files that already exist are skipped, and each file only gets its final name once it's complete.
 - Downloads 8 images at a time, because the time is mostly spent waiting on the network.
 
+### `browse.py`: the Cards page's filters
+
+Every catalog card, filtered the way card-database sites do it (Piltover Archive and OpenRift offer the same set): name or rules-text search, domain, rarity, set, type, supertype, tag, energy / might / power ranges, plus owned / missing. `CatalogFilters.from_query` reads them from the address (unknown values are dropped), `find_cards` turns them into one SQL query made of fixed text and `?` values, then the owned filter, sorting and paging (96 a page) are plain Python. `card_facts` gives the card page its numbers, rules text, artist and tags.
+
+The default "set" sort shows newest set first: each set's ordinary cards, then its special printings (alternate art, overnumbered, signature, Showcase rarity, a `SPECIAL_TAGS` name tag such as "(Metal)", or a collector number above the set's printed total), and at the very bottom of the list every set's runes, then every set's battlefields (`SECTIONS`). Basic runes look the same in every set, so `merge_runes` shows each as one entry standing for all its printings (`CatalogCard.ids`); owned counts add them up. The page shows them as one continuous grid in that order, without headings.
+
+### `supplement.py`: sets Riftcodex doesn't list
+
+Radiance isn't in the Riftcodex API, so it comes from RiftHunt's free bulk download, saved unchanged next to the Riftcodex files and turned into Riftcodex-shaped records when validating. The cards' ids are their printed codes. Why, and what to do when Riftcodex adds the set: `docs/radiance-plan.md`.
+
 ### `lookup.py`: read card details
 - `card_details(ids)` and `search_by_name(text)` return `CardInfo` objects, which have `.label()` for display: "Jinx - Loose Cannon (OGN #251, Rare)".
 
@@ -195,6 +205,12 @@ Problems are either `error` (stop) or `warning` (print and continue).
 - **Schema versions:** the database stores its version (`PRAGMA user_version`). To change the schema later, add an SQL step to `MIGRATIONS`. `connect()` applies the missing steps, each in a transaction, so your existing collection is upgraded, never thrown away.
 - **"Add one, or increase the quantity":** the SQL `INSERT … ON CONFLICT … DO UPDATE` does this in one statement. The comments in the file explain it.
 - **One transaction per scan:** `save_scan` records the scan and adds the cards together. Either everything is saved or nothing is.
+
+### `trading.py`: trades between players
+- **Propose, then answer:** `create_trade` saves what the requester gives (`offer`) and asks for (`demand`); nothing moves yet. Only the recipient can `accept_trade` or `decline_trade`; only the requester can `cancel_trade` (which deletes a pending trade).
+- **Checked twice:** each player must have the copies when the trade is proposed *and* when it is accepted, because cards can be removed or traded away in between. Accepting moves both sides in one transaction, so a trade happens completely or not at all.
+- **Collections only through `db.py`:** the copies are checked, taken and added by `db._require_copies_sql`, `db._take_copies_sql` and `db._add_copies_sql`.
+- **Web pages:** `web/routes/trading.py` (`/trades`, `/trades/new/{player}`, and `/trades/{id}/accept|decline|cancel`).
 
 ### `scan.py`: from photo to saved cards
 The steps are separate functions so the CLI (now) and the web app (next) can share them:

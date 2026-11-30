@@ -5,7 +5,7 @@
 {% set rarity_colour = {"Common": "var(--text-muted)", "Uncommon": "var(--calm)", "Rare": "var(--mind)",
                         "Epic": "var(--chaos)", "Showcase": "var(--order)", "Promo": "var(--fury)"} %}
 <main class="container">
-  <p class="small"><a href="{{ back }}">← {{ "My collection" if mine else owner_name ~ "'s collection" }}</a></p>
+  <p class="small"><a href="{{ back }}">← {{ back_label }}</a></p>
   <div class="panel detail" style="{{ cards.domain_style(tile.card.domains) }}">
     {% if tile.image %}<img src="/images/{{ tile.image }}" alt="{{ tile.card.name }}">{% endif %}
     <div>
@@ -15,10 +15,20 @@
       </p>
       <dl class="facts">
         <dt>Code</dt><dd>{{ tile.code }}</dd>
-        <dt>Type</dt><dd>{{ tile.card.type }}</dd>
+        <dt>Type</dt><dd>{{ tile.card.type }}{% if facts.supertype %} · {{ facts.supertype }}{% endif %}</dd>
+        {% for label, value in [("Energy", facts.energy), ("Might", facts.might), ("Power", facts.power)] if value is not none %}
+        <dt>{{ label }}</dt><dd class="num">{{ value }}</dd>
+        {% endfor %}
         <dt>Rarity</dt><dd><span class="rarity" style="--rarity:{{ rarity_colour.get(tile.card.rarity, 'var(--text-muted)') }};color:var(--text)">{{ tile.card.rarity }}</span></dd>
+        {% if facts.artist %}<dt>Artist</dt><dd>{{ facts.artist }}</dd>{% endif %}
       </dl>
-      <p class="small muted" style="margin-bottom:var(--space-2)">Copies {{ "owned" if mine else "in " ~ owner_name ~ "'s collection" }}</p>
+      {% if facts.text %}<p class="rules-text">{{ facts.text }}</p>{% endif %}
+      {% if facts.tags %}<p class="small muted">{{ facts.tags|join(" · ") }}</p>{% endif %}
+      {# The count the Cards page's tile links here for: how many you have, in every finish. #}
+      <p class="owned-total">
+        {%- if mine %}{% if total_owned %}You own <b>{{ total_owned }}</b> cop{{ "ies" if total_owned != 1 else "y" }}{% else %}You don't own this card yet{% endif %}
+        {%- else %}{{ owner_name }} owns <b>{{ total_owned }}</b> cop{{ "ies" if total_owned != 1 else "y" }}{% endif %}</p>
+      {% if rune_total is not none %}<p class="small muted">This printing only. All {{ rune_sets }} printings of this rune look the same: {{ "you own" if mine else owner_name ~ " owns" }} <b>{{ rune_total }}</b> in all.</p>{% endif %}
       {# One row per finish: Normal and Foil copies are priced differently. #}
       <div class="finish-rows">
         {% for f in finishes %}

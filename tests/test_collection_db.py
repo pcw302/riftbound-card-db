@@ -201,6 +201,21 @@ def test_a_claimed_user_cannot_be_claimed_again(tmp_path: Path) -> None:
     assert other != db.user_id(con, "me")
 
 
+
+def test_invite_only_never_creates_a_user(tmp_path: Path) -> None:
+    con = db.connect(tmp_path / "collection.db")
+    with pytest.raises(PermissionDenied, match="hasn't been invited"):
+        db.user_for_google_account(con, "sub-1", "Stranger@gmail.com", email_verified=True, create_new=False)
+    assert db.user_names(con) == ["me"]
+    db.set_email(con, "me", "me@gmail.com")
+    with pytest.raises(PermissionDenied):  # an unverified email can't claim an invited user
+        db.user_for_google_account(con, "sub-2", "me@gmail.com", email_verified=False, create_new=False)
+    me = db.user_for_google_account(con, "sub-2", "me@gmail.com", email_verified=True, create_new=False)
+    assert me == db.user_id(con, "me")
+    # Once linked, the account is found by its Google id, whatever its email is now.
+    assert db.user_for_google_account(con, "sub-2", "new@gmail.com", email_verified=True, create_new=False) == me
+
+
 def test_set_email_checks_the_address(tmp_path: Path) -> None:
     con = db.connect(tmp_path / "collection.db")
     with pytest.raises(PipelineError, match="doesn't look like an email"):
@@ -341,7 +356,7 @@ def test_admin_flag(tmp_path: Path) -> None:
         db.set_admin(con, "nobody", True)
 
 
-def test_v5_database_upgrades_to_v6(tmp_path: Path) -> None:
+def test_v5_database_upgrades_to_the_latest_version(tmp_path: Path) -> None:
     # Make a database exactly as version 5 of the program did.
     path = tmp_path / "v5.db"
     old = sqlite3.connect(path)
@@ -353,5 +368,5 @@ def test_v5_database_upgrades_to_v6(tmp_path: Path) -> None:
     old.close()
 
     con = db.connect(path)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 6
+    assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     assert not db.is_admin(con, db.user_id(con, "me"))

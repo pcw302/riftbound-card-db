@@ -7,8 +7,9 @@
 {%- if domains|length > 1 %}--domain-2:var(--{{ domains[1]|lower }});{% endif %}
 {%- endmacro %}
 
-{# href: where the tile leads (the card page), or none for a tile that isn't a link. #}
-{% macro tile(t, href=none) %}
+{# href: where the tile leads (the card page), or none for a tile that isn't a link.
+   catalog: on the Cards page every card shows, so even one owned copy gets the badge. #}
+{% macro tile(t, href=none, catalog=false) %}
 {% if href %}<a class="tile" href="{{ href }}" style="{{ domain_style(t.card.domains) }}">{% else %}<article class="tile" style="{{ domain_style(t.card.domains) }}">{% endif %}
   <div class="art">
     {% if t.image %}
@@ -17,7 +18,8 @@
     <span class="muted small" style="padding:8px;text-align:center">{{ t.card.name }}</span>
     {% endif %}
   </div>
-  {% if t.quantity > 1 %}<span class="qty" aria-label="{{ t.quantity }} copies">×{{ t.quantity }}</span>{% endif %}
+  {% if catalog and t.quantity %}<span class="qty owned" aria-label="You own {{ t.quantity }}">Owned ×{{ t.quantity }}</span>
+  {%- elif not catalog and t.quantity > 1 %}<span class="qty" aria-label="{{ t.quantity }} copies">×{{ t.quantity }}</span>{% endif %}
   {% if t.foil %}<span class="foil" title="{{ t.foil }} foil">Foil</span>{% endif %}
   <div class="meta">
     <div class="name" title="{{ t.card.name }}">{{ t.card.name }}</div>

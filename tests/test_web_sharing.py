@@ -15,7 +15,7 @@ from riftbound_card_db.web.app import create_app
 from riftbound_card_db.web.deps import avatar_colour
 from riftbound_card_db.web.auth import Account
 from riftbound_card_db.web.config import no_login_config
-from web_helpers import FakeGoogle, make_config, sign_in
+from web_helpers import LOCAL, FakeGoogle, make_config, sign_in
 
 
 @pytest.fixture
@@ -122,7 +122,7 @@ def test_sharing_mistakes_are_shown_on_the_form(alex: TestClient, viewer: str, m
 
 def test_test_mode_can_switch_user(tmp_path: Path, con: sqlite3.Connection) -> None:
     db.add_user(con, "sam")
-    client = TestClient(create_app(no_login_config("me", tmp_path)))
+    client = TestClient(create_app(no_login_config("me", tmp_path)), base_url=LOCAL)
     assert "using the app as <b" in client.get("/settings").text
     client.post("/test-user", data={"name": "sam"})
     assert ">sam</b>." in client.get("/settings").text

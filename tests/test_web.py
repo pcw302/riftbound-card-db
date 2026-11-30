@@ -3,6 +3,7 @@
 import asyncio
 import re
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ from riftbound_card_db.web.routes.auth import safe_next
 from riftbound_card_db.web.auth import Account, GoogleLogin, LoginFailed
 from riftbound_card_db.web.config import load_config, no_login_config
 from conftest import fake_tcgcsv, make_card, write_raw
-from web_helpers import FakeGoogle, make_config, sign_in
+from web_helpers import LOCAL, FakeGoogle, make_config, sign_in
 
 CLIENT_ID = "1234-abcd.apps.googleusercontent.com"  # the shape of a real Google client ID
 
@@ -136,7 +137,7 @@ def test_static_files(client: TestClient) -> None:
 
 def test_no_login_test_mode_skips_signing_in(tmp_path: Path) -> None:
     db.connect(tmp_path / "collection.db")  # creates the user "me"
-    client = TestClient(create_app(no_login_config("me", tmp_path), login=FakeGoogle()))
+    client = TestClient(create_app(no_login_config("me", tmp_path), login=FakeGoogle()), base_url=LOCAL)
     assert client.get("/collection").status_code == 200
     assert client.get("/login", follow_redirects=False).headers["location"] == "/"
     text = client.get("/settings").text
@@ -255,6 +256,7 @@ def test_config_from_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     config = load_config(tmp_path / ".env", tmp_path)
     assert (config.google_client_id, config.google_client_secret) == (CLIENT_ID, "from-environment")
     assert config.public_url == "http://localhost:8000"
+    assert not config.open_signup  # invite-only unless .env says otherwise
     # The session secret is made once and kept, so restarting doesn't sign everyone out.
     assert load_config(tmp_path / ".env", tmp_path).session_secret == config.session_secret
     assert (tmp_path / "session_secret").stat().st_mode & 0o077 == 0
@@ -279,6 +281,40 @@ def test_a_lan_address_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.delenv("PUBLIC_URL", raising=False)
     with pytest.raises(PipelineError, match="only signs people in to localhost or https"):
         load_config(tmp_path / ".env", tmp_path)
+
+
+
+@pytest.mark.parametrize("value, expected", [("true", True), ("False", False), (" TRUE ", True)])
+def test_open_signup_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str, expected: bool) -> None:
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PUBLIC_URL", "OPEN_SIGNUP"):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".env").write_text(f"GOOGLE_CLIENT_ID={CLIENT_ID}\nGOOGLE_CLIENT_SECRET=s\nOPEN_SIGNUP={value}\n")
+    assert load_config(tmp_path / ".env", tmp_path).open_signup is expected
+
+
+def test_a_misspelt_open_signup_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PUBLIC_URL", "OPEN_SIGNUP"):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".env").write_text(f"GOOGLE_CLIENT_ID={CLIENT_ID}\nGOOGLE_CLIENT_SECRET=s\nOPEN_SIGNUP=yes\n")
+    with pytest.raises(PipelineError, match="only be true or false") as error:
+        load_config(tmp_path / ".env", tmp_path)
+    assert "OPEN_SIGNUP=false" in error.value.fix
+
+
+def test_invite_only_lets_in_only_linked_accounts(tmp_path: Path, google: FakeGoogle) -> None:
+    """With OPEN_SIGNUP off, a stranger's Google account is turned away (and no user is
+    made), while an account an admin linked with `user email` signs in as that user."""
+    client = TestClient(create_app(replace(make_config(tmp_path), open_signup=False), login=google))
+    r = client.get("/login/google")
+    assert r.status_code == 403 and "alex@example.com hasn&#39;t been invited" in r.text
+    assert "user email NAME alex@example.com" in r.text
+    con = db.connect(tmp_path / "collection.db")
+    assert db.user_names(con) == ["me"]
+    assert client.get("/collection", follow_redirects=False).headers["location"] == "/login"
+    db.add_user(con, "alex-r")
+    db.set_email(con, "alex-r", "alex@example.com")
+    client.get("/login/google")
+    assert "alex-r" in client.get("/settings").text
 
 
 # --- Error pages ---------------------------------------------------------------------------
@@ -336,3 +372,21 @@ def test_google_errors_are_explained(tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(login.oauth.google, "authorize_access_token", refuse)  # no network: Google "answers" `error`
     with pytest.raises(LoginFailed, match=re.escape(says)):
         asyncio.run(login.finish(None))  # type: ignore[arg-type]  # the request isn't used once refuse() raises
+
+
+def test_test_mode_refuses_requests_through_a_tunnel(tmp_path: Path) -> None:
+    """A tunnel (Tailscale Funnel) connects from localhost, so `--host` alone can't keep test
+    mode private: requests for another address, or with proxy headers, are refused."""
+    db.connect(tmp_path / "collection.db")
+    app = create_app(no_login_config("me", tmp_path))
+    local = TestClient(app, base_url=LOCAL)
+    assert local.get("/collection").status_code == 200
+    assert TestClient(app, base_url="http://127.0.0.1:8000").get("/collection").status_code == 200
+    funnel = TestClient(app, base_url="https://riftdex.tailfeaf7c.ts.net")
+    r = funnel.get("/collection")
+    assert r.status_code == 403 and "only works on this computer" in r.text and "tailscale funnel" in r.text
+    for header in ("X-Forwarded-For", "Tailscale-Funnel-Request", "Forwarded", "CF-Connecting-IP"):
+        r = local.get("/collection", headers={header: "1"})
+        assert r.status_code == 403, header
+    # Also every page that acts as the user, e.g. the admin actions and switching user.
+    assert funnel.post("/test-user", data={"name": "me"}).status_code == 403

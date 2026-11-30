@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% import "cards.html" as cards %}
+{% block title %}Cards · Riftdex{% endblock %}
+{% block body %}
+<main class="container">
+  <h1>Cards</h1>
+  <p class="muted">Every Riftbound card. Open one to see how many you own and add copies.</p>
+
+  <div class="catalog-layout">
+    {# A plain GET form, like the collection page's: the filters end up in the address, so a
+       filtered list can be bookmarked, and it works without JavaScript (the Apply button). #}
+    <form class="catalog-filters" method="get" id="filters" action="/cards">
+      <div class="search-row">
+        <input type="search" name="q" value="{{ filters.text }}" placeholder="Search card names…" aria-label="Search cards">
+      </div>
+      <label class="check"><input type="checkbox" name="in_text" value="1"{% if filters.in_text %} checked{% endif %}> Search card text too</label>
+      <select name="sort" aria-label="Sort by">
+        {% for key, label in sorts.items() %}<option value="{{ key }}"{% if filters.sort == key %} selected{% endif %}>Sort: {{ label }}</option>{% endfor %}
+      </select>
+
+      {# On a phone the filters fold away under one button so the cards come first;
+         the script below opens them on a wide screen, where they sit beside the grid. #}
+      <details class="filter-panel"{% if filters.count %} open{% endif %}>
+        <summary class="btn">Filters{% if filters.count %} <span class="filter-count">{{ filters.count }}</span>{% endif %}</summary>
+
+        <fieldset>
+          <legend>Domain</legend>
+          <div class="chip-wrap">
+            {% for d in domains %}
+            <label class="chip" style="--domain:var(--{{ d|lower }})"><input type="checkbox" name="domain" value="{{ d }}"{% if d in filters.domains %} checked{% endif %}>{{ d }}</label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Rarity</legend>
+          <div class="chip-wrap">
+            {% for r in rarities %}
+            <label class="chip rarity-chip" style="--domain:{{ rarity_colours[r] }}"><input type="checkbox" name="rarity" value="{{ r }}"{% if r in filters.rarities %} checked{% endif %}>{{ r }}</label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <div class="filter-selects">
+          <label>Set
+            <select name="set"><option value="">Any set</option>
+              {% for s in sets %}<option value="{{ s.set_id }}"{% if filters.set_id == s.set_id %} selected{% endif %}>{{ s.name }} ({{ s.set_id }})</option>{% endfor %}
+            </select>
+          </label>
+          <label>Type
+            <select name="type"><option value="">Any type</option>
+              {% for t in types %}<option{% if filters.type == t %} selected{% endif %}>{{ t }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>Supertype
+            <select name="supertype"><option value="">Any</option>
+              {% for t in supertypes %}<option{% if filters.supertype == t %} selected{% endif %}>{{ t }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>Tag
+            <select name="tag"><option value="">Any tag</option>
+              {% for t in tags %}<option{% if filters.tag == t %} selected{% endif %}>{{ t }}</option>{% endfor %}
+            </select>
+          </label>
+          <label>In my collection
+            <select name="owned">
+              {% for key, label in owned_choices.items() %}<option value="{{ key }}"{% if filters.owned == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+
+        <fieldset>
+          <legend>Numbers</legend>
+          <div class="ranges">
+            {% for stat in stats %}
+            <div class="range" role="group" aria-label="{{ stat|capitalize }}">
+              <span>{{ stat|capitalize }}</span>
+              <input type="number" inputmode="numeric" min="0" max="99" name="{{ stat }}_min" value="{{ filters.bound(stat, 0) if filters.bound(stat, 0) is not none else '' }}" placeholder="min" aria-label="Lowest {{ stat }}">
+              <span aria-hidden="true">–</span>
+              <input type="number" inputmode="numeric" min="0" max="99" name="{{ stat }}_max" value="{{ filters.bound(stat, 1) if filters.bound(stat, 1) is not none else '' }}" placeholder="max" aria-label="Highest {{ stat }}">
+            </div>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <div class="filter-actions">
+          <button class="btn primary apply" type="submit">Apply</button>
+          {% if filters.active %}<a class="btn" href="/cards{% if filters.sort != 'set' %}?sort={{ filters.sort }}{% endif %}">Clear filters</a>{% endif %}
+        </div>
+      </details>
+    </form>
+
+    <section class="catalog-results" aria-label="Cards found">
+      <p class="summary">
+        {{ "{:,}".format(total) }} card{{ "s" if total != 1 }}{% if total %} · you own {{ owned_shown }}{% endif %}
+        {%- if page_info.pages > 1 %} · page {{ page_info.number }} of {{ page_info.pages }}{% endif %}
+        {%- if filters.active %} · <a href="/cards{% if filters.sort != 'set' %}?sort={{ filters.sort }}{% endif %}">clear filters</a>{% endif %}
+      </p>
+      {# One grid in "set" order (catalog/browse.py SECTIONS), no headings: asked for by the user. #}
+      <div class="grid">
+        {% for t in tiles %}{{ cards.tile(t, "/cards/" ~ t.card.id|urlencode ~ ("?back=" ~ query|urlencode if query else ""), catalog=true) }}{% else %}
+        <div class="empty" style="grid-column:1/-1">No cards match these filters. Try removing one.</div>
+        {% endfor %}
+      </div>
+      {% if page_info.pages > 1 %}
+      {% set base = "/cards?" ~ (query_without_page ~ "&" if query_without_page else "") ~ "page=" %}
+      <nav class="pager" aria-label="Pages">
+        {% if page_info.number > 1 %}<a class="btn" href="{{ base }}{{ page_info.number - 1 }}" rel="prev">← Previous</a>{% else %}<span></span>{% endif %}
+        <span class="small muted">Page {{ page_info.number }} of {{ page_info.pages }}</span>
+        {% if page_info.number < page_info.pages %}<a class="btn" href="{{ base }}{{ page_info.number + 1 }}" rel="next">Next →</a>{% else %}<span></span>{% endif %}
+      </nav>
+      {% endif %}
+      {% if prices_from %}<p class="small muted">Prices: TCGplayer market, a normal copy (foil for foil-only cards), via tcgcsv.com, updated {{ prices_from.updated.strftime("%d %b %Y") }}.</p>{% endif %}
+    </section>
+  </div>
+</main>
+<script>
+  // Apply a ticked box or a changed menu straight away; the search box and number boxes
+  // apply on Enter (or when you leave the box). Without JavaScript the Apply button does it.
+  const form = document.getElementById("filters");
+  form.addEventListener("change", (event) => { if (event.target.type !== "search") form.requestSubmit(); });
+  form.querySelector(".apply").hidden = true;
+  // Wide screens have room for the filters beside the cards: show them open.
+  if (window.matchMedia("(min-width: 1024px)").matches) form.querySelector(".filter-panel").open = true;
+</script>
+{% endblock %}

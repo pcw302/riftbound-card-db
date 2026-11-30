@@ -1,18 +1,43 @@
 /* Design tokens: every colour, size and font the site uses, in one place.
-   Change a value here and the whole mockup follows. */
-:root {
-  /* Dark layers: page -> panel -> raised (inputs, hover) */
-  --bg: #0f1117;
-  --surface-1: #161a23;
-  --surface-2: #1e2330;
-  --border: #2b3243;
-  --text: #e8ebf2;
-  --text-muted: #9aa3b5;
+   Change a value here and the whole mockup follows.
 
-  /* The one UI accent: buttons, links, the active tab */
-  --accent: #8b7cf6;
-  --accent-hover: #a295ff;
-  --accent-ink: #14101f; /* text on top of --accent */
+   The look (revised 2026-11-28): warm graphite layers and one colourless "card stock"
+   accent, so the only real colour on screen is the seven domains on the cards.
+   Chosen to stay clear of what similar sites use: OpenRift and Riot's own Riftbound
+   pages are navy with gold, and slate with violet is the stock look of many apps
+   (our old violet was also too close to Chaos purple to mean "button"). */
+
+/* Fonts, self-hosted (SIL Open Font License, licence files next to them).
+   Mona Sans has a width axis: titles use it wide, body text normal. Geist Mono is for
+   the things people compare digit by digit: card codes, counts and prices. */
+@font-face {
+  font-family: "Mona Sans";
+  src: url("fonts/mona-sans.woff2") format("woff2");
+  font-weight: 200 900;
+  font-stretch: 75% 125%;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("fonts/geist-mono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  /* Dark layers: page -> panel -> raised (inputs, hover). Warm grey, not blue. */
+  --bg: #121110;
+  --surface-1: #1b1a18;
+  --surface-2: #252320;
+  --border: #383430;
+  --text: #f2ede4;
+  --text-muted: #aaa398;
+
+  /* The one UI accent, "card stock": buttons, links, the active tab, focus rings.
+     Colourless on purpose, so it never competes with (or is mistaken for) a domain. */
+  --accent: #e9e1cf;
+  --accent-hover: #fbf7ef;
+  --accent-ink: #171512; /* text on top of --accent */
 
   /* Status colours: they always mean something */
   --success: #4ade80;
@@ -29,8 +54,10 @@
   --colorless: #8a93a6;
 
   /* Fonts */
-  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Cinzel", Georgia, serif; /* page titles only; set to var(--font-ui) for Inter everywhere */
+  --font-ui: "Mona Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Mona Sans", system-ui, sans-serif; /* page titles: set wide (--display-stretch) */
+  --display-stretch: 118%;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
   /* Type scale (base 16 px, ratio ~1.2) */
   --fs-xs: 0.75rem;
@@ -49,10 +76,13 @@
   --space-6: 32px;
   --space-7: 48px;
 
-  /* Corners */
-  --radius-sm: 6px;  /* chips, inputs */
-  --radius-md: 10px; /* buttons, card tiles */
-  --radius-lg: 16px; /* panels */
+  /* Corners: tighter than before, closer to a real card's */
+  --radius-sm: 5px;  /* chips, inputs */
+  --radius-md: 8px;  /* buttons, card tiles */
+  --radius-lg: 12px; /* panels */
+
+  /* Motion: small and quick; prefers-reduced-motion turns it off (app.css) */
+  --ease: cubic-bezier(.2, .7, .2, 1);
 
   /* Card grid: smallest tile width (3 columns on a ~360 px phone) */
   --tile-min: 104px;

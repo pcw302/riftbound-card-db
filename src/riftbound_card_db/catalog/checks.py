@@ -12,6 +12,7 @@ from pathlib import Path
 from pydantic import BaseModel, ValidationError
 
 from riftbound_card_db.catalog.models import Card, Set
+from riftbound_card_db.catalog.supplement import SUPPLEMENT_FILE, extra_records
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import JsonObject, read_json_object, sha256_of
 
@@ -73,6 +74,13 @@ def load_raw(raw_dir: Path) -> tuple[JsonObject, JsonObject, str]:
         data[name] = read_json_object(path, ("total", "items"), REFETCH_FIX)
         if not isinstance(data[name]["items"], list):
             raise PipelineError(f"{path}: 'items' should be a list.", REFETCH_FIX)
+    # The RiftHunt supplement (catalog/supplement.py), when the folder has one, is checked
+    # the same way; validate_raw reads it.
+    if SUPPLEMENT_FILE in manifest["files"] and sha256_of(raw_dir / SUPPLEMENT_FILE) != manifest["files"][SUPPLEMENT_FILE]:
+        raise PipelineError(
+            f"{raw_dir / SUPPLEMENT_FILE} doesn't match the checksum in manifest.json; it was edited or corrupted.",
+            f"Raw files must not be edited by hand. Delete {raw_dir} and run `update` again.",
+        )
     # One string that identifies this exact download: the per-file checksums
     # joined in file-name order. (It is a concatenation, not a new hash.)
     combined = ""
@@ -81,11 +89,35 @@ def load_raw(raw_dir: Path) -> tuple[JsonObject, JsonObject, str]:
     return data["cards.json"], data["sets.json"], combined
 
 
+def add_supplement(raw_dir: Path, raw_cards: JsonObject, raw_sets: JsonObject, problems: list[Problem]) -> None:
+    """Add the supplement's records for sets Riftcodex lacks (after the totals check, which
+    is about Riftcodex's paging). They then get every check Riftcodex's records get."""
+    path = raw_dir / SUPPLEMENT_FILE
+    if not path.is_file():
+        return
+    body = read_json_object(path, ("cards", "sets"), REFETCH_FIX)
+    known = {str(s.get("set_id")) for s in raw_sets["items"] if isinstance(s, dict)}
+    cards, sets = extra_records(body, known)
+    if not cards:
+        return
+    raw_cards["items"] = raw_cards["items"] + cards
+    raw_sets["items"] = raw_sets["items"] + sets
+    names = ", ".join(sorted(str(s["set_id"]) for s in sets))
+    problems.append(Problem(
+        "warning", SUPPLEMENT_FILE,
+        f"{len(cards)} cards for {names} come from RiftHunt, because Riftcodex doesn't list "
+        "that set yet; their ids are their printed codes",
+        "Nothing to do now. When Riftcodex lists the set, see docs/radiance-plan.md.",
+    ))
+
+
 def item_label(item: object) -> str:
     """A short name for an item in error messages: its printed code, set id, or id."""
     if not isinstance(item, dict):
         return "?"
-    return str(item.get("riftbound_id") or item.get("set_id") or item.get("id", "?"))
+    label = str(item.get("riftbound_id") or item.get("set_id") or item.get("id", "?"))
+    # A record added from supplement.json sits in the same list; say where it really came from.
+    return label + (", from RiftHunt's supplement.json" if item.get("source") == "rifthunt" else "")
 
 
 def parse_records[M: BaseModel](raw: JsonObject, model: type[M], file_name: str, problems: list[Problem]) -> list[M]:
@@ -174,6 +206,21 @@ def drop_stale_duplicates(cards: list[Card], problems: list[Problem]) -> list[Ca
     return [card for card in cards if card.id not in drop]
 
 
+def drop_tokens(cards: list[Card], problems: list[Problem]) -> list[Card]:
+    """Leave out token cards (supertype Token: Recruit, Bird // Bomb, Gold …).
+
+    Decided with the user 2026-11-28: tokens are game pieces, not cards anyone collects,
+    so they stay out of the catalog, the scanning index and the Cards page. (Runs after
+    check_sets, whose card counts include them.)"""
+    kept = [card for card in cards if card.classification.supertype != "Token"]
+    if len(kept) < len(cards):
+        problems.append(Problem(
+            "warning", "cards.json", f"left out {len(cards) - len(kept)} token card(s)",
+            "None needed; tokens aren't collected (catalog/checks.py::drop_tokens).",
+        ))
+    return kept
+
+
 def check_unique_ids(file_name: str, ids: list[str], problems: list[Problem]) -> None:
     for duplicate_id, times in Counter(ids).items():
         if times > 1:
@@ -218,6 +265,7 @@ def validate_raw(raw_dir: Path) -> Catalog:
     check_not_empty(raw_sets, "sets.json", problems)
     check_totals(raw_cards, "cards.json", problems)
     check_totals(raw_sets, "sets.json", problems)
+    add_supplement(raw_dir, raw_cards, raw_sets, problems)
     cards = parse_records(raw_cards, Card, "cards.json", problems)
     sets = parse_records(raw_sets, Set, "sets.json", problems)
 
@@ -228,6 +276,7 @@ def validate_raw(raw_dir: Path) -> Catalog:
     # warn about every set that has some.
     check_sets(cards, sets, problems)
     cards = drop_stale_duplicates(cards, problems)
+    cards = drop_tokens(cards, problems)
 
     if any(problem.severity == "error" for problem in problems):
         raise ValidationFailed(problems)

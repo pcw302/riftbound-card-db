@@ -1,4 +1,4 @@
-"""Collection commands: scan, identify, collection, key-cards, import, remove, user, share and demo-users."""
+"""Collection commands: scan, identify, collection, key-cards, import, remove, user, share, demo-users and backup."""
 
 import argparse
 from pathlib import Path
@@ -305,3 +305,10 @@ def cmd_demo_users(args: argparse.Namespace, paths: DataPaths) -> None:
         print(f"  {user.name:<10} {user.unique_cards:>2} different cards, {theirs}{yours}")
     print("Try it: `uv run riftbound-card-db web --no-login`, then Shared, or Settings → Switch user.")
     print("Remove them with `uv run riftbound-card-db demo-users --remove`.")
+
+
+def cmd_backup(args: argparse.Namespace, paths: DataPaths) -> None:
+    target = db.backup(paths.collection_db, args.to or paths.backups)
+    print(f"Backed up the collections to {target}.")
+    if args.to is None:
+        print("It's on the same disk as the database; copy it somewhere else too, or use --to.")

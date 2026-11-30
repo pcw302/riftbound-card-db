@@ -24,6 +24,7 @@ from riftbound_card_db.cli.catalog import (
     cmd_validate,
 )
 from riftbound_card_db.cli.collection import (
+    cmd_backup,
     cmd_collection,
     cmd_demo_users,
     cmd_identify,
@@ -60,7 +61,9 @@ def make_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     # `p` is the parser of the sub-command being set up; each block below starts a new one.
-    sub.add_parser("fetch", help="download the card catalog into data/raw/<timestamp>/")
+    p = sub.add_parser("fetch", help="download the card catalog into data/raw/<timestamp>/")
+    p.add_argument("--keep-riftcodex", action="store_true",
+                   help="don't ask Riftcodex (copy its files from the newest raw folder); download only RiftHunt's sets")
 
     p = sub.add_parser("validate", help="check a downloaded catalog")
     p.add_argument("--raw", help="raw folder to use (default: newest in data/raw/)")
@@ -73,8 +76,9 @@ def make_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("update", help="fetch, build the catalog, and update the search index in one step")
     p.add_argument(
-        "--source", choices=["api", "snapshot"], default="api",
-        help="'snapshot' uses the committed copy in data/snapshot/ instead of the API",
+        "--source", choices=["api", "supplement", "snapshot"], default="api",
+        help="'snapshot' uses the committed copy in data/snapshot/ instead of the API; 'supplement' "
+             "keeps the newest Riftcodex download and only fetches RiftHunt's sets (for when Riftcodex is down)",
     )
     p.add_argument(
         "--catalog-only", action="store_true",
@@ -181,6 +185,8 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--user", default=db.DEFAULT_USER, help=f"the real user they share with (default: {db.DEFAULT_USER})")
     p.add_argument("--seed", type=int, default=0, help="random seed for their collections (default: 0)")
     p.add_argument("--remove", action="store_true", help="delete every demo- user, with their cards and shares")
+    p = sub.add_parser("backup", help="copy data/collection.db (everyone's collections) to data/backups/")
+    p.add_argument("--to", type=Path, help="the folder to put the copy in (default: data/backups/)")
     return parser
 
 
@@ -207,6 +213,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, DataPaths], object]] = {
     "user": cmd_user,
     "share": cmd_share,
     "demo-users": cmd_demo_users,
+    "backup": cmd_backup,
     "web": cmd_web,
     "train-detector": cmd_train_detector,
     "train-identifier": cmd_train_identifier,

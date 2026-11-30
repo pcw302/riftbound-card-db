@@ -25,12 +25,13 @@ The plan is to add a vendored copy of **Pico CSS** (MIT) underneath our CSS for 
 
 ## Design rules
 
-- **Dark slate layers:** `--bg` `#0f1117`, then `--surface-1`, then `--surface-2`. Show elevation with borders, not shadows.
-- **One UI accent: violet `--accent` `#8b7cf6`.** It's used for buttons, links and the active tab, and nowhere else.
+- **Warm graphite layers:** `--bg` `#121110`, then `--surface-1`, then `--surface-2`. Show elevation with borders, not shadows.
+- **One UI accent: colourless "card stock" `--accent` `#e9e1cf`.** It's used for buttons, links (always underlined, since the colour alone doesn't mark them), the active tab and focus rings, and nowhere else. It replaced violet on 2026-11-28 (see Design review below).
 - **Splashes of colour are domain colours.** Fury red, Calm green, Mind blue, Body orange, Chaos purple, Order gold and Colorless grey. They appear only as the 3 px strip on top of a card tile, the filter chips and the detail chip, and **always with the domain name next to them** (never colour alone).
 - **Status colours mean something:** green for confident or added, amber for "check this one", red for remove or errors.
 - **Rarity** is a small diamond plus its name. Whole tiles are never coloured by rarity.
-- **Fonts:** Inter for the interface and body text, and Cinzel for page titles only. Both use the OFL licence. The real app should self-host the `.woff2` files rather than load them from Google Fonts.
+- **Fonts (self-hosted in `static/fonts/` and `design/fonts/`, OFL, licence files beside them; no request to Google):** Mona Sans for everything, with page titles set wide (`--display-stretch`, the font's width axis) and heavy, in sentence case; Geist Mono (`--font-mono`) for what people compare digit by digit: card codes, counts, prices, the stat figures and typed lists.
+- **Motion is small and answers the pointer:** buttons step up 1 px on hover and press in on click, a card tile lifts 2 px and its picture leans in (scale 1.03) inside its frame, link underlines thicken. Nothing moves on scroll. `prefers-reduced-motion` turns all of it off.
 - **Phone first:**
   - a bottom tab bar under 768 px, and a top bar above that;
   - a card grid of `repeat(auto-fill, minmax(var(--tile-min), 1fr))`, which gives 3 columns on a 360 px phone;
@@ -46,6 +47,7 @@ The plan is to add a vendored copy of **Pico CSS** (MIT) underneath our CSS for 
 | Review (one panel per card, radio buttons for the printings, skip, search) | `GET/POST /scans/{id}` | `ScannedCard.candidates`, `.confident`, `.several_printings`, `.how`; `store_photo` + `db.save_scan` |
 | My collection (search, domain chips, sort, type) | `GET /collection` | `db.collection` + `card_details` |
 | Someone else's collection (read-only unless shared with edit) | `GET /u/{owner}` | the same template; `can_view`/`can_edit` decide what's shown |
+| Cards: every catalog card, with filters (search names or rules text, domain, rarity, set, type, supertype, tag, energy / might / power ranges, owned or missing, sort, 96 per page). The default sort goes set by set, newest first: each set's cards, then its alternate arts and special printings; then every set's runes (one tile per basic rune) and battlefields at the bottom. One continuous grid, no section headings. On a wide screen the filters sit beside the grid; on a phone they fold under a Filters button. Owned cards carry an "Owned ×N" badge. Added 2026-11-28; the filters follow Piltover Archive and OpenRift, which share that set, plus owned/missing for collectors | `GET /cards`, `GET/POST /cards/{id}` | `catalog/browse.py`; the card page shows how many copies you own and the +/− steppers |
 | Shared with me | `GET /shared` | `collection_shares` via `db.py` |
 | Sharing settings | `POST /share` | `db.share` / `db.unshare` |
 
@@ -69,6 +71,19 @@ Aim for WCAG AA, which means 4.5:1 contrast for text. `tests/test_contrast.py` c
 The design research was done on 2026-10-13. These licences were reported by the research agent:
 
 - [Pico CSS](https://github.com/picocss/pico) (MIT)
-- [Inter](https://github.com/rsms/inter) (OFL)
+- [Mona Sans](https://github.com/github/mona-sans) and [Geist Mono](https://github.com/vercel/geist-font) (OFL; Inter and Cinzel until 2026-11-28)
 - [Radix Colors](https://github.com/radix-ui/colors) (MIT) and [Catppuccin](https://github.com/catppuccin/catppuccin) (MIT), used for palette ideas
 - [OpenRift](https://github.com/openriftapp/openrift) and [PokéCollector](https://github.com/Git-Romer/pokecollector) are **AGPL**: use them for layout ideas only, never copy their code.
+
+## Design review (2026-11-28)
+
+The look was revised to stay clearly distinct from similar sites and to fix layout bugs. What was compared:
+
+- **OpenRift** (`openrift.app`, AGPL, the closest app to ours: cards, collection, decks): dark mode is a navy ground with a **gold** accent, Hanken Grotesk with Chakra Petch; light mode is cream with teal.
+- **Riot's own Riftbound site** and League of Legends in general: navy and Hextech gold, with Beaufort-style serif capitals, which is the look our old Cinzel titles echoed.
+- **Piltover Archive** and **RiftDecks**: top-bar deck sites with a hero banner; the iOS scanner apps (Riftbound Companion, Rift TCG Scanner, Runehoard) are native apps, not web pages.
+- Slate with a violet accent (our old look) is the stock look of many dashboards, and our violet sat close to Chaos purple.
+
+So: no gold, teal or violet; a warm graphite ground instead of navy or blue slate; a colourless accent so the domains are the only colour; a wide grotesque for titles instead of a fantasy serif; and mono for codes and prices. (A seven-colour bar under the wordmark was tried and removed at the user's request.) No code, copy or pictures were taken from any of these sites.
+
+Bugs fixed in the same review: `.btn { display: inline-flex }` beat the `hidden` attribute, so the no-JavaScript fallback buttons (Upload twice on Scan, Apply on Collection, Save on every Settings share row) showed even with JavaScript on (fixed with `[hidden] { display: none !important }` in `app.css`); the collection toolbar, stat boxes and Settings share rows spilled sideways on phones (checked at 390 and 320 px: nothing spills now); Trades showed an amber "0 pending" badge; set rows on Add were underlined like links; the file picker was unstyled.

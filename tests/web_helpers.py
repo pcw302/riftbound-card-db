@@ -28,8 +28,15 @@ class FakeGoogle:
         return self.account
 
 
-def make_config(data_dir: Path, public_url: str = "http://localhost:8000") -> WebConfig:
-    return WebConfig("id", "secret", public_url, "test-session-secret", data_dir)
+# Test mode (`web --no-login`) only answers requests addressed to this computer, so its
+# TestClients use this address instead of TestClient's default "http://testserver".
+LOCAL = "http://localhost:8000"
+
+
+def make_config(data_dir: Path, public_url: str = "http://localhost:8000", open_signup: bool = True) -> WebConfig:
+    # open_signup so FakeGoogle's new accounts get users, as most tests expect;
+    # tests of invite-only sign-in turn it off with dataclasses.replace.
+    return WebConfig("id", "secret", public_url, "test-session-secret", data_dir, open_signup=open_signup)
 
 
 def sign_in(client: TestClient) -> None:

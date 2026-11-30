@@ -84,10 +84,31 @@ class NotSignedIn(Exception):
     """Raised by current_user; turned into a redirect to the sign-in page."""
 
 
+# Test mode (`web --no-login`) only serves this computer. `cli web` already refuses any
+# --host but localhost, but a tunnel (Tailscale Funnel, Cloudflare) connects *from*
+# localhost, so the whole internet would be the test user (an admin). Each request is
+# checked too: its address must be this computer, and it must not carry the headers a
+# tunnel or proxy adds. Checking the address also stops "DNS rebinding" (a web page
+# pointing its own domain name at 127.0.0.1).
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "forwarded", "tailscale-funnel-request", "cf-connecting-ip")
+TUNNEL_FIX = ("Turn the tunnel off (`tailscale funnel --https=443 off`), or set up Google sign-in "
+              "(docs/google-login.md) and start the app without --no-login.")
+
+
+def check_local_request(request: Request) -> None:
+    """Refuse a test-mode request that didn't come straight from this computer."""
+    proxied = any(header in request.headers for header in PROXY_HEADERS)
+    if proxied or request.url.hostname not in LOCAL_HOSTS:
+        raise PermissionDenied("Test mode (--no-login) only works on this computer, without sign-in "
+                               "anyone else would be the test user.", TUNNEL_FIX)
+
+
 def find_signed_in_user(request: Request, con: sqlite3.Connection) -> User | None:
     """Who is using the app, or None if nobody is signed in."""
     no_login_user = app_state(request).config.no_login_user
     if no_login_user is not None:  # test mode (`web --no-login`): skip signing in
+        check_local_request(request)
         # Settings can switch to another user, to try sharing between users.
         name = request.session.get("test_user")
         if not isinstance(name, str) or db.find_user_id(con, name) is None:

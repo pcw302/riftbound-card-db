@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse, Response
 
+from riftbound_card_db.catalog import browse
 from riftbound_card_db.catalog.lookup import card_details
 from riftbound_card_db.catalog.prices import card_prices, collection_value, price_info
 from riftbound_card_db.collection import db
@@ -75,36 +76,61 @@ def someones_collection(request: Request, owner_name: str, st: State, user: Sign
 # --- One card, with the copies stepper ----------------------------------------------
 
 
-@router.get("/u/{owner_name}/cards/{card_id}")
-def card_page(request: Request, owner_name: str, card_id: str, st: State, user: SignedIn, con: Database) -> Response:
-    paths = st.paths
-    owner, level = owner_access(con, user, owner_name)
+def card_page_for(request: Request, paths: DataPaths, user: User, con: sqlite3.Connection, owner: int,
+                  owner_name: str, level: str, card_id: str, active: str, back: str, back_label: str) -> Response:
+    """One card with the copies `owner` has of it, per finish. Shared by the collection's card
+    page (/u/{owner}/cards/{id}) and the catalog's (/cards/{id}, always your own copies).
+    Any catalog card can be shown, owned or not: at 0 copies the "+" adds the first one."""
     card = card_details(paths.catalog_db, [card_id]).get(card_id)
-    if card is None:
-        raise NotFound(f"There is no card {card_id!r} in the catalog.", "Open the card from a collection page.")
+    facts = browse.card_facts(paths.catalog_db, card_id)
+    if card is None or facts is None:
+        raise NotFound(f"There is no card {card_id!r} in the catalog.", "Open the card from the Cards page.")
     owned = db.collection_finishes(con, user.id, owner).get(card_id, {})
     tile = view.make_tiles({card_id: sum(owned.values())}, {card_id: card}, paths.images)[0]
     price = card_prices(paths.prices_db, paths.catalog_db, [card_id]).get(card_id)
+    # A basic rune is one entry on the Cards page for all its printings, so its page also
+    # gives the copies of all of them (the steppers below change only this printing).
+    printings = browse.rune_printings(paths.catalog_db, card)
+    rune_total = None
+    if printings:
+        all_owned = db.collection(con, user.id, owner)
+        rune_total = sum(all_owned.get(i, 0) for i in printings)
     # One copies stepper per finish the card is sold in, plus any finish already owned
     # (copies saved before finishes existed are 'normal', even for foil-only cards).
     sold = list(price.finishes) if price else list(db.FINISHES)
     finishes = [f for f in db.FINISHES if f in sold or f in owned]
+    return page(request, "card.html", user, active=active, tile=tile, facts=facts,
+                owner_name=owner_name, mine=owner == user.id, can_edit=level == "edit", owned=owned,
+                total_owned=sum(owned.values()), finishes=finishes, rune_total=rune_total,
+                rune_sets=len(printings),
+                price=price, prices_from=price_info(paths.prices_db), back=back, back_label=back_label)
+
+
+def change_copies_of(con: sqlite3.Connection, paths: DataPaths, user: User, owner: int, owner_name: str,
+                     level: str, card_id: str, change: str, finish: str) -> None:
+    """The card page's "+" / "−": one copy more or fewer, if the viewer may edit."""
+    if level != "edit":
+        raise PermissionDenied(f"{owner_name} has shared their collection with you to view, not to change.", SHARE_FIX)
+    if change == "add":
+        db.add_cards(con, user.id, owner, [card_id], paths.catalog_db, finish)  # checks the id and finish
+    elif change == "remove":
+        db.remove_card(con, user.id, owner, card_id, finish=finish)
+
+
+@router.get("/u/{owner_name}/cards/{card_id}")
+def card_page(request: Request, owner_name: str, card_id: str, st: State, user: SignedIn, con: Database) -> Response:
+    owner, level = owner_access(con, user, owner_name)
     mine = owner == user.id
-    return page(request, "card.html", user, active="collection" if mine else "shared", tile=tile,
-                owner_name=owner_name, mine=mine, can_edit=level == "edit", owned=owned, finishes=finishes,
-                price=price, prices_from=price_info(paths.prices_db),
-                back="/collection" if mine else f"/u/{owner_name}")
+    return card_page_for(request, st.paths, user, con, owner, owner_name, level, card_id,
+                         active="collection" if mine else "shared",
+                         back="/collection" if mine else f"/u/{owner_name}",
+                         back_label="My collection" if mine else f"{owner_name}'s collection")
 
 
 @router.post("/u/{owner_name}/cards/{card_id}")
 def change_copies(owner_name: str, card_id: str, st: State, user: SignedIn, con: Database,
                   change: Annotated[str, Form()], finish: Annotated[str, Form()] = "normal") -> Response:
     owner, level = owner_access(con, user, owner_name)
-    if level != "edit":
-        raise PermissionDenied(f"{owner_name} has shared their collection with you to view, not to change.", SHARE_FIX)
-    if change == "add":
-        db.add_cards(con, user.id, owner, [card_id], st.paths.catalog_db, finish)  # checks the id and finish
-    elif change == "remove":
-        db.remove_card(con, user.id, owner, card_id, finish=finish)
+    change_copies_of(con, st.paths, user, owner, owner_name, level, card_id, change, finish)
     # Back to the card even at 0 copies, so a mistaken "−" can be undone with "+".
     return RedirectResponse(f"/u/{owner_name}/cards/{card_id}", status_code=303)

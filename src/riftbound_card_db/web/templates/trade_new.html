@@ -16,7 +16,7 @@
   {% endif %}
 
   <form method="post"
-        action="{{ url_for('submit_trade', recipient_name=recipient_name) }}"
+        action="{{ url_for('trade_submit', recipient_name=recipient_name) }}"
         id="trade-form">
     <div class="trade-columns">
       {% for side, label, rows in sections %}

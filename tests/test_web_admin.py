@@ -17,7 +17,7 @@ from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.vision.evaluate_real import PhotoResult, models_used, save_real_results
 from riftbound_card_db.web.app import create_app
 from riftbound_card_db.web.config import no_login_config
-from web_helpers import FakeGoogle, make_config, sign_in
+from web_helpers import LOCAL, FakeGoogle, make_config, sign_in
 
 
 @pytest.fixture
@@ -66,7 +66,7 @@ def test_admin_page_shows_scan_statistics(alex: TestClient, con: sqlite3.Connect
 
 def test_no_login_admin(tmp_path: Path) -> None:
     con = db.connect(tmp_path / "collection.db")
-    client = TestClient(create_app(no_login_config("me", tmp_path)))
+    client = TestClient(create_app(no_login_config("me", tmp_path)), base_url=LOCAL)
     assert client.get("/admin").status_code == 404
     db.set_admin(con, "me", True)
     assert client.get("/admin").status_code == 200
@@ -403,7 +403,7 @@ def no_login_admin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, models_in_us
     monkeypatch.setattr(jobs, "start_job", lambda *a, **k: actions.append("start"))
     monkeypatch.setattr(jobs, "stop_job", lambda *a, **k: actions.append("stop"))
     compared_training(DataPaths(tmp_path))
-    return TestClient(create_app(no_login_config("me", tmp_path))), actions
+    return TestClient(create_app(no_login_config("me", tmp_path)), base_url=LOCAL), actions
 
 
 def test_cross_site_admin_posts_are_refused(no_login_admin: tuple[TestClient, list[str]], models_in_use: Path) -> None:
@@ -418,7 +418,7 @@ def test_cross_site_admin_posts_are_refused(no_login_admin: tuple[TestClient, li
 
 def test_same_origin_admin_posts_work(no_login_admin: tuple[TestClient, list[str]], tmp_path: Path) -> None:
     client, actions = no_login_admin
-    for headers in ({"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"},
+    for headers in ({"Origin": LOCAL, "Sec-Fetch-Site": "same-origin"},
                     {"Origin": "http://localhost:8000"},  # the configured PUBLIC_URL (a tunnel, say)
                     {}):  # curl, scripts: neither header
         r = client.post("/admin/jobs", data={"kind": "update"}, headers=headers, follow_redirects=False)

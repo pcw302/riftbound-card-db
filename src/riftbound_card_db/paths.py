@@ -27,6 +27,7 @@ class DataPaths:
         # Databases
         self.catalog_db = root / "catalog.db"  # rebuilt by `update`
         self.collection_db = root / "collection.db"  # user data: never rebuilt
+        self.backups = root / "backups"  # copies of collection.db made by `backup`
         self.prices_db = root / "prices.db"  # rebuilt by `prices`
         # Downloads, kept unchanged so builds can be repeated
         self.raw = root / "raw"

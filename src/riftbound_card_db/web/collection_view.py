@@ -56,6 +56,12 @@ class Filters:
         return bool(self.text or self.domains or self.type)
 
 
+def image_if_downloaded(card: CardInfo, images_dir: Path) -> str | None:
+    """The card's file name in data/images/, or None if it isn't downloaded (the tile shows the name)."""
+    image = image_file_name(card.image_url)
+    return image if (images_dir / image).is_file() else None
+
+
 def make_tiles(
     quantities: dict[str, int],
     details: dict[str, CardInfo],
@@ -70,11 +76,10 @@ def make_tiles(
         card = details.get(card_id)
         if card is None:
             continue
-        image = image_file_name(card.image_url)
         owned = (finishes or {}).get(card_id, {"normal": quantity})
         price = (prices or {}).get(card_id)
         each = [p for p in (price.for_finish(f) for f in owned) if p is not None] if price else []
-        tiles.append(Tile(card, quantity, image if (images_dir / image).is_file() else None,
+        tiles.append(Tile(card, quantity, image_if_downloaded(card, images_dir),
                           foil=owned.get("foil", 0), price=max(each) if each else None))
     return tiles
 

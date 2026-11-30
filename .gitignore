@@ -36,4 +36,10 @@ design/img/
 data/session_secret
 data/admin_jobs/
 data/figures/
+data/backups/
+data/pending_imports/
 .superpowers/
+
+# Editor and operating-system files (personal, per machine)
+.DS_Store
+.vscode/

@@ -337,3 +337,18 @@ def test_check_sets_needs_a_catalog(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert run(tmp_path / "empty", "check-sets") == 1
     captured = capsys.readouterr()
     assert "Run `uv run riftbound-card-db update` first." in captured.err + captured.out
+
+
+def test_backup_copies_the_collections(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(data_dir, "user", "add", "sam") == 0
+    assert run(data_dir, "backup") == 0
+    copies = list((data_dir / "backups").glob("collection-*.db"))
+    assert len(copies) == 1 and "copy it somewhere else" in capsys.readouterr().out
+    assert db.user_names(db.connect(copies[0])) == db.user_names(db.connect(data_dir / "collection.db"))
+    assert run(data_dir, "backup", "--to", str(tmp_path / "elsewhere")) == 0
+    assert len(list((tmp_path / "elsewhere").glob("collection-*.db"))) == 1
+
+
+def test_backup_without_a_database_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run(tmp_path / "empty", "backup") == 1
+    assert "no collection database" in capsys.readouterr().err

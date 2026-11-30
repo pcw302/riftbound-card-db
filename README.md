@@ -2,7 +2,7 @@
 
 Photograph your Riftbound cards and the app identifies each one and adds it to your personal collection.
 
-**Status (2026-11-17):** steps 1–6 of 8 are done, plus card prices, bulk add and the admin dashboard (`/admin`: validation statistics, figures, background jobs and retraining with a no-loss install check). `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, builds the image-search index used to recognise cards, and fetches TCGplayer prices. `scan` (or the **web app**, on a phone) finds every card in a photo, identifies it (from its printed code, its printed name, or its picture), lets you confirm each one, and adds them to your personal collection. You can also add a list, a CSV or a whole set at once, and share your collection with other users. `evaluate` measures how accurately it works. Next: recommending top tournament decks from the cards you own, and more real-photo testing (see [Roadmap](#roadmap)). The newest set, Radiance (2026-10-23), isn't in the Riftcodex API yet; `update` adds it once it is.
+**Status (2026-11-17):** steps 1–6 of 8 are done, plus card prices, bulk add, trading and the admin dashboard (`/admin`: validation statistics, figures, background jobs and retraining with a no-loss install check). `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, builds the image-search index used to recognise cards, and fetches TCGplayer prices. `scan` (or the **web app**, on a phone) finds every card in a photo, identifies it (from its printed code, its printed name, or its picture), lets you confirm each one, and adds them to your personal collection. You can also add a list, a CSV or a whole set at once, browse and filter every card in the catalog (seeing how many of each you own), share your collection with other users, and trade cards with the people who share with you. `evaluate` measures how accurately it works. Next: recommending top tournament decks from the cards you own, and more real-photo testing (see [Roadmap](#roadmap)). The newest set, Radiance (2026-10-23), isn't in the Riftcodex API yet, so `update` takes it from [RiftHunt](https://rifthunt.com/api/) instead (`docs/radiance-plan.md`); `update --source supplement` does that without asking Riftcodex, for when Riftcodex can't be reached.
 
 ## Quickstart
 
@@ -38,7 +38,7 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 
 | Command | What it does |
 |---|---|
-| `update [--source api\|snapshot] [--catalog-only]` | `fetch` → `build` → `index`, in one step. Run it again whenever a new set is released. |
+| `update [--source api\|supplement\|snapshot] [--catalog-only]` | `fetch` → `build` → `index`, in one step. Run it again whenever a new set is released. |
 | `fetch` | Downloads cards and sets into `data/raw/<UTC timestamp>/`, with a `manifest.json` of SHA-256 checksums. |
 | `validate [--raw DIR]` | Checks a download (default: the newest one) and prints every problem it finds. |
 | `build [--raw DIR]` | Validates, then rebuilds `data/catalog.db` from scratch. |
@@ -51,6 +51,7 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `remove CARD [--count N] [--foil] [--user U] [--owner O]` | Removes copies of a card, e.g. one added by mistake. `CARD` is part of its name or its card id; `--foil` removes foil copies. |
 | `user list` / `user add NAME` / `user email NAME EMAIL` | Lists users, adds one, or lets the Google account with that email sign in to the web app as `NAME` (e.g. `user email me you@gmail.com` keeps your existing collection). |
 | `prices` | Downloads today's TCGplayer market prices (from tcgcsv.com, about 1 s) into `data/prices.db`. `update` also runs it (`--no-prices` skips it). The web app and `collection` then show what each card and the whole collection is worth. |
+| `backup [--to DIR]` | Copies `data/collection.db` (everyone's collections, never rebuilt) to `data/backups/collection-<UTC time>.db`, safely even while the web app runs. Copy backups off the computer too. |
 | `web [--port N] [--no-login [--user U]]` | Starts the web app at <http://localhost:8000>. People sign in with Google; set it up once with [docs/google-login.md](docs/google-login.md). `--no-login` is a temporary test mode for this computer only: no sign-in, everyone starts as `--user` (default `me`), and Settings can switch to another user to try sharing. |
 | `share VIEWER [--level view\|edit\|none] [--user OWNER]` | Lets another user see or edit your collection; `none` removes access. |
 | `key-cards [--user U] [--owner O] [--min-price N]` | Lists the expensive cards in a collection: card names whose cheapest printing and finish costs $10 or more. Top decks are built around these, so a later feature will recommend decks from them. Any printing counts. |

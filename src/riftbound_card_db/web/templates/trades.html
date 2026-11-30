@@ -7,9 +7,9 @@
       <h1>Trades</h1>
       <p class="muted">Exchange cards and keep both collections up to date.</p>
     </div>
-    <span class="badge warn">
-      {{ trades|selectattr("status", "equalto", "pending")|list|length }} pending
-    </span>
+    {# Only when something waits: a "0 pending" badge in amber looked like a warning. #}
+    {% set pending_count = trades|selectattr("status", "equalto", "pending")|list|length %}
+    {% if pending_count %}<span class="badge warn">{{ pending_count }} pending</span>{% endif %}
   </header>
 
   {% if error %}
@@ -26,7 +26,7 @@
     <div class="trade-actions">
       {% for player in players %}
       <a class="btn"
-         href="{{ url_for('new_trade', recipient_name=player.name) }}">
+         href="{{ url_for('trade_new', recipient_name=player.name) }}">
         {{ player.name }} →
       </a>
       {% else %}
@@ -93,15 +93,20 @@
       {% if trade.status == "pending" %}
         {% if trade.incoming %}
         <div class="trade-actions">
-          <form method="post" action="{{ url_for('accept', trade_id=trade.id) }}">
+          <form method="post" action="{{ url_for('trade_accept', trade_id=trade.id) }}">
             <button class="btn primary" type="submit">Accept trade</button>
           </form>
-          <form method="post" action="{{ url_for('decline', trade_id=trade.id) }}">
+          <form method="post" action="{{ url_for('trade_decline', trade_id=trade.id) }}">
             <button class="btn danger" type="submit">Decline</button>
           </form>
         </div>
         {% else %}
-        <p class="small muted">Waiting for {{ trade.recipient_name }} to respond.</p>
+        <div class="trade-actions">
+          <p class="small muted">Waiting for {{ trade.recipient_name }} to respond.</p>
+          <form method="post" action="{{ url_for('trade_cancel', trade_id=trade.id) }}">
+            <button class="btn danger" type="submit">Cancel trade</button>
+          </form>
+        </div>
         {% endif %}
       {% endif %}
     </article>

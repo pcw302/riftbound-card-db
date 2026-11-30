@@ -367,13 +367,45 @@ def _free_user_name(con: sqlite3.Connection, wanted: str) -> str:
     return name
 
 
-def user_for_google_account(con: sqlite3.Connection, subject: str, email: str, email_verified: bool) -> int:
+
+def backup(db_path: Path, folder: Path) -> Path:
+    """Copy the collection database to folder/collection-<UTC time>.db and return the copy.
+
+    collection.db is the one file that is never rebuilt: it holds everyone's collections,
+    scans and trades. SQLite's backup API (not a file copy) makes a consistent copy even
+    while the web app is writing to it. The copy is checked before it's reported.
+    """
+    if not db_path.is_file():
+        raise PipelineError(f"There is no collection database at {db_path} to back up.",
+                            "Check --data-dir; the database is made by the first command that uses a collection.")
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")  # microseconds: two backups never clash
+    target = folder / f"collection-{stamp}.db"
+    source, copy = sqlite3.connect(db_path), sqlite3.connect(target)
+    try:
+        source.backup(copy)
+        result = copy.execute("PRAGMA integrity_check").fetchone()[0]
+    finally:
+        source.close()
+        copy.close()
+    if result != "ok":
+        target.unlink()
+        raise PipelineError(f"The backup copy failed SQLite's integrity check ({result}).",
+                            "Run `sqlite3 data/collection.db 'PRAGMA integrity_check'`: the database itself may be damaged.")
+    return target
+
+
+def user_for_google_account(con: sqlite3.Connection, subject: str, email: str, email_verified: bool,
+                            create_new: bool = True) -> int:
     """The user id a Google account signs in as, creating or linking the user on first sign-in.
 
     1. An account seen before is found by its subject (Google's permanent id).
     2. Otherwise, a user given this email with `user email` and not yet linked is claimed.
        Only a *verified* email may do this, or anyone could claim a user by typing their address.
-    3. Otherwise a new user is created, named after the part of the email before the @.
+    3. Otherwise a new user is created, named after the part of the email before the @,
+       but only when `create_new` (the web app's OPEN_SIGNUP). Without it the app is
+       invite-only: step 3 raises PermissionDenied, so only accounts an admin set up with
+       `user add` + `user email` get in, under the names the admin chose.
     """
     row = con.execute("SELECT id FROM users WHERE google_sub = ?", (subject,)).fetchone()
     if row is not None:
@@ -385,6 +417,12 @@ def user_for_google_account(con: sqlite3.Connection, subject: str, email: str, e
             if row is not None:
                 con.execute("UPDATE users SET google_sub = ? WHERE id = ?", (subject, row[0]))
                 return int(row[0])
+        if not create_new:
+            raise PermissionDenied(
+                f"{email} hasn't been invited to this app.",
+                f"Ask the app's admin to run `uv run riftbound-card-db user add NAME` and "
+                f"`uv run riftbound-card-db user email NAME {email}`, then sign in again.",
+            )
         # The email is stored only if verified, and only if no other user has it already.
         taken = con.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone()
         stored_email = email if email_verified and not taken else None
@@ -403,9 +441,17 @@ def delete_user(con: sqlite3.Connection, name: str) -> None:
     because of the foreign keys: rows that point at a user go before the user.
     Scans they made in someone else's collection stay, with scanned_by unknown (NULL);
     imports they made are deleted, because imports.added_by can't be NULL.
+    Trades they took part in are deleted too (from the other player's history as well):
+    a trade without one of its two players means nothing.
     """
     uid = user_id(con, name)
     with con:
+        con.execute(
+            "DELETE FROM trade_request_items WHERE trade_id IN "
+            "(SELECT id FROM trade_requests WHERE requester_id = ? OR recipient_id = ?)",
+            (uid, uid),
+        )
+        con.execute("DELETE FROM trade_requests WHERE requester_id = ? OR recipient_id = ?", (uid, uid))
         con.execute(
             "DELETE FROM scan_cards WHERE scan_id IN (SELECT id FROM scans WHERE user_id = ?)", (uid,)
         )
@@ -557,6 +603,47 @@ def _add_copies_sql(con: sqlite3.Connection, owner_id: int, copies: Copies) -> N
         "DO UPDATE SET quantity = quantity + excluded.quantity, updated_at = excluded.updated_at",
         [(owner_id, card_id, finish, quantity, stamp, stamp) for (card_id, finish), quantity in copies.items()],
     )
+
+
+def _require_copies_sql(con: sqlite3.Connection, owner_id: int, copies: Copies, fix: str) -> None:
+    """Refuse (PipelineError with `fix`) unless owner has at least these copies.
+
+    Internal, like _add_copies_sql: it checks no permission. Trading uses it, both when a
+    trade is proposed and again when it is accepted (the cards may have gone since).
+    """
+    for (card_id, finish), quantity in copies.items():
+        row = con.execute(
+            "SELECT quantity FROM collection_entries WHERE user_id = ? AND card_id = ? AND finish = ?",
+            (owner_id, card_id, finish),
+        ).fetchone()
+        have = row[0] if row else 0
+        if have < quantity:
+            raise PipelineError(
+                f"{user_name(con, owner_id)} has only {have} {finish} {'copy' if have == 1 else 'copies'} of "
+                f"{card_id}, not {quantity}.",
+                fix,
+            )
+
+
+def _take_copies_sql(con: sqlite3.Connection, owner_id: int, copies: Copies) -> None:
+    """Remove exactly these copies from owner's collection (a row disappears at 0).
+
+    Internal: call it inside a transaction, after _require_copies_sql has checked that
+    owner has every copy, so no quantity can go below 0.
+    """
+    stamp = now()
+    for (card_id, finish), quantity in copies.items():
+        key = (owner_id, card_id, finish)
+        # Delete first when every copy goes: the table refuses a quantity of 0 (CHECK quantity > 0).
+        con.execute(
+            "DELETE FROM collection_entries WHERE user_id = ? AND card_id = ? AND finish = ? AND quantity <= ?",
+            (*key, quantity),
+        )
+        con.execute(
+            "UPDATE collection_entries SET quantity = quantity - ?, updated_at = ? "
+            "WHERE user_id = ? AND card_id = ? AND finish = ?",
+            (quantity, stamp, *key),
+        )
 
 
 def check_copies(copies: Copies, catalog_db: Path) -> None:

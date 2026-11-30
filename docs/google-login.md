@@ -91,8 +91,15 @@ These steps follow the current layout (checked October 2026).
 1. An account that signed in before is found by its Google id, so changing the email later doesn't matter.
 2. If a user was given this email with `user email` and isn't linked yet, the account takes over that user.
    This only happens if Google says the email is **verified**; otherwise anyone could claim a user by typing an address.
-3. Otherwise a new user is created, named after the part of the email before the `@` (e.g. `pw192764`).
-   That name is what `--user` and sharing use on the command line.
+3. Otherwise it depends on `OPEN_SIGNUP` in `.env`:
+   - **`false` (the default): invite-only.** The sign-in page says the account hasn't been invited, and no user is made.
+     To invite someone, choose their name and link their Gmail:
+     `uv run riftbound-card-db user add sam`, then `uv run riftbound-card-db user email sam sam@gmail.com`.
+     This also keeps emails private: other players only see the name you chose.
+   - `true`: a new user is created, named after the part of the email before the `@` (e.g. `pw192764`).
+     Other players see that name when sharing and trading.
+
+   The name is what `--user` and sharing use on the command line.
 
 After signing in, the app keeps the user id in a signed, `HttpOnly` session cookie for 30 days.
 The signing key is made on first start and kept in `data/session_secret` (gitignored).
@@ -114,5 +121,10 @@ Then set `PUBLIC_URL` in `.env` to that address, add `PUBLIC_URL/auth/google` to
 client's **Authorized redirect URIs** (Google Auth Platform → Clients → your client), and restart the app. With an `https://` address the
 session cookie is also marked `Secure`, so it is never sent unencrypted.
 
-Anyone who can reach the tunnel address sees the sign-in page, but only your Google test
-users can get past it.
+Anyone who can reach the tunnel address sees the sign-in page. Only your Google test users
+can get past Google, and with `OPEN_SIGNUP=false` only invited accounts get into the app.
+
+Never leave a tunnel on while running `web --no-login`. The app refuses every test-mode
+request that came through a tunnel (the address isn't localhost, or it carries
+`X-Forwarded-For` / `Tailscale-Funnel-Request` …), so visitors only get an error page, but
+turn the tunnel off anyway: `tailscale funnel --https=443 off`.

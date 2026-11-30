@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from conftest import make_card, write_raw
+from conftest import BASE_SET, make_card, write_raw
 from riftbound_card_db.catalog.checks import ValidationFailed, validate_raw
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import sha256_of
@@ -130,3 +130,10 @@ def test_empty_download_is_an_error(tmp_path: Path) -> None:
 def test_download_without_sets_is_an_error(tmp_path: Path) -> None:
     message = errors_for(tmp_path, [make_card(1)], sets=[])
     assert "sets.json: contains no items" in message
+
+
+def test_tokens_are_left_out_of_the_catalog(tmp_path: Path) -> None:
+    cards = [make_card(1), make_card(2, name="Recruit // Buff", **{"classification.supertype": "Token"})]
+    catalog = validate_raw(write_raw(tmp_path / "raw", cards, total=2, sets=[dict(BASE_SET, card_count=2)]))
+    assert [card.id for card in catalog.cards] == ["c1"]
+    assert any("left out 1 token card" in str(p) for p in catalog.warnings)

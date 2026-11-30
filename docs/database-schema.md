@@ -105,6 +105,8 @@ erDiagram
     scans ||--|{ scan_cards : "found"
     users ||--o{ imports : "owns / added"
     imports ||--|{ import_cards : "added"
+    users ||--o{ trade_requests : "proposes / receives"
+    trade_requests ||--|{ trade_request_items : "lists"
 
     users {
         INTEGER id PK
@@ -159,6 +161,21 @@ erDiagram
         TEXT finish PK "normal or foil"
         INTEGER quantity "copies this import added"
     }
+    trade_requests {
+        INTEGER id PK
+        INTEGER requester_id FK "who proposed it"
+        INTEGER recipient_id FK "who answers it"
+        TEXT status "pending, accepted or declined"
+        TEXT created_at
+        TEXT resolved_at "NULL while pending"
+    }
+    trade_request_items {
+        INTEGER trade_id PK,FK
+        TEXT side PK "offer (requester gives) or demand (requester receives)"
+        TEXT card_id PK "cards.id in catalog.db"
+        TEXT finish PK "normal or foil"
+        INTEGER quantity "1 to 999"
+    }
 ```
 
 - **`users`:** everyone who can own a collection. The web app signs people in with Google, so there are no passwords here: `google_sub` links a user to a Google account, and `email` lets an existing user (like `me`) be claimed by the Google account with that verified email (`user email NAME EMAIL`). See [google-login.md](google-login.md).
@@ -169,6 +186,7 @@ erDiagram
   - Everyone always has full access to their own collection, so that needs no row.
   - Every read and write of a collection goes through `can_view` / `can_edit` in `collection/db.py`.
 - **`imports` + `import_cards`:** bulk add ([bulk-add-plan.md](bulk-add-plan.md)). Each pasted list, CSV or filled-in set is one import, saved in one transaction with the copies it adds. `db.undo_import` removes exactly those copies within a day (`UNDO_WINDOW`), never more than are still there, and sets `undone_at` so it can't run twice.
+- **`trade_requests` + `trade_request_items`:** trades between players (`collection/trading.py`, version 7). The requester needs a `view` share from the recipient. Nothing moves until the recipient accepts; then both sides move in one transaction, after checking again that each player still has the copies. The recipient can decline (kept in the history); the requester can cancel a pending trade, which deletes it (nothing moved, so nothing is worth keeping). `delete_user` deletes a user's trades on both sides.
 - **`scans` + `scan_cards`:** the history of every scan. Comparing `predicted_id` with `chosen_id` across real scans gives real accuracy numbers.
 
 ### Rules the database itself enforces
@@ -179,7 +197,7 @@ erDiagram
 
 ### Schema versions
 
-`PRAGMA user_version` stores the schema version (currently **6**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename; version 5 added `imports` and `import_cards` for bulk add; version 6 added `users.is_admin`, set with `user admin NAME [--remove]`). When the schema needs to change:
+`PRAGMA user_version` stores the schema version (currently **7**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename; version 5 added `imports` and `import_cards` for bulk add; version 6 added `users.is_admin`, set with `user admin NAME [--remove]`; version 7 added `trade_requests` and `trade_request_items` for trading). When the schema needs to change:
 
 1. Append the SQL for the change to `MIGRATIONS` in `collection/db.py`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.
 2. `connect()` notices the older version and applies the new step, inside a transaction.
@@ -191,7 +209,7 @@ These would be new migrations, and none needs the existing tables to change:
 
 - **other sign-in services:** a `user_logins` table (provider, subject, user) if GitHub or Discord sign-in is added next to Google;
 - **decks:** `decks` and `deck_cards` tables that refer to `collection_entries`;
-- **trading or wishlists:** tables keyed by `user_id` and `card_id`, like `collection_entries`;
+- **wishlists:** a table keyed by `user_id` and `card_id`, like `collection_entries`;
 
 ## `prices.db`: TCGplayer prices
 
