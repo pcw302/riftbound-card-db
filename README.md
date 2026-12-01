@@ -54,7 +54,7 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `user list` / `user add NAME` / `user email NAME EMAIL` | Lists users, adds one, or lets the Google account with that email sign in to the web app as `NAME` (e.g. `user email me you@gmail.com` keeps your existing collection). |
 | `prices` | Downloads today's TCGplayer market prices (from tcgcsv.com, about 1 s) into `data/prices.db`. `update` also runs it (`--no-prices` skips it). The web app and `collection` then show what each card and the whole collection is worth. |
 | `backup [--to DIR]` | Copies `data/collection.db` (everyone's collections, never rebuilt) to `data/backups/collection-<UTC time>.db`, safely even while the web app runs. With `--to DIR` (a folder off this computer), it also copies the new scan photos (`data/scans/`, and `data/uploads/` while `KEEP_UPLOADS=true`) into `DIR/scans` and `DIR/uploads`. |
-| `web [--port N] [--no-login --user U]` | Starts the web app at <http://localhost:8000>. People sign in with Google; set it up once with [docs/google-login.md](docs/google-login.md). `--no-login` is a temporary test mode for this computer only: no sign-in, everyone starts as `--user` (default `me`), and Settings can switch to another user to try sharing. |
+| `web [--port N] [--no-login --user U]` | Starts the web app at <http://localhost:8000>. People sign in with Google; set it up once with [docs/google-login.md](docs/google-login.md). `--no-login` is a temporary test mode for this computer only: no sign-in, everyone starts as `--user` (required with `--no-login`), and Settings can switch to another user to try sharing. |
 | `share VIEWER [--level view\|edit\|none] --user OWNER` | Lets another user see or edit your collection; `none` removes access. |
 | `key-cards --user U [--owner O] [--min-price N]` | Lists the expensive cards in a collection: card names whose cheapest printing and finish costs $10 or more. Top decks are built around these, so a later feature will recommend decks from them. Any printing counts. |
 | `demo-users --user U [--remove]` | Adds four fake users (`demo-ana`, `demo-ben`, `demo-cleo`, `demo-dev`) with seeded random collections that share with you by view, edit, not at all, and an empty collection, to try sharing. `--remove` deletes every `demo-` user with their cards and shares. |
@@ -196,6 +196,7 @@ A card identified from its code is always confident. A card identified from its 
   - Every collection belongs to a user; the first user, `me`, is created automatically.
   - Collections are private unless the owner shares them with another user, as `view` or `edit`.
   - In the web app, people sign in with their Google account (OAuth2 / OpenID Connect), so the app never handles passwords. On the command line, `--user` says who is using the program.
+  - A new Google account gets a name made from its email. People can pick their own in **Settings → Account** (3–20 letters, digits, `.`, `_` or `-`; not taken in any capitals, not reserved like `admin` or `demo-…`, and not offensive, checked by a basic word filter in `collection/names.py`).
 - **Schema versions:** the database records its schema version. Future changes add an upgrade step, so existing collections are kept.
 
 ## Reproducibility

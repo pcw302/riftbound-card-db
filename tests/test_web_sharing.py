@@ -157,3 +157,33 @@ def test_card_page_prices_and_a_stepper_per_finish(alex: TestClient, tmp_path: P
     foil_only = alex.get("/u/alex/cards/c2").text
     assert 'id="finish-foil"' in foil_only and 'id="finish-normal"' not in foil_only
     assert "Only sold foil on TCGplayer." in foil_only
+
+
+def test_change_name_in_settings(alex: TestClient, con: sqlite3.Connection) -> None:
+    alex_id = db.user_id(con, "alex")
+    assert 'action="/settings/name"' in alex.get("/settings").text
+    response = alex.post("/settings/name", data={"name": "AlexTheGreat"}, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/settings?renamed=1#name"
+    text = alex.get(response.headers["location"]).text
+    assert "Your name is now AlexTheGreat." in text
+    assert db.user_id(con, "AlexTheGreat") == alex_id  # same user, still signed in
+    assert alex.get("/collection").status_code == 200
+
+
+def test_change_name_refusals_are_shown_on_settings(alex: TestClient, sam: TestClient, con: sqlite3.Connection) -> None:
+    for wanted, message in [("SAM", "already taken"), ("admin", "reserved"), ("sh1t", "allowed"), ("x", "letters, digits")]:
+        response = alex.post("/settings/name", data={"name": wanted})
+        assert response.status_code == 400 and message in response.text, wanted
+        assert f'value="{wanted}"' in response.text  # what was typed stays in the box
+    assert db.find_user_id(con, "alex") is not None  # unchanged
+
+
+def test_change_name_refuses_another_site(alex: TestClient) -> None:
+    response = alex.post("/settings/name", data={"name": "hijacked"}, headers={"Origin": "https://evil.example"})
+    assert response.status_code == 403
+
+
+def test_change_name_is_not_in_test_mode(tmp_path: Path, con: sqlite3.Connection) -> None:
+    client = TestClient(create_app(no_login_config("me", tmp_path)), base_url=LOCAL)
+    assert 'action="/settings/name"' not in client.get("/settings").text
+    assert client.post("/settings/name", data={"name": "newname"}).status_code == 404

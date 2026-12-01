@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from riftbound_card_db.catalog.lookup import card_details
+from riftbound_card_db.collection import names
 from riftbound_card_db.errors import NotFound, PermissionDenied, PipelineError
 
 DEFAULT_USER = "me"
@@ -273,6 +274,27 @@ def user_name(con: sqlite3.Connection, user: int) -> str | None:
     """The name of user id `user`, or None if there is no such user (e.g. deleted)."""
     row = con.execute("SELECT name FROM users WHERE id = ?", (user,)).fetchone()
     return None if row is None else str(row[0])
+
+
+def rename_user(con: sqlite3.Connection, user: int, wanted: str) -> str:
+    """Give user id `user` the name `wanted` (Settings → Your name); returns the new name.
+
+    The name must pass names.check_user_name, and no one else may have it in any mix of
+    capitals ("Parker" and "parker" would look like the same person). Everything else
+    refers to users by id, so collections, shares and trades follow the new name.
+    """
+    name = names.check_user_name(wanted)
+    taken = con.execute("SELECT 1 FROM users WHERE lower(name) = lower(?) AND id != ?", (name, user)).fetchone()
+    if taken:
+        raise PipelineError(f"The name {name!r} is already taken.", "Choose a different name.")
+    try:
+        with con:
+            changed = con.execute("UPDATE users SET name = ? WHERE id = ?", (name, user)).rowcount
+    except sqlite3.IntegrityError as e:  # someone took it between the check and the update
+        raise PipelineError(f"The name {name!r} is already taken.", "Choose a different name.") from e
+    if changed == 0:
+        raise NotFound("That user no longer exists.", "Sign in again.")
+    return name
 
 
 def set_email(con: sqlite3.Connection, name: str, email: str) -> None:

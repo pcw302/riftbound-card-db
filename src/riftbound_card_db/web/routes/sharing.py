@@ -1,4 +1,4 @@
-"""Collections shared with me, Settings (who I share with, recent imports), and test mode's user switch."""
+"""Collections shared with me, Settings (who I share with, recent imports, my name), and test mode's user switch."""
 
 import sqlite3
 from typing import Annotated
@@ -6,10 +6,10 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse, Response
 
-from riftbound_card_db.collection import db
+from riftbound_card_db.collection import db, names
 from riftbound_card_db.errors import NotFound, PipelineError
 from riftbound_card_db.web.config import WebConfig
-from riftbound_card_db.web.deps import Database, SignedIn, State, User, page
+from riftbound_card_db.web.deps import Database, SameOrigin, SignedIn, State, User, page
 
 router = APIRouter()
 
@@ -25,19 +25,37 @@ def shared(request: Request, user: SignedIn, con: Database) -> Response:
 
 
 def settings_page(request: Request, config: WebConfig, user: User, con: sqlite3.Connection,
-                  error: str | None = None, status_code: int = 200, undone: int | None = None) -> Response:
+                  error: str | None = None, status_code: int = 200, undone: int | None = None,
+                  name_error: str | None = None, renamed: bool = False, name_typed: str | None = None) -> Response:
     test_mode = config.no_login_user is not None
     return page(request, "settings.html", user, status_code=status_code, active="settings",
                 no_login=test_mode, shares=db.shares_of(con, user.id), error=error,
                 imports=db.recent_imports(con, user.id, user.id), undone=undone,
+                name_error=name_error, renamed=renamed, name_rules=names.RULES, name_typed=name_typed,
                 # Only in test mode: who to switch to. A real app never lists every user.
                 test_users=db.user_names(con) if test_mode else [])
 
 
 @router.get("/settings")
-def settings(request: Request, st: State, user: SignedIn, con: Database, undone: int | None = None) -> Response:
-    """undone: set after undoing an import, the number of copies it removed."""
-    return settings_page(request, st.config, user, con, undone=undone)
+def settings(request: Request, st: State, user: SignedIn, con: Database, undone: int | None = None,
+             renamed: int = 0) -> Response:
+    """undone: set after undoing an import, the number of copies it removed. renamed: 1 after a name change."""
+    return settings_page(request, st.config, user, con, undone=undone, renamed=renamed == 1)
+
+
+@router.post("/settings/name", dependencies=[SameOrigin])
+def change_name(request: Request, st: State, user: SignedIn, con: Database, name: Annotated[str, Form()]) -> Response:
+    """Choose your own user name instead of the one made from your email (names.py has the rules)."""
+    if st.config.no_login_user is not None:
+        # Test mode finds its user by name (--user, Switch user), so a rename would lose it.
+        raise NotFound("Changing your name isn't available in test mode.", "Use `web` with Google sign-in.")
+    try:
+        db.rename_user(con, user.id, name)
+    except PipelineError as e:
+        # Shown next to the form, so it can be fixed and sent again.
+        return settings_page(request, st.config, user, con, name_error=f"{e.message} {e.fix}", status_code=400,
+                             name_typed=name)  # kept in the box, so it can be fixed rather than retyped
+    return RedirectResponse("/settings?renamed=1#name", status_code=303)
 
 
 @router.post("/share")

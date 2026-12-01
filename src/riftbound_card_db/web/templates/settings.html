@@ -75,7 +75,16 @@
       </form>
       <p class="small muted">Add more users to try sharing with <code>uv run riftbound-card-db user add NAME</code>.</p>
       {% else %}
-      <p class="muted small">Signed in with Google as <b style="color:var(--text)">{{ user.name }}</b>. Your user name is <b style="color:var(--text)">{{ user.name }}</b>: friends use it to share with you.</p>
+      <p class="muted small">Signed in with Google. Your user name is <b style="color:var(--text)">{{ user.name }}</b>: other players see it, and friends use it to share with you.</p>
+      {% if renamed %}<div class="banner added" role="status"><span class="small">Your name is now {{ user.name }}.</span></div>{% endif %}
+      {% if name_error %}<div class="panel error-box" role="alert"><p style="margin:0">{{ name_error }}</p></div>{% endif %}
+      <form method="post" action="/settings/name" class="form-grid" id="name">
+        <input type="text" name="name" value="{{ name_typed if name_typed is not none else user.name }}" aria-label="New user name" required
+               minlength="3" maxlength="20" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,19}" title="{{ name_rules }}"
+               autocapitalize="none" autocomplete="off" spellcheck="false">
+        <button class="btn" type="submit">Change name</button>
+      </form>
+      <p class="small muted">{{ name_rules }}</p>
       <form class="inline-form" method="post" action="/logout">
         <button class="btn" type="submit">Sign out</button>
       </form>

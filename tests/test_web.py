@@ -49,7 +49,7 @@ def test_sign_in_creates_a_user_and_returns_to_the_page_asked_for(
     client.get("/settings")  # not signed in: remembered, then sent to /login
     response = client.get("/login/google")
     assert response.url.path == "/settings"
-    assert "Signed in with Google as <b" in response.text and ">alex</b>" in response.text
+    assert "Your user name is <b" in response.text and ">alex</b>" in response.text
     assert google.redirect_uri == "http://localhost:8000/auth/google"
     con = db.connect(tmp_path / "collection.db")
     assert db.users_with_emails(con) == [("me", None), ("alex", "alex@example.com")]
