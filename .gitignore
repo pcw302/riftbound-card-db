@@ -37,6 +37,7 @@ data/session_secret
 data/admin_jobs/
 data/figures/
 data/backups/
+data/logs/
 data/pending_imports/
 .superpowers/
 

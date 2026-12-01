@@ -66,7 +66,23 @@ Do these in WSL. The `sudo` steps need your password, so run them yourself.
    It prints the redirect URI it expects: check that it matches what you added in Google.
 7. **Test from a phone on mobile data** (not your Wi-Fi), so it really goes through the internet: open the address, check the page has its dark styling, sign in, scan a photo, and open `/trades`.
 
-To stop serving the site publicly: Ctrl+C the app, then run `tailscale funnel reset`. Visitors then get an error instead of the sign-in page.
+To stop serving the site publicly: `systemctl --user stop riftdex` (or Ctrl+C a terminal copy), then `tailscale funnel reset`. Visitors then get an error instead of the sign-in page.
+
+### Keeping it running (set up 2026-11-30)
+
+The files are in `deploy/`; both use this machine's paths (`/home/pw1927`, the Windows user `pw192`), so edit them on another host.
+
+- **The app is a systemd user service** (`deploy/riftdex.service`): it starts with WSL, restarts 5 s after a crash, and stops retrying after 5 failures in 2 minutes (a bad `.env`), so `systemctl --user status riftdex` shows the error. Only the app is stopped on restart (`KillMode=process`), so a running admin job keeps going.
+  ```bash
+  cp deploy/riftdex.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+  systemctl --user enable --now riftdex
+  sudo loginctl enable-linger $USER          # once: start at boot without anyone logging in
+  systemctl --user restart riftdex           # after any code change
+  journalctl --user -u riftdex -f            # its output
+  ```
+  Don't also start `web` in a terminal: port 8000 can only be used once.
+- **Scheduled jobs** (`deploy/riftdex.crontab`, installed with `crontab deploy/riftdex.crontab`): 03:00 `backup --to` OneDrive (`riftdex-backups`, synced off the PC), 03:30 `prices`. Output goes to `data/logs/backup.log` and `prices.log`; check them now and then. They only run while WSL is running. Backups are about 100 KB each and are never deleted automatically.
+- **Windows must stay awake and start WSL** (not automated): turn sleep off, and start WSL at sign-in.
 
 ### If something goes wrong
 
@@ -127,7 +143,7 @@ Still to do:
 - [x] Google sign-in keys in `.env` with `PUBLIC_URL=https://riftdex.tailfeaf7c.ts.net` (setup step 4; done 2026-11-30, and `me` is linked to the owner's Gmail).
 - [x] **Open sign-up** (2026-11-30, the user's choice): `OPEN_SIGNUP=true`, so any Google account gets a new, empty user named after its email. For Google to let strangers in, the consent screen must also be **published** (Audience → Publish app), not in Testing.
 - [ ] Invite your partner: `user add NAME`, then `user email NAME their@gmail.com`. Link your own Gmail: `user email me <your gmail>`.
-- [ ] Copy a backup off the computer, e.g. `backup --to /mnt/c/Users/<you>/OneDrive/riftdex-backups`. Run it weekly by hand or with a cron job.
+- [x] Copy a backup off the computer: daily at 03:00 to OneDrive by cron (2026-11-30, see Keeping it running).
 
 Fine to leave for a class project: no rate limits (one scan runs at a time, and only invited people get in), uploads over 25 MB are refused only after they arrive, no access log, and the site is up only while Windows is awake.
 

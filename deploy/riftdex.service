@@ -1,0 +1,26 @@
+# The live web app as a systemd *user* service (docs/hosting-plan.md, "Keeping it running").
+# Install:  cp deploy/riftdex.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+#           systemctl --user enable --now riftdex
+#           sudo loginctl enable-linger $USER     # once: start at boot, without a login
+# Use:      systemctl --user restart riftdex      # after any code change
+#           journalctl --user -u riftdex -f       # its output
+# %h is the home folder, so the repo must be at ~/projects/riftbound-card-db.
+
+[Unit]
+Description=Riftdex web app (riftbound-card-db web)
+# A bad .env makes it exit at once: stop retrying after 5 failures in 2 minutes
+# instead of looping forever, so `systemctl --user status riftdex` shows the error.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+WorkingDirectory=%h/projects/riftbound-card-db
+ExecStart=%h/.local/bin/uv run riftbound-card-db web
+Restart=on-failure
+RestartSec=5
+# Only stop the app itself on restart: an admin job (training, update) runs in
+# its own process and should keep going, as it did when the app ran in a terminal.
+KillMode=process
+
+[Install]
+WantedBy=default.target
