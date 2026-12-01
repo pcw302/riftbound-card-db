@@ -180,6 +180,32 @@ CREATE INDEX trade_requests_recipient ON trade_requests(recipient_id, id);
 CREATE INDEX trade_requests_requester ON trade_requests(requester_id, id);
 """
 
+# Saved decks (docs/deck-builder-plan.md). "saved_" keeps them apart from the planned
+# tournament decks, which will live in their own decks.db (docs/top-decks-plan.md).
+SCHEMA_V8 = """
+CREATE TABLE saved_decks (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
+    description TEXT NOT NULL DEFAULT '' CHECK (length(description) <= 2000),
+    public      INTEGER NOT NULL DEFAULT 0 CHECK (public IN (0, 1)),
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE saved_deck_cards (
+    deck_id  INTEGER NOT NULL REFERENCES saved_decks(id) ON DELETE CASCADE,
+    section  TEXT NOT NULL
+             CHECK (section IN ('legend', 'champion', 'main', 'battlefield', 'rune', 'sideboard')),
+    card_id  TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 99),
+    PRIMARY KEY (deck_id, section, card_id)
+);
+
+CREATE INDEX saved_decks_user ON saved_decks(user_id, updated_at);
+CREATE INDEX saved_decks_public ON saved_decks(public, updated_at);
+"""
+
 # MIGRATIONS[i] is the SQL that upgrades a database from version i to i + 1.
 # Never edit an existing step (databases out there already ran it); add a new one.
 MIGRATIONS: list[str] = [
@@ -190,6 +216,7 @@ MIGRATIONS: list[str] = [
     SCHEMA_V5,  # 4 -> 5: imports and import_cards, for bulk add and its undo
     SCHEMA_V6,  # 5 -> 6: users.is_admin, for the admin dashboard
     SCHEMA_V7,  # 6 -> 7: player trade requests
+    SCHEMA_V8,  # 7 -> 8: saved decks (the deck builder)
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -504,10 +531,14 @@ def delete_user(con: sqlite3.Connection, name: str) -> None:
     Scans they made in someone else's collection stay, with scanned_by unknown (NULL);
     imports they made are deleted, because imports.added_by can't be NULL.
     Trades they took part in are deleted too (from the other player's history as well):
-    a trade without one of its two players means nothing.
+    a trade without one of its two players means nothing. So are their saved decks.
     """
     uid = user_id(con, name)
     with con:
+        con.execute(
+            "DELETE FROM saved_deck_cards WHERE deck_id IN (SELECT id FROM saved_decks WHERE user_id = ?)", (uid,)
+        )
+        con.execute("DELETE FROM saved_decks WHERE user_id = ?", (uid,))
         con.execute(
             "DELETE FROM trade_request_items WHERE trade_id IN "
             "(SELECT id FROM trade_requests WHERE requester_id = ? OR recipient_id = ?)",

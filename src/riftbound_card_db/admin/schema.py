@@ -53,6 +53,7 @@ CROSS_FILE_LINKS = (
     ("collection.db", "scan_cards", "chosen_id", "catalog.db", "cards", "id"),
     ("collection.db", "import_cards", "card_id", "catalog.db", "cards", "id"),
     ("collection.db", "trade_request_items", "card_id", "catalog.db", "cards", "id"),
+    ("collection.db", "saved_deck_cards", "card_id", "catalog.db", "cards", "id"),
     ("catalog.db", "cards", "tcgplayer_id", "prices.db", "prices", "tcgplayer_id"),
 )
 

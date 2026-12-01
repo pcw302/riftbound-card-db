@@ -173,6 +173,52 @@ def text_catalog_db(tmp_path: Path) -> Path:
     return path
 
 
+# Cards for the deck builder tests (deck_catalog_db): a Jinx Legend (Chaos + Fury), two Jinx
+# champions (one also printed in Metal), a Vi champion, a Jinx Signature spell, cards in and
+# out of the domains, three basic runes and four battlefields (one banned). Ids are d1..d16.
+DECK_CARDS: list[tuple[str, dict[str, Any]]] = [
+    ("Jinx - Loose Cannon", {"classification.type": "Legend", "classification.supertype": "Champion",
+                             "classification.domain": ["Chaos", "Fury"], "tags": ["Jinx"]}),
+    ("Jinx - Rebel", {"classification.supertype": "Champion", "tags": ["Jinx", "Zaun"]}),
+    ("Jinx - Rebel (Metal)", {"classification.supertype": "Champion", "tags": ["Jinx", "Zaun"]}),
+    ("Jinx, Demolitionist", {"classification.supertype": "Champion", "classification.domain": ["Chaos"],
+                             "tags": ["Jinx"]}),
+    ("Vi - Enforcer", {"classification.supertype": "Champion", "tags": ["Vi"]}),
+    ("Super Mega Death Rocket!", {"classification.type": "Spell", "classification.supertype": "Signature",
+                                  "classification.domain": ["Chaos", "Fury"], "tags": ["Jinx"]}),
+    ("Fury Brawler", {}),
+    ("Chaos Trick", {"classification.type": "Spell", "classification.domain": ["Chaos"], "tags": []}),
+    ("Calm Monk", {"classification.domain": ["Calm"], "tags": []}),
+    ("Fury Rune", {"classification.type": "Rune", "classification.supertype": "Basic", "tags": []}),
+    ("Chaos Rune", {"classification.type": "Rune", "classification.supertype": "Basic",
+                    "classification.domain": ["Chaos"], "tags": []}),
+    ("Calm Rune", {"classification.type": "Rune", "classification.supertype": "Basic",
+                   "classification.domain": ["Calm"], "tags": []}),
+    ("Battlefield One", {"classification.type": "Battlefield", "classification.domain": ["Colorless"], "tags": []}),
+    ("Battlefield Two", {"classification.type": "Battlefield", "classification.domain": ["Colorless"], "tags": []}),
+    ("Battlefield Three", {"classification.type": "Battlefield", "classification.domain": ["Colorless"], "tags": []}),
+    ("Reaver's Row", {"classification.type": "Battlefield", "classification.domain": ["Colorless"], "tags": []}),
+]
+
+
+@pytest.fixture
+def deck_catalog_db(tmp_path: Path) -> Path:
+    """A built catalog.db with the DECK_CARDS above as d1..d16 (in that order)."""
+    from riftbound_card_db.catalog.build import build_db
+    from riftbound_card_db.catalog.checks import validate_raw
+
+    cards = []
+    for n, (name, overrides) in enumerate(DECK_CARDS, start=1):
+        card = make_card(n, name=name, **overrides)
+        card["id"] = f"d{n}"
+        if card["classification"]["type"] in ("Battlefield",):
+            card["orientation"] = "landscape"
+        cards.append(card)
+    path = tmp_path / "deck_catalog.db"
+    build_db(validate_raw(write_raw(tmp_path / "deck_catalog_raw", cards, total=len(cards))), path)
+    return path
+
+
 # --- A fake tcgcsv.com, for the price tests ---------------------------------------------
 
 # Group 1 prices c1 (tcgplayer 1001) in both finishes and c2 (1002) only in foil.
