@@ -35,7 +35,10 @@ PHOTO_TIPS = (
 # A card identified only by its picture with a best score under this is treated as no card
 # (asked for by the user, 2026-11-30). On the real phone photos, every real card scored 0.74
 # or more, and the detector's false finds (a box, part of a playmat) scored about 0.20.
-# A card whose printed code or name was read is always kept: reading beats the picture.
+# A card whose printed code was read, or whose printed name was read with confidence, is
+# always kept: reading beats the picture. An unsure name read is not enough (2026-12-01:
+# OCR misread a printed page under a real card as 'willaw', loosely "Wild Claw", and the
+# page was kept as a second card); every real card read by name scored 0.96 or more.
 NO_CARD_BELOW = 0.40
 NO_CARD = "No card was detected in the photo. Please try again."
 
@@ -142,7 +145,8 @@ def scan_photo(
 
 def is_probably_not_a_card(card: ScannedCard) -> bool:
     """See NO_CARD_BELOW. Looked up at call time, so tests can change it."""
-    return card.source == FROM_IMAGE and card.identification.best.score < NO_CARD_BELOW
+    read_for_sure = card.source == FROM_CODE or (card.source == FROM_NAME and card.confident)
+    return not read_for_sure and card.identification.best.score < NO_CARD_BELOW
 
 
 def identify_by_picture(detection: Detection, result: Identification, catalog_db: Path) -> ScannedCard:

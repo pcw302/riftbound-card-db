@@ -67,6 +67,25 @@ def test_a_card_read_by_code_is_kept_whatever_its_picture_score(
         scan_with(one_card_photo, index, text_catalog_db, None)  # the picture alone isn't enough
 
 
+def test_a_sure_name_is_kept_whatever_its_picture_score(
+        one_card_photo: Image.Image, index: Index, text_catalog_db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scan, "NO_CARD_BELOW", 2.0)  # every picture score is below this
+    text = CardText(code_card_ids=[], name_card_ids=["c3"], code_text="", name_text="Anivia", name_similarity=1.0)
+    [card] = scan_with(one_card_photo, index, text_catalog_db, text)
+    assert card.source == FROM_NAME and card.confident
+
+
+def test_an_unsure_name_does_not_rescue_a_low_picture_score(
+        one_card_photo: Image.Image, index: Index, text_catalog_db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tester's photo (2026-12-01): the detector boxed a printed page, its picture scored 0.21,
+    and OCR misread "will guide yo..." as 'willaw', which loosely matched Wild Claw (0.86, unsure).
+    It was kept as a second card. Only a code or a sure name may outweigh the picture."""
+    monkeypatch.setattr(scan, "NO_CARD_BELOW", 2.0)  # every picture score is below this
+    text = CardText(code_card_ids=[], name_card_ids=["c3"], code_text="", name_text="willaw", name_similarity=0.86)
+    with pytest.raises(PipelineError, match="No card was detected"):
+        scan_with(one_card_photo, index, text_catalog_db, text)
+
+
 def test_code_wins_over_the_picture(one_card_photo: Image.Image, index: Index, text_catalog_db: Path) -> None:
     text = CardText(code_card_ids=["c1", "c2"], name_card_ids=[], code_text="UNL·125/219", name_text="", name_similarity=0)
     [card] = scan_with(one_card_photo, index, text_catalog_db, text)
