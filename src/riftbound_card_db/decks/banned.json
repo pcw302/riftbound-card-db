@@ -1,0 +1,30 @@
+{
+  "format": "Standard (1v1 constructed)",
+  "updated": "2026-11-23",
+  "source": "https://playriftbound.com/en-us/news/organizedplay/riftbound-tournament-rules/",
+  "note": "Bans are by name and cover every printing. Update this file when Riot announces bans, then run `uv run riftbound-card-db deck bans --user <you>` to check every name against the catalog.",
+  "banned": [
+    {"name": "Called Shot", "since": "2026-03-31"},
+    {"name": "Draven, Vanquisher", "since": "2026-03-31"},
+    {"name": "Fight or Flight", "since": "2026-03-31"},
+    {"name": "Scrapheap", "since": "2026-03-31"},
+    {"name": "The Dreaming Tree", "since": "2026-03-31"},
+    {"name": "Obelisk of Power", "since": "2026-03-31"},
+    {"name": "Reaver's Row", "since": "2026-03-31"},
+    {"name": "Stealthy Pursuer", "since": "2026-07-24"},
+    {"name": "The Arena's Greatest", "since": "2026-07-24"},
+    {"name": "Aspirant's Climb", "since": "2026-07-24"},
+    {"name": "Ekko, Recurrent", "since": "2026-09-18"},
+    {"name": "Stacked Deck", "since": "2026-09-18"},
+    {"name": "Riven, Broken Blade", "since": "2026-11-23"},
+    {"name": "Zhonya's Hourglass", "since": "2026-11-23"},
+    {"name": "Stellacorn Herder", "since": "2026-11-23"},
+    {"name": "Nocturne, Horrifying", "since": "2026-11-23"},
+    {"name": "Rhasa the Sunderer", "since": "2026-11-23"},
+    {"name": "Brynhir Thundersong", "since": "2026-11-23"},
+    {"name": "Dazzling Aurora", "since": "2026-11-23"},
+    {"name": "Baited Hook", "since": "2026-11-23"},
+    {"name": "Star Spring", "since": "2026-11-23"},
+    {"name": "Emperor's Dais", "since": "2026-11-23"}
+  ]
+}
