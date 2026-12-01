@@ -18,9 +18,9 @@ The design is in `README.md`, with slide diagrams of the pipelines in `docs/diag
 ## Status (2026-11-30) and what's next
 
 - **Built:** steps 1–5 (catalog pipeline, card images and the CLIP search index, identification, multi-card detection, synthetic benchmarks, the collection database with `scan`), an AI card detector (YOLO11n-OBB) that replaced classic OpenCV detection after the first real photo, identification by printed code → printed name → CLIP picture with a trained layer, and the step 6 web app: sign-in, collection page with filters, the Cards page (every catalog card, filtered; 2026-11-28), scan and review, sharing, card page, error pages, TCGplayer prices with Normal/Foil, bulk add (lists, CSVs, whole sets, undo), demo users and key cards, trading between players (`/trades`, below), and the admin dashboard (`/admin`, `docs/admin-dashboard-plan.md`, built 2026-11-17: validation statistics, figures, background jobs, retraining with an install gate). On 2026-11-30: infinite scroll with picture-only tiles on the Cards page, collections in the Cards page's order, the 0.40 no-card cutoff for scans, the schema graph on `/admin`, and catalog reads that take turns (all below).
-- **Set up 2026-11-30:** Google sign-in keys in `.env`, hosted at `https://riftdex.tailfeaf7c.ts.net` (Tailscale Funnel from WSL, `docs/hosting-plan.md`) with `OPEN_SIGNUP=true` (anyone with a Google account can sign in; the user's choice), and the owner's Gmail linked to `me`, renamed `Parker` on 2026-11-30 (so CLI commands on the host need `--user Parker`; the default `me` no longer exists there). `gkellymiller` (the partner) is also an admin. `--no-login` test mode can now be removed (web section).
+- **Set up 2026-11-30:** Google sign-in keys in `.env`, hosted at `https://riftdex.tailfeaf7c.ts.net` (Tailscale Funnel from WSL, `docs/hosting-plan.md`) with `OPEN_SIGNUP=true` (anyone with a Google account can sign in; the user's choice), and the owner's Gmail linked to `me`, renamed `Parker` on 2026-11-30 (so CLI commands on the host take `--user Parker`). `gkellymiller` (the partner) is also an admin. `--no-login` test mode can now be removed (web section).
 - **Next:** top decks (`docs/top-decks-plan.md`: planned and decided, **nothing built**; step 1 needs a TopDeck.gg API key), then step 7 (benchmark on more real photos). The README's Status line and Roadmap (steps 1–8) list the same; keep them in step with this section.
-- **Running the live site** (the host is the desktop PC `PW-PC-2020`, WSL, since 2026-11-30, moved from the laptop with `backup`: Tailscale node `riftdex`, so the address and Google redirect URI didn't change): `uv run riftbound-card-db web` (port 8000, `PUBLIC_URL` in `.env` is the Funnel address, so sign-in only works there, not on `localhost`). **Restart it after any code change** for the site to use it: stop the process on port 8000, then start it again; the models take a few seconds to load. Stylesheets are read from disk, so CSS changes show after a browser refresh. To take the site offline: stop the app, then `tailscale funnel reset`. If the site stops answering after a network drop or WSL sleep (`tailscale status` shows `offline`, its log `map response long-poll timed out`; twice on 2026-11-30): `sudo systemctl restart tailscaled && tailscale funnel --bg 8000`. To test without signing in, run a second copy with `web --no-login --port 8011`.
+- **Running the live site** (the host is the desktop PC `PW-PC-2020`, WSL, since 2026-11-30, moved from the laptop with `backup`: Tailscale node `riftdex`, so the address and Google redirect URI didn't change): `uv run riftbound-card-db web` (port 8000, `PUBLIC_URL` in `.env` is the Funnel address, so sign-in only works there, not on `localhost`). **Restart it after any code change** for the site to use it: stop the process on port 8000, then start it again; the models take a few seconds to load. Stylesheets are read from disk, so CSS changes show after a browser refresh. To take the site offline: stop the app, then `tailscale funnel reset`. If the site stops answering after a network drop or WSL sleep (`tailscale status` shows `offline`, its log `map response long-poll timed out`; twice on 2026-11-30): `sudo systemctl restart tailscaled && tailscale funnel --bg 8000`. To test without signing in, run a second copy with `web --no-login --user Parker --port 8011`.
 - **Capacity (measured 2026-11-30 on the laptop, the first host: 16 cores, 15 GB; the desktop PC has 12 cores, 15 GB, not re-measured; the app uses about 1.6 GB):** other pages about 170 requests/s with 10 people at once; the Cards page about 27 loads/s (median wait 0.6 s with 20 people at once, 1.6 s with 50); card pictures and styles about 400/s. Scans run one at a time (2–4 s each on the real phone photos), so 10 people scanning at once means the last waits about 30 s. The other limits are the home upload speed (each 96-card batch of pictures is about 6 MB) and the PC staying awake.
 - **New set:** Radiance (RAD, on sale 2026-10-23) isn't in the Riftcodex API, and on 2026-11-28 Riftcodex started answering scripts with a Cloudflare check (403). So Radiance comes from RiftHunt (`catalog/supplement.py`, `docs/radiance-plan.md`): 252 printings, ids = printed codes (`rad-001-167`). Use `update --source supplement` while Riftcodex is unreachable. **Before the first `update` after Riftcodex lists Radiance, collection ids must be renamed (not built; see the plan).**
 
@@ -31,7 +31,7 @@ The design is in `README.md`, with slide diagrams of the pipelines in `docs/diag
 - The committed models (`models/card_detector.pt`, `models/identify_head.npy`) are shared; only replace them with `train-detector --install` / `train-identifier --install` after `evaluate-real` shows no loss, and say so in the commit.
 - When a change makes something in this file wrong, fix this file in the same commit. Both people (and their assistants) rely on it.
 
-**Product requirement: multiple users who can see each other's collections with permission.** The web app signs people in with Google (OAuth2); the CLI picks a user with `--user`. Collections and scans belong to a `user_id`, and every collection read or write goes through `collection/db.py` permission checks (`can_view` / `can_edit` via `collection_shares`). Never query `collection_entries` directly from the CLI or app.
+**Product requirement: multiple users who can see each other's collections with permission.** The web app signs people in with Google (OAuth2); the CLI picks a user with `--user`, which is required (no default user, decided 2026-11-30 so a command never acts on the wrong collection; `web` needs it only with `--no-login`). Collections and scans belong to a `user_id`, and every collection read or write goes through `collection/db.py` permission checks (`can_view` / `can_edit` via `collection_shares`). Never query `collection_entries` directly from the CLI or app.
 
 ## Commands
 
@@ -49,25 +49,25 @@ uv run riftbound-card-db identify PHOTO         # test recognition on a photo; s
 uv run riftbound-card-db evaluate-real          # accuracy on labelled real photos in data/real_photos/; saves data/benchmarks/real/<time>.json
 uv run riftbound-card-db evaluate-real --head H.npy --detector-weights W.pt [--out F.json]   # score a candidate model without installing it
 uv run riftbound-card-db figures                # redraw the admin page's charts from saved results -> data/figures/
-uv run riftbound-card-db scan PHOTO [--auto]    # detect + identify + review + add to collection
-uv run riftbound-card-db remove NAME_OR_ID      # remove copies of a card from a collection (--foil for foil copies)
-uv run riftbound-card-db import LIST.txt|.csv   # bulk add a list (--dry-run: preview only, --auto: exact matches only)
+uv run riftbound-card-db scan PHOTO --user U [--auto]   # detect + identify + review + add to collection
+uv run riftbound-card-db remove NAME_OR_ID --user U   # remove copies of a card from a collection (--foil for foil copies)
+uv run riftbound-card-db import LIST.txt|.csv --user U   # bulk add a list (--dry-run: preview only, --auto: exact matches only)
 uv run riftbound-card-db prices                # TCGplayer prices -> data/prices.db (also run by update)
-uv run riftbound-card-db collection             # list a collection (--user/--owner for other users)
+uv run riftbound-card-db collection --user U    # list a collection (--owner for someone else's)
 uv run riftbound-card-db web                    # web app on http://localhost:8000 (needs .env: docs/google-login.md)
-uv run riftbound-card-db web --no-login         # TEMPORARY test mode: no sign-in, everyone is --user (this computer only)
+uv run riftbound-card-db web --no-login --user U   # TEMPORARY test mode: no sign-in, everyone is --user (this computer only)
 uv run riftbound-card-db user list | user add NAME     # users
 uv run riftbound-card-db user email me you@gmail.com   # let a Google account sign in as an existing user
 uv run riftbound-card-db user admin NAME [--remove]    # make a user an admin (or take it away)
-uv run riftbound-card-db share VIEWER --level view|edit|none [--user OWNER]   # share a collection
+uv run riftbound-card-db share VIEWER --level view|edit|none --user OWNER   # share a collection
 uv run riftbound-card-db train-detector [--install]     # retrain the card detector (~2 h CPU)
 uv run riftbound-card-db train-identifier [--install] [--with-scans]   # retrain the identification layer (~7 min); --with-scans adds confirmed real crops
-uv run riftbound-card-db key-cards               # expensive cards owned (collection/key_cards.py), for deck recommendations
-uv run riftbound-card-db demo-users [--remove]        # fake users (collection/demo.py) that share view/edit/none/empty with me
+uv run riftbound-card-db key-cards --user U      # expensive cards owned (collection/key_cards.py), for deck recommendations
+uv run riftbound-card-db demo-users --user U [--remove]   # fake users (collection/demo.py) that share view/edit/none/empty with me
 uv run riftbound-card-db backup [--to DIR]       # consistent copy of collection.db -> data/backups/collection-<UTC>.db
 uv run python design/copy_images.py && uv run python -m http.server 8765 --bind 127.0.0.1 --directory design   # web design mockup
 uv run pytest tests/test_validate.py::test_missing_field   # a single test
-uv run --with playwright python SCRIPT.py      # drive the app in headless Chromium (already installed in ~/.cache/ms-playwright), e.g. p.devices["iPhone 13"] for a phone; point it at a `web --no-login --port 8011` copy
+uv run --with playwright python SCRIPT.py      # drive the app in headless Chromium (already installed in ~/.cache/ms-playwright), e.g. p.devices["iPhone 13"] for a phone; point it at a `web --no-login --user U --port 8011` copy
 ```
 
 ## Code conventions

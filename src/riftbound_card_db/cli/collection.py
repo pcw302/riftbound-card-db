@@ -119,7 +119,7 @@ def cmd_collection(args: argparse.Namespace, paths: DataPaths) -> None:
     owned = load_owned(con, viewer, owner, paths.catalog_db, paths.prices_db)
     cards = owned.quantities
     if not cards:
-        print(f"The collection of {owner_name!r} is empty. Add cards with `scan photo.jpg`.")
+        print(f"The collection of {owner_name!r} is empty. Add cards with `scan photo.jpg --user {owner_name}`.")
         return
     known = sorted(owned.details.values(), key=catalog_order)
     print(f"Collection of {owner_name!r}: {sum(cards.values())} cards, {len(cards)} different\n")

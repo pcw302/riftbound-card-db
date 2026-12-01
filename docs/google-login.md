@@ -8,7 +8,7 @@ email address (`users.google_sub` and `users.email` in `data/collection.db`).
 ## Before you set this up
 
 You can try everything except signing in without any of this:
-`uv run riftbound-card-db web --no-login` skips sign-in on this computer, and
+`uv run riftbound-card-db web --no-login --user me` skips sign-in on this computer, and
 **Settings → Account → Switch user** lets you act as different users to try sharing
 (add users with `uv run riftbound-card-db user add NAME`).
 

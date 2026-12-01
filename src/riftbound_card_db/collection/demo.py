@@ -68,7 +68,7 @@ def pick_copies(card_ids: list[str], count: int, rng: random.Random) -> Counter[
 def add_demo_users(con: sqlite3.Connection, you: str, catalog_db: Path, prices_db: Path, seed: int = 0) -> list[str]:
     """Create the demo users, their collections and shares. Returns their names."""
     if you.startswith(PREFIX):
-        raise PipelineError(f"{you!r} is a demo user itself.", "Use your own user, e.g. `--user me`.")
+        raise PipelineError(f"{you!r} is a demo user itself.", "Use your own user: `--user NAME` (see `user list`).")
     you_id = db.user_id(con, you)
     existing = [u.name for u in DEMO_USERS if db.find_user_id(con, u.name) is not None]
     if existing:

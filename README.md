@@ -28,9 +28,11 @@ uv run riftbound-card-db update --source snapshot --catalog-only
 Scan a photo and see your collection:
 
 ```bash
-uv run riftbound-card-db scan /mnt/c/Users/<you>/Downloads/cards.jpg   # a photo from Windows, seen from WSL
-uv run riftbound-card-db collection
+uv run riftbound-card-db scan /mnt/c/Users/<you>/Downloads/cards.jpg --user me   # a photo from Windows, seen from WSL
+uv run riftbound-card-db collection --user me
 ```
+
+Commands that use a collection always need `--user NAME`, so they never act on the wrong person's cards by accident. A new database starts with one user, `me`; `user list` shows the names.
 
 Run the tests with `uv run pytest` (no network or model download needed), and check type hints with `uv run mypy`.
 
@@ -44,18 +46,18 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `build [--raw DIR]` | Validates, then rebuilds `data/catalog.db` from scratch. |
 | `check-sets` | Asks the Riftcodex API which sets it lists and says if the catalog lacks any (for example a new release). Changes nothing; run `update` to add them. |
 | `index` | Downloads missing card images into `data/images/` and updates the search index in `data/index/`. |
-| `scan PHOTO [--auto] [--foil] [--detector ai\|classic] [--user U] [--owner O]` | Finds and identifies the cards in a JPG, PNG or HEIC photo, asks you to confirm each one, and adds them to a collection. With `--auto`, confident matches are added and unsure ones skipped. Cards only printed in foil are saved as foil; `--foil` marks every card in the photo as foil. |
+| `scan PHOTO [--auto] [--foil] [--detector ai\|classic] --user U [--owner O]` | Finds and identifies the cards in a JPG, PNG or HEIC photo, asks you to confirm each one, and adds them to a collection. With `--auto`, confident matches are added and unsure ones skipped. Cards only printed in foil are saved as foil; `--foil` marks every card in the photo as foil. |
 | `identify PHOTO [--detector ai\|classic] [--no-text] [--output FILE]` | Tests the recognition on a photo: lists the top 3 guesses for every card found, says how each was identified, and saves the photo with numbered outlines (`data/identify_result.jpg`). Adds nothing to a collection. `--no-text` uses the picture only. |
-| `collection [--user U] [--owner O]` | Lists a collection, with foil copies and (once `prices` has run) its estimated value. |
-| `import FILE [--auto] [--dry-run] [--user U] [--owner O]` | Adds a list of cards you already own: a `.txt` with one card per line (`3x Jinx - Loose Cannon`, `OGN-202 foil`) or a `.csv` (such as the TCGplayer app's export). Shows what each line matched (exact, to check, not found) and asks before adding; `--auto` adds exact matches only, `--dry-run` only shows. In the web app: Scan → *Add a list or a CSV file* (`/add`), which can also fill in a whole set with a Normal and Foil box per card. Settings → *Recent imports* undoes an import for a day. |
-| `remove CARD [--count N] [--foil] [--user U] [--owner O]` | Removes copies of a card, e.g. one added by mistake. `CARD` is part of its name or its card id; `--foil` removes foil copies. |
+| `collection --user U [--owner O]` | Lists a collection, with foil copies and (once `prices` has run) its estimated value. |
+| `import FILE [--auto] [--dry-run] --user U [--owner O]` | Adds a list of cards you already own: a `.txt` with one card per line (`3x Jinx - Loose Cannon`, `OGN-202 foil`) or a `.csv` (such as the TCGplayer app's export). Shows what each line matched (exact, to check, not found) and asks before adding; `--auto` adds exact matches only, `--dry-run` only shows. In the web app: Scan → *Add a list or a CSV file* (`/add`), which can also fill in a whole set with a Normal and Foil box per card. Settings → *Recent imports* undoes an import for a day. |
+| `remove CARD [--count N] [--foil] --user U [--owner O]` | Removes copies of a card, e.g. one added by mistake. `CARD` is part of its name or its card id; `--foil` removes foil copies. |
 | `user list` / `user add NAME` / `user email NAME EMAIL` | Lists users, adds one, or lets the Google account with that email sign in to the web app as `NAME` (e.g. `user email me you@gmail.com` keeps your existing collection). |
 | `prices` | Downloads today's TCGplayer market prices (from tcgcsv.com, about 1 s) into `data/prices.db`. `update` also runs it (`--no-prices` skips it). The web app and `collection` then show what each card and the whole collection is worth. |
 | `backup [--to DIR]` | Copies `data/collection.db` (everyone's collections, never rebuilt) to `data/backups/collection-<UTC time>.db`, safely even while the web app runs. Copy backups off the computer too. |
-| `web [--port N] [--no-login [--user U]]` | Starts the web app at <http://localhost:8000>. People sign in with Google; set it up once with [docs/google-login.md](docs/google-login.md). `--no-login` is a temporary test mode for this computer only: no sign-in, everyone starts as `--user` (default `me`), and Settings can switch to another user to try sharing. |
-| `share VIEWER [--level view\|edit\|none] [--user OWNER]` | Lets another user see or edit your collection; `none` removes access. |
-| `key-cards [--user U] [--owner O] [--min-price N]` | Lists the expensive cards in a collection: card names whose cheapest printing and finish costs $10 or more. Top decks are built around these, so a later feature will recommend decks from them. Any printing counts. |
-| `demo-users [--user U] [--remove]` | Adds four fake users (`demo-ana`, `demo-ben`, `demo-cleo`, `demo-dev`) with seeded random collections that share with you by view, edit, not at all, and an empty collection, to try sharing. `--remove` deletes every `demo-` user with their cards and shares. |
+| `web [--port N] [--no-login --user U]` | Starts the web app at <http://localhost:8000>. People sign in with Google; set it up once with [docs/google-login.md](docs/google-login.md). `--no-login` is a temporary test mode for this computer only: no sign-in, everyone starts as `--user` (default `me`), and Settings can switch to another user to try sharing. |
+| `share VIEWER [--level view\|edit\|none] --user OWNER` | Lets another user see or edit your collection; `none` removes access. |
+| `key-cards --user U [--owner O] [--min-price N]` | Lists the expensive cards in a collection: card names whose cheapest printing and finish costs $10 or more. Top decks are built around these, so a later feature will recommend decks from them. Any printing counts. |
+| `demo-users --user U [--remove]` | Adds four fake users (`demo-ana`, `demo-ben`, `demo-cleo`, `demo-dev`) with seeded random collections that share with you by view, edit, not at all, and an empty collection, to try sharing. `--remove` deletes every `demo-` user with their cards and shares. |
 | `evaluate [--samples N] [--photos N] [--seed S]` | Measures accuracy on simulated photos, for both detectors (about 2 minutes). Results are saved in `data/benchmarks/`. |
 | `figures` | Redraws the admin page's charts (accuracy over time, and the new model vs the one in use) from saved results into `data/figures/`; prints one line per figure, `written` or `skipped: <reason>`. |
 | `evaluate-real [--no-text]` | Measures accuracy on real photos with known answers, in `data/real_photos/` (gitignored; see `vision/evaluate_real.py` for the `labels.json` format). |

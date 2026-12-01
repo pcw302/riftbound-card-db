@@ -99,8 +99,9 @@ def make_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("figures", help="redraw the admin page's figures from saved results (data/figures/)")
 
-    # --user is "who is using the program". Until there are logins it's chosen
-    # on the command line; --owner picks someone else's collection to act on.
+    # --user is "who is using the program" and must always be given: there is no
+    # default user, so a command never acts on someone's collection by accident.
+    # --owner picks someone else's collection to act on.
     p = sub.add_parser("evaluate-real", help="measure accuracy on labelled real photos in data/real_photos/")
     p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
     p.add_argument("--head", type=Path, help="identification layer to score (default: models/identify_head.npy)")
@@ -110,7 +111,7 @@ def make_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("scan", help="find and identify the cards in a photo and add them to a collection")
     p.add_argument("photo", help="photo file (JPG, PNG or HEIC)")
-    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is scanning (default: {db.DEFAULT_USER})")
+    p.add_argument("--user", required=True, help="who is scanning (required)")
     p.add_argument("--owner", help="add to this user's collection instead (needs 'edit' permission)")
     p.add_argument("--auto", action="store_true", help="don't ask: add confident matches, skip unsure ones")
     p.add_argument("--detector", choices=["ai", "classic"], default="ai", help="how cards are found (default: ai)")
@@ -124,17 +125,17 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--output", help="where to save the outlined photo (default: data/identify_result.jpg)")
 
     p = sub.add_parser("collection", help="list the cards in a collection")
-    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
+    p.add_argument("--user", required=True, help="who is looking (required)")
     p.add_argument("--owner", help="show this user's collection instead (needs permission)")
 
     p = sub.add_parser("key-cards", help="list the expensive cards (>= $10) in a collection, which top decks are built around")
-    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is looking (default: {db.DEFAULT_USER})")
+    p.add_argument("--user", required=True, help="who is looking (required)")
     p.add_argument("--owner", help="show this user's key cards instead (needs permission)")
     p.add_argument("--min-price", type=float, default=None, help="price line in dollars (default: $10)")
 
     p = sub.add_parser("import", help="add a list of cards (.txt, one per line, or .csv) to a collection")
     p.add_argument("file", help="the list: lines like '3x Jinx - Loose Cannon' or 'OGN-202 foil', or a CSV export")
-    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is adding (default: {db.DEFAULT_USER})")
+    p.add_argument("--user", required=True, help="who is adding (required)")
     p.add_argument("--owner", help="add to this user's collection instead (needs 'edit' permission)")
     p.add_argument("--auto", action="store_true", help="don't ask: add exact matches only, list the rest")
     p.add_argument("--dry-run", action="store_true", help="only show what each line matched")
@@ -142,7 +143,7 @@ def make_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("remove", help="remove copies of a card from a collection")
     p.add_argument("card", help="the card's name (or part of it), or its card id")
     p.add_argument("--count", type=positive_int, default=1, help="how many copies to remove (default: 1)")
-    p.add_argument("--user", default=db.DEFAULT_USER, help=f"who is removing (default: {db.DEFAULT_USER})")
+    p.add_argument("--user", required=True, help="who is removing (required)")
     p.add_argument("--foil", action="store_true", help="remove foil copies (default: normal copies)")
     p.add_argument("--owner", help="remove from this user's collection instead (needs 'edit' permission)")
 
@@ -160,7 +161,7 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--port", type=positive_int, default=8000, help="port (default: 8000)")
     # TEMPORARY, until Google sign-in is set up: lets the app be tried without keys.
     p.add_argument("--no-login", action="store_true", help="test mode: skip sign-in, everyone is --user (this computer only)")
-    p.add_argument("--user", default=db.DEFAULT_USER, help=f"with --no-login: who everyone is (default: {db.DEFAULT_USER})")
+    p.add_argument("--user", help="with --no-login: who everyone is (required with --no-login)")
 
     p = sub.add_parser("train-detector", help="train the AI card detector on simulated photos (about 2 hours)")
     p.add_argument("--photos", type=positive_int, default=1200, help="training photos to render (default: 1200)")
@@ -179,10 +180,10 @@ def make_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("share", help="let another user see or edit your collection")
     p.add_argument("viewer", help="the user to share with")
     p.add_argument("--level", choices=["view", "edit", "none"], default="view", help="'none' removes access")
-    p.add_argument("--user", default=db.DEFAULT_USER, help=f"whose collection (default: {db.DEFAULT_USER})")
+    p.add_argument("--user", required=True, help="whose collection (required)")
 
     p = sub.add_parser("demo-users", help="add fake users (demo-ana, demo-ben ...) with collections, to try sharing")
-    p.add_argument("--user", default=db.DEFAULT_USER, help=f"the real user they share with (default: {db.DEFAULT_USER})")
+    p.add_argument("--user", required=True, help="the real user they share with (required)")
     p.add_argument("--seed", type=int, default=0, help="random seed for their collections (default: 0)")
     p.add_argument("--remove", action="store_true", help="delete every demo- user, with their cards and shares")
     p = sub.add_parser("backup", help="copy data/collection.db (everyone's collections) to data/backups/")

@@ -16,6 +16,11 @@ def cmd_web(args: argparse.Namespace, paths: DataPaths) -> None:
     from riftbound_card_db.web.config import load_config, no_login_config
 
     if args.no_login:
+        if args.user is None:
+            raise PipelineError(
+                "--no-login needs to know who everyone is.",
+                "Add --user NAME (see `uv run riftbound-card-db user list`).",
+            )
         # Without sign-in, anyone who can reach the app is that user, so only this
         # computer may connect.
         if args.host not in ("127.0.0.1", "localhost"):

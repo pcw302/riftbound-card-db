@@ -60,30 +60,30 @@ def test_collection_is_private_until_shared(data_dir: Path, capsys: pytest.Captu
     assert run(data_dir, "collection", "--user", "alex", "--owner", "me") == 1
     assert "permission to view" in capsys.readouterr().err
 
-    assert run(data_dir, "share", "alex", "--level", "view") == 0
+    assert run(data_dir, "share", "alex", "--level", "view", "--user", "me") == 0
     assert run(data_dir, "collection", "--user", "alex", "--owner", "me") == 0
     output = capsys.readouterr().out
     assert "3 cards, 2 different" in output
     assert "Jinx - Rebel" in output
 
-    assert run(data_dir, "share", "alex", "--level", "none") == 0
+    assert run(data_dir, "share", "alex", "--level", "none", "--user", "me") == 0
     assert run(data_dir, "collection", "--user", "alex", "--owner", "me") == 1
 
 
 def test_view_permission_cannot_remove_but_edit_can(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    run(data_dir, "share", "alex", "--level", "view")
+    run(data_dir, "share", "alex", "--level", "view", "--user", "me")
     assert run(data_dir, "remove", "lux", "--user", "alex", "--owner", "me") == 1
     assert "permission to change" in capsys.readouterr().err
 
-    run(data_dir, "share", "alex", "--level", "edit")
+    run(data_dir, "share", "alex", "--level", "edit", "--user", "me")
     assert run(data_dir, "remove", "lux", "--user", "alex", "--owner", "me") == 0
     assert "0 left" in capsys.readouterr().out
 
 
 def test_remove_by_name(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(data_dir, "remove", "REBEL") == 0  # part of the name, any capitals
+    assert run(data_dir, "remove", "REBEL", "--user", "me") == 0  # part of the name, any capitals
     assert "Removed 1 x Jinx - Rebel" in capsys.readouterr().out
-    assert run(data_dir, "remove", "rebel", "--count", "5") == 0  # more than the 1 copy left
+    assert run(data_dir, "remove", "rebel", "--count", "5", "--user", "me") == 0  # more than the 1 copy left
     output = capsys.readouterr().out
     assert "Removed 1 x Jinx - Rebel" in output  # says what was really removed
     assert "0 left" in output
@@ -94,24 +94,24 @@ def test_remove_ambiguous_name_lists_card_ids(data_dir: Path, capsys: pytest.Cap
     me = db.user_id(con, "me")
     db.add_cards(con, me, me, ["c2"], data_dir / "catalog.db")  # now two different Jinx cards
     con.close()
-    assert run(data_dir, "remove", "jinx") == 1
+    assert run(data_dir, "remove", "jinx", "--user", "me") == 1
     error = capsys.readouterr().err
     assert "2 cards match 'jinx'" in error
     assert "c1" in error and "c2" in error
     assert "card id" in error  # the suggested fix
 
-    assert run(data_dir, "remove", "c2") == 0  # the card id always works
+    assert run(data_dir, "remove", "c2", "--user", "me") == 0  # the card id always works
 
 
 def test_remove_card_not_in_collection(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(data_dir, "remove", "teemo") == 1
+    assert run(data_dir, "remove", "teemo", "--user", "me") == 1
     assert "No card matching 'teemo'" in capsys.readouterr().err
 
 
 def test_number_options_must_be_positive(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # argparse itself rejects these, before any command runs (exit code 2 = bad option).
     with pytest.raises(SystemExit) as exc:
-        run(data_dir, "remove", "lux", "--count", "0")
+        run(data_dir, "remove", "lux", "--count", "0", "--user", "me")
     assert exc.value.code == 2
     assert "must be 1 or more, not 0" in capsys.readouterr().err
     with pytest.raises(SystemExit):
@@ -126,7 +126,7 @@ def test_ctrl_c_stops_quietly(data_dir: Path, capsys: pytest.CaptureFixture[str]
         raise KeyboardInterrupt
 
     monkeypatch.setitem(cli.COMMANDS, "collection", pressed_ctrl_c)
-    assert run(data_dir, "collection") == 130
+    assert run(data_dir, "collection", "--user", "me") == 130
     assert "Cancelled." in capsys.readouterr().err
 
 
@@ -144,8 +144,17 @@ def test_unknown_user_gets_a_fix(data_dir: Path, capsys: pytest.CaptureFixture[s
     assert "user add sam" in capsys.readouterr().err
 
 
+def test_collection_commands_need_a_user(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # There is no default user, so a command never acts on someone's collection by accident.
+    with pytest.raises(SystemExit):  # argparse stops with its usage message
+        run(data_dir, "collection")
+    assert "required: --user" in capsys.readouterr().err
+    assert run(data_dir, "web", "--no-login") == 1
+    assert "--user NAME" in capsys.readouterr().err
+
+
 def test_web_without_login_only_listens_on_this_computer(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(data_dir, "web", "--no-login", "--host", "0.0.0.0") == 1
+    assert run(data_dir, "web", "--no-login", "--host", "0.0.0.0", "--user", "me") == 1
     assert "only listens on this computer" in capsys.readouterr().err
     assert run(data_dir, "web", "--no-login", "--user", "nobody") == 1  # checked before the server starts
     assert "no user called 'nobody'" in capsys.readouterr().err
@@ -155,9 +164,9 @@ def test_foil_copies_in_scan_less_commands(data_dir: Path, capsys: pytest.Captur
     con = db.connect(data_dir / "collection.db")
     me = db.user_id(con, "me")
     db.add_cards(con, me, me, ["c1"], data_dir / "catalog.db", finish="foil")
-    assert run(data_dir, "collection") == 0
+    assert run(data_dir, "collection", "--user", "me") == 0
     assert "Jinx - Rebel  (1 foil)" in capsys.readouterr().out  # 2 normal + 1 foil = 3
-    assert run(data_dir, "remove", "rebel", "--foil") == 0
+    assert run(data_dir, "remove", "rebel", "--foil", "--user", "me") == 0
     assert "Removed 1 foil x Jinx - Rebel (TST #1, Common); 0 foil left" in capsys.readouterr().out
     assert db.collection_finishes(con, me, me)["c1"] == {"normal": 2}
 
@@ -174,7 +183,7 @@ def write_list(tmp_path: Path, text: str, name: str = "list.txt") -> str:
 def test_import_dry_run_shows_the_preview_and_saves_nothing(
     data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run(data_dir, "import", write_list(tmp_path, "2 Lux\nJinx - Rebl\nNope"), "--dry-run") == 0
+    assert run(data_dir, "import", write_list(tmp_path, "2 Lux\nJinx - Rebl\nNope"), "--dry-run", "--user", "me") == 0
     out = capsys.readouterr().out
     assert "exact" in out and "Lux" in out
     assert "check" in out and "Jinx - Rebel" in out  # close name: a suggestion
@@ -186,7 +195,7 @@ def test_import_dry_run_shows_the_preview_and_saves_nothing(
 
 
 def test_import_auto_adds_exact_matches_only(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(data_dir, "import", write_list(tmp_path, "2 Lux foil\nJinx - Rebl"), "--auto") == 0
+    assert run(data_dir, "import", write_list(tmp_path, "2 Lux foil\nJinx - Rebl"), "--auto", "--user", "me") == 0
     assert "Added 2 copies" in capsys.readouterr().out
     con = db.connect(data_dir / "collection.db")
     me = db.user_id(con, "me")
@@ -215,12 +224,12 @@ def test_import_into_someone_elses_collection_needs_edit(data_dir: Path, tmp_pat
 
 
 def test_import_missing_file(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(data_dir, "import", str(tmp_path / "nope.txt")) == 1
+    assert run(data_dir, "import", str(tmp_path / "nope.txt"), "--user", "me") == 1
     assert "No such file" in capsys.readouterr().err
 
 
 def test_demo_users_cover_every_sharing_case(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(data_dir, "demo-users") == 0
+    assert run(data_dir, "demo-users", "--user", "me") == 0
     assert "demo-cleo" in capsys.readouterr().out
     con = db.connect(data_dir / "collection.db")
     me, ana, ben, cleo, dev = (db.user_id(con, n) for n in ["me", "demo-ana", "demo-ben", "demo-cleo", "demo-dev"])
@@ -230,17 +239,17 @@ def test_demo_users_cover_every_sharing_case(data_dir: Path, capsys: pytest.Capt
     assert set(db.collection(con, ana, ana)) == {"c1", "c2", "c3"}
     assert db.collection(con, me, dev) == {}
     con.close()
-    assert run(data_dir, "demo-users") == 1  # twice would duplicate; refuse with the fix
+    assert run(data_dir, "demo-users", "--user", "me") == 1  # twice would duplicate; refuse with the fix
     assert "--remove" in capsys.readouterr().err
 
 
 def test_demo_users_remove_deletes_only_demo_users(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(data_dir, "demo-users") == 0
+    assert run(data_dir, "demo-users", "--user", "me") == 0
     con = db.connect(data_dir / "collection.db")
     ben = db.user_id(con, "demo-ben")
     db.add_cards(con, ben, db.user_id(con, "me"), ["c2"], data_dir / "catalog.db")  # ben has edit access to mine
     con.close()
-    assert run(data_dir, "demo-users", "--remove") == 0
+    assert run(data_dir, "demo-users", "--remove", "--user", "me") == 0
     assert "Removed 4 demo user(s)" in capsys.readouterr().out
     con = db.connect(data_dir / "collection.db")
     assert db.user_names(con) == ["me", "alex"]
@@ -248,7 +257,7 @@ def test_demo_users_remove_deletes_only_demo_users(data_dir: Path, capsys: pytes
     assert db.shares_of(con, me) == [] and db.shared_with(con, me) == []
     assert db.collection(con, me, me) == {"c1": 2, "c2": 1, "c3": 1}  # my cards stay, even ones ben added
     con.close()
-    assert run(data_dir, "demo-users", "--remove") == 0
+    assert run(data_dir, "demo-users", "--remove", "--user", "me") == 0
     assert "no demo users" in capsys.readouterr().out
 
 
@@ -258,7 +267,7 @@ def test_demo_users_refuse_a_demo_user_as_you(data_dir: Path, capsys: pytest.Cap
 
 
 def test_key_cards_needs_prices(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run(data_dir, "key-cards") == 1
+    assert run(data_dir, "key-cards", "--user", "me") == 1
     assert "riftbound-card-db prices" in capsys.readouterr().err
 
 
