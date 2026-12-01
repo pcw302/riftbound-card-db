@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from authlib.integrations.base_client import MismatchingStateError, OAuthError
 from fastapi.testclient import TestClient
 
@@ -129,6 +130,17 @@ def test_https_marks_the_cookie_secure(tmp_path: Path, google: FakeGoogle) -> No
 )
 def test_after_sign_in_only_pages_on_this_site(asked: str | None, goes_to: str) -> None:
     assert safe_next(asked) == goes_to
+
+
+def test_pages_and_styles_are_compressed_but_pictures_are_not(client: TestClient, tmp_path: Path) -> None:
+    gzip = {"Accept-Encoding": "gzip"}
+    assert client.get("/static/web.css", headers=gzip).headers.get("content-encoding") == "gzip"
+    assert client.get("/login", headers=gzip).headers.get("content-encoding") == "gzip"
+    assert client.get("/static/web.css", headers={"Accept-Encoding": "identity"}).headers.get("content-encoding") is None
+    (tmp_path / "images").mkdir(exist_ok=True)
+    Image.new("RGB", (300, 400), (200, 40, 40)).save(tmp_path / "images" / "pic.jpg")  # already compressed
+    picture = client.get("/images/pic.jpg", headers=gzip)
+    assert picture.status_code == 200 and picture.headers.get("content-encoding") is None
 
 
 def test_static_files(client: TestClient) -> None:

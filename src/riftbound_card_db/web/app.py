@@ -16,6 +16,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from riftbound_card_db.web import scanning
 from riftbound_card_db.web.auth import GoogleLogin, LoginProvider
@@ -44,6 +45,12 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
         same_site="lax",
         https_only=config.https,  # over HTTPS, never send the cookie unencrypted
     )
+    # Compress pages, styles and scripts for browsers that accept it (all do): a collection
+    # page shrinks about 8x, which matters because the site is served from a home upload
+    # line. Pictures and fonts are already compressed and Starlette skips them by default.
+    # (Compression can leak a secret repeated in a page next to text an attacker controls,
+    # "BREACH"; these pages hold no such secret: forms are checked by origin, not tokens.)
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     # Card pictures downloaded by `update` (data/images/). They are public catalog
     # pictures, not user data, so they need no sign-in. check_dir=False: the app still
