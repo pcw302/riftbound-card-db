@@ -33,13 +33,17 @@ PHOTO_TIPS = (
     "around them, and avoid strong glare. Then take the photo again."
 )
 # A card identified only by its picture with a best score under this is treated as no card
-# (asked for by the user, 2026-11-30). On the real phone photos, every real card scored 0.74
-# or more, and the detector's false finds (a box, part of a playmat) scored about 0.20.
+# (asked for by the user, 2026-11-30, at 0.40). Lowered to 0.25 on 2026-12-01 (the user's
+# choice): 0.40 came from two well-lit phone photos (real cards >= 0.74), but foil and angled
+# cards score lower. On every photo then available (labelled real photos, testers' uploads),
+# false finds (a box, a playmat, a printed page) scored 0.23 or less and real cards 0.27 or
+# more; 0.40 refused a tester's foil Riven (0.28) and 4 foil cards of the 18-card photo.
+# The gap is small: check it again as more photos come in.
 # A card whose printed code was read, or whose printed name was read with confidence, is
 # always kept: reading beats the picture. An unsure name read is not enough (2026-12-01:
 # OCR misread a printed page under a real card as 'willaw', loosely "Wild Claw", and the
 # page was kept as a second card); every real card read by name scored 0.96 or more.
-NO_CARD_BELOW = 0.40
+NO_CARD_BELOW = 0.25
 NO_CARD = "No card was detected in the photo. Please try again."
 
 
