@@ -55,6 +55,7 @@ CROSS_FILE_LINKS = (
     ("collection.db", "trade_request_items", "card_id", "catalog.db", "cards", "id"),
     ("collection.db", "saved_deck_cards", "card_id", "catalog.db", "cards", "id"),
     ("catalog.db", "cards", "tcgplayer_id", "prices.db", "prices", "tcgplayer_id"),
+    ("prices.db", "card_products", "card_id", "catalog.db", "cards", "id"),
 )
 
 # What each file is, for the labels above the columns (database-schema.md explains why).

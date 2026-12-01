@@ -27,9 +27,11 @@ flowchart LR
     end
     subgraph pricesdb["prices.db (rebuilt by prices)"]
         prices[prices]
+        card_products[card_products]
     end
     entries -- "card_id = cards.id" --> cards
     cards -- "tcgplayer_id" --> prices
+    card_products -- "card_id = cards.id" --> cards
     scan_cards -- "predicted_id / chosen_id = cards.id" --> cards
 ```
 
@@ -235,6 +237,7 @@ These would be new migrations, and none needs the existing tables to change:
 Built by `catalog/prices.py` from a raw download in `data/raw_prices/<UTC time>/` (kept unchanged, with sha256 checksums, like the catalog's raw files). See [price-plan.md](price-plan.md).
 
 - **`prices`:** one row per (`tcgplayer_id`, `finish`), with `market`, `low`, `mid` and `high` in US dollars. `market` is TCGplayer's estimate from recent sales; it can be NULL.
+- **`card_products`** (2026-12-01): a TCGplayer id for each catalog card that has none (`card_id`, `tcgplayer_id`), found by `match_products` from tcgcsv's product lists: the one product of the card's set with its printed number (`084a/166`). Rebuilt with the prices, from the same raw download plus `catalog.db`.
 - **`price_info`:** which raw download built it and when tcgcsv's prices were current (`tcgcsv_updated`).
-- A card is priced by joining `cards.tcgplayer_id` (catalog.db) to `prices.tcgplayer_id`; `card_prices()` attaches the two files. 1,197 of 1,320 cards have a price (October 2026); the rest have no TCGplayer id.
+- A card is priced by joining its TCGplayer id to `prices.tcgplayer_id`: `cards.tcgplayer_id` (catalog.db), else `card_products.tcgplayer_id`; `card_prices()` attaches the two files. On 2026-12-01, 1,528 of 1,555 cards have a market price. The other 27 are the Metal tournament promos (OPP): TCGplayer lists them but has no recent sales, so they show "no price". Each of their names has a priced ordinary printing, so deck costs aren't affected.
 - A copy recorded in a finish the card isn't sold in (e.g. a pre-version-4 'normal' copy of a foil-only card) is valued at the other finish's price.

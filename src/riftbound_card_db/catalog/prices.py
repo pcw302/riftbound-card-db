@@ -13,6 +13,13 @@ Same rules as the catalog:
     damages the working one. It is separate from catalog.db because prices change every
     day while the catalog only changes when a set comes out.
 Our cards are matched by `cards.tcgplayer_id`, which is tcgcsv's `productId`.
+
+Filling missing TCGplayer ids (2026-12-01): the card source sometimes has no TCGplayer id for
+a card (96 Vendetta cards: TCGplayer listed them after Riftcodex's last download). tcgcsv's
+product lists give each product's set and printed number ("084a/166"), so build_prices
+gives such a card the one product of its set with its printed number, and stores that in
+prices.db's `card_products` table. Only an exact, unique, unused match is taken; every card
+left without an id is reported, never guessed. A TCGplayer id from the catalog always wins.
 """
 
 import json
@@ -75,11 +82,14 @@ def fetch_prices(raw_root: Path, client: httpx.Client | None = None) -> Path:
     with client:
         groups = get_results(client, f"/tcgplayer/{CATEGORY_ID}/groups")
         prices = {}
+        products = {}
         for group in groups["results"]:
             group_id = group.get("groupId") if isinstance(group, dict) else None
             if not isinstance(group_id, int):
                 raise PipelineError("A tcgcsv group has no numeric groupId.", "tcgcsv may have changed its format.")
             prices[group_id] = get_results(client, f"/tcgplayer/{CATEGORY_ID}/{group_id}/prices")
+            # Names and printed numbers: used to fill TCGplayer ids the catalog lacks.
+            products[group_id] = get_results(client, f"/tcgplayer/{CATEGORY_ID}/{group_id}/products")
         # When tcgcsv last refreshed its data: shown in the app as the prices' date.
         try:
             updated = client.get("/last-updated.txt").text.strip()
@@ -90,7 +100,12 @@ def fetch_prices(raw_root: Path, client: httpx.Client | None = None) -> Path:
     # Microseconds in the name: two downloads in the same second still get their own folder.
     out_dir = raw_root / fetched_at.strftime("%Y%m%dT%H%M%S_%fZ")
     (out_dir / "prices").mkdir(parents=True, exist_ok=False)
-    files = {"groups.json": groups, **{f"prices/{group_id}.json": body for group_id, body in prices.items()}}
+    (out_dir / "products").mkdir()
+    files = {
+        "groups.json": groups,
+        **{f"prices/{group_id}.json": body for group_id, body in prices.items()},
+        **{f"products/{group_id}.json": body for group_id, body in products.items()},
+    }
     for name, data in files.items():
         (out_dir / name).write_text(json.dumps(data, indent=1), encoding="utf-8")
     manifest = {
@@ -118,10 +133,19 @@ class PriceRow:
 
 
 @dataclass(frozen=True)
+class Product:
+    """A TCGplayer product with a printed number (sealed products have none)."""
+    tcgplayer_id: str
+    set_code: str  # the tcgcsv group's abbreviation, e.g. "VEN": our sets.set_id
+    number: str  # as printed, lower case: "084a/166"
+
+
+@dataclass(frozen=True)
 class RawPrices:
     rows: list[PriceRow]
     updated: str  # when tcgcsv refreshed the data (ISO time)
     raw_sha256: str  # identifies exactly which download this is
+    products: list[Product]  # empty for downloads from before 2026-12-01 (no product files)
 
 
 def price(value: object, where: str) -> float | None:
@@ -166,7 +190,96 @@ def read_raw_prices(raw_dir: Path) -> RawPrices:
     if not rows:
         raise PipelineError(f"The price download in {raw_dir} has no prices at all.", REFETCH_FIX)
     combined = "".join(manifest["files"][name] for name in sorted(manifest["files"]))
-    return RawPrices(rows, str(manifest["tcgcsv_updated"]), combined)
+    return RawPrices(rows, str(manifest["tcgcsv_updated"]), combined, read_products(raw_dir, manifest["files"]))
+
+
+def read_products(raw_dir: Path, files: dict[str, str]) -> list[Product]:
+    """The numbered products of every group (call after the manifest check)."""
+    names = [name for name in sorted(files) if name.startswith("products/")]
+    if not names:
+        return []
+    set_codes: dict[str, str] = {}
+    for group in read_json_object(raw_dir / "groups.json", ("results",), REFETCH_FIX)["results"]:
+        if isinstance(group, dict) and isinstance(group.get("abbreviation"), str):
+            set_codes[str(group.get("groupId"))] = group["abbreviation"].upper()
+    products: list[Product] = []
+    for name in names:
+        group_id = Path(name).stem
+        for item in read_json_object(raw_dir / name, ("results",), REFETCH_FIX)["results"]:
+            if not isinstance(item, dict) or not isinstance(item.get("productId"), int):
+                raise PipelineError(f"{name}: a product has no numeric productId.", "tcgcsv may have changed its format.")
+            extended = item.get("extendedData")
+            number = next((e.get("value") for e in extended if isinstance(e, dict) and e.get("name") == "Number"),
+                          None) if isinstance(extended, list) else None
+            if isinstance(number, str) and number.strip() and group_id in set_codes:
+                products.append(Product(str(item["productId"]), set_codes[group_id], number.strip().lower()))
+    return products
+
+
+# --- Filling missing TCGplayer ids ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CatalogCard:
+    """What matching needs from catalog.db."""
+    id: str
+    name: str
+    set_id: str
+    riftbound_id: str  # "ven-084a-166": set, printed number, set total
+    tcgplayer_id: str | None
+
+
+@dataclass(frozen=True)
+class Unmatched:
+    card: CatalogCard
+    reason: str
+
+
+@dataclass(frozen=True)
+class ProductMatches:
+    filled: dict[str, str]  # {card id: tcgplayer id} for cards the catalog had no id for
+    unmatched: list[Unmatched]  # cards still without an id, and why
+
+
+def printed_number(riftbound_id: str) -> str:
+    """'ven-084a-166' -> '084a/166', the way TCGplayer writes a card's number."""
+    return riftbound_id.split("-", 1)[-1].replace("-", "/").lower()
+
+
+def match_products(cards: list[CatalogCard], products: list[Product]) -> ProductMatches:
+    """Give each card without a TCGplayer id the one product of its set with its printed number.
+    No product, several products, or a product another card already has: left unmatched."""
+    used = {card.tcgplayer_id for card in cards if card.tcgplayer_id}
+    by_number: dict[tuple[str, str], list[str]] = {}
+    for product in products:
+        ids = by_number.setdefault((product.set_code, product.number), [])
+        if product.tcgplayer_id not in ids:  # a product listed in two groups counts once
+            ids.append(product.tcgplayer_id)
+    filled: dict[str, str] = {}
+    unmatched: list[Unmatched] = []
+    for card in cards:
+        if card.tcgplayer_id:
+            continue
+        found = by_number.get((card.set_id.upper(), printed_number(card.riftbound_id)), [])
+        if not found:
+            unmatched.append(Unmatched(card, "no TCGplayer product with its set and number"))
+        elif len(found) > 1:
+            unmatched.append(Unmatched(card, f"{len(found)} TCGplayer products share its number"))
+        elif found[0] in used:
+            unmatched.append(Unmatched(card, f"its TCGplayer product {found[0]} belongs to another card"))
+        else:
+            filled[card.id] = found[0]
+            used.add(found[0])  # two cards with one number can't both claim it
+    return ProductMatches(filled, unmatched)
+
+
+def read_catalog_cards(catalog_db: Path) -> list[CatalogCard]:
+    con = open_catalog(catalog_db)
+    try:
+        return [CatalogCard(*row) for row in con.execute(
+            "SELECT id, name, set_id, riftbound_id, tcgplayer_id FROM cards ORDER BY set_id, riftbound_id, id")]
+    finally:
+        con.close()
 
 
 def check_shrink(prices_db: Path, new_count: int) -> None:
@@ -186,11 +299,21 @@ def check_shrink(prices_db: Path, new_count: int) -> None:
         )
 
 
-def build_prices(raw_dir: Path, prices_db: Path, allow_shrink: bool = False) -> int:
-    """Rebuild prices.db from a raw download; returns how many prices it holds."""
+@dataclass(frozen=True)
+class PriceBuild:
+    prices: int  # rows in prices.db
+    matches: ProductMatches  # TCGplayer ids filled in for catalog cards without one
+
+
+def build_prices(raw_dir: Path, prices_db: Path, allow_shrink: bool = False,
+                 catalog_db: Path | None = None) -> PriceBuild:
+    """Rebuild prices.db from a raw download. With catalog_db, also fill in TCGplayer ids for
+    the catalog's cards without one (match_products); without it (no catalog yet), none."""
     raw = read_raw_prices(raw_dir)
     if not allow_shrink:
         check_shrink(prices_db, len(raw.rows))
+    cards = read_catalog_cards(catalog_db) if catalog_db is not None else []
+    matches = match_products(cards, raw.products)
     tmp_path = prices_db.with_suffix(".db.tmp")
     tmp_path.unlink(missing_ok=True)
     con = sqlite3.connect(tmp_path)
@@ -206,6 +329,10 @@ def build_prices(raw_dir: Path, prices_db: Path, allow_shrink: bool = False) -> 
                     high         REAL,
                     PRIMARY KEY (tcgplayer_id, finish)
                 );
+                CREATE TABLE card_products (     -- TCGplayer ids the catalog lacks (match_products)
+                    card_id      TEXT PRIMARY KEY, -- cards.id in catalog.db, whose tcgplayer_id is empty
+                    tcgplayer_id TEXT NOT NULL     -- found by the card's set and printed number
+                );
                 CREATE TABLE price_info (
                     raw_dir        TEXT NOT NULL,
                     raw_sha256     TEXT NOT NULL,
@@ -217,12 +344,13 @@ def build_prices(raw_dir: Path, prices_db: Path, allow_shrink: bool = False) -> 
                 "INSERT INTO prices VALUES (?, ?, ?, ?, ?, ?)",
                 [(r.tcgplayer_id, r.finish, r.market, r.low, r.mid, r.high) for r in raw.rows],
             )
+            con.executemany("INSERT INTO card_products VALUES (?, ?)", sorted(matches.filled.items()))
             con.execute("INSERT INTO price_info VALUES (?, ?, ?, ?)",
                         (raw_dir.name, raw.raw_sha256, raw.updated, datetime.now(timezone.utc).isoformat()))
     finally:
         con.close()
     os.replace(tmp_path, prices_db)  # atomic swap, like build_db
-    return len(raw.rows)
+    return PriceBuild(len(raw.rows), matches)
 
 
 # --- Looking prices up ------------------------------------------------------------------------
@@ -299,9 +427,15 @@ def card_prices(prices_db: Path, catalog_db: Path, card_ids: list[str]) -> dict[
     try:
         con.execute("ATTACH DATABASE ? AS p", (str(prices_db),))
         unique_ids = sorted(set(card_ids))
+        # The catalog's TCGplayer id, else the one build_prices filled in (card_products).
+        # A prices.db built before 2026-12-01 has no card_products table: the catalog's id only.
+        has_filled = con.execute("SELECT 1 FROM p.sqlite_master WHERE name = 'card_products'").fetchone()
+        tcgplayer_id = "COALESCE(NULLIF(c.tcgplayer_id, ''), f.tcgplayer_id)" if has_filled else "c.tcgplayer_id"
+        filled_join = "LEFT JOIN p.card_products f ON f.card_id = c.id " if has_filled else ""
         rows = con.execute(
-            f"SELECT c.id, c.tcgplayer_id, p.finish, p.market, p.low, p.high "
-            f"FROM cards c JOIN p.prices p ON p.tcgplayer_id = c.tcgplayer_id WHERE c.id IN ({placeholders(len(unique_ids))})",
+            f"SELECT c.id, {tcgplayer_id}, p.finish, p.market, p.low, p.high "
+            f"FROM cards c {filled_join}JOIN p.prices p ON p.tcgplayer_id = {tcgplayer_id} "
+            f"WHERE c.id IN ({placeholders(len(unique_ids))})",
             unique_ids,
         )
         found: dict[str, CardPrice] = {}

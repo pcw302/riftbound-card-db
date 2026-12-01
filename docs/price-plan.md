@@ -22,6 +22,16 @@ Status: **built** (all 7 steps), 2026-10-21. Researched the same day.
   tcgcsv's `productId`. Measured against today's data, **1,197 of 1,320 cards get a price
   (91%)**: every OGN, OGS, SFD, UNL, PR and JDG card, 106/133 OPP and 131/227 VEN. The rest
   have no `tcgplayer_id` in Riftcodex, so they show "no price", never a guess.
+  **Update 2026-12-01:** checked card by card, the gaps had two causes. (1) 96 VEN cards have
+  no `tcgplayer_id` in Riftcodex (TCGplayer listed them after Riftcodex's last download, and
+  Riftcodex blocks scripts since 2026-11-28). `prices` now also downloads each group's
+  `/products` list and gives such a card the one product of its set with its printed number
+  (`prices.match_products`, stored in prices.db's `card_products`). All 96 matched, and every
+  product name agrees with ours. The one exception, the Legend "Defender of Tomorrow", is
+  "Jayce, Defender of Tomorrow (Overnumbered)" on TCGplayer. Several matches, a product
+  another card already has, or no match leave the card without an id, and `prices` lists
+  it. (2) 27 OPP Metal promos have ids but no sales, so TCGplayer has no market price. That
+  is the true answer, and they stay "no price".
 - The price used is **`marketPrice`**: TCGplayer's estimate from recent sales, which is
   what collectors quote. Low and high are shown on the card page for context.
 - **Credit:** the page says "Prices: TCGplayer market price, via tcgcsv.com, updated <date>",

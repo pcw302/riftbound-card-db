@@ -10,7 +10,7 @@ from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.fetch import api_set_ids, fetch_catalog, make_client
 from riftbound_card_db.catalog.images import download_images, make_thumbnails
 from riftbound_card_db.catalog import supplement
-from riftbound_card_db.catalog.prices import build_prices, fetch_prices
+from riftbound_card_db.catalog.prices import ProductMatches, build_prices, fetch_prices
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.vision.index import build_index
@@ -100,8 +100,28 @@ def cmd_update(args: argparse.Namespace, paths: DataPaths) -> None:
 def cmd_prices(args: argparse.Namespace, paths: DataPaths) -> None:
     print("Downloading TCGplayer prices from tcgcsv.com...")
     raw_dir = fetch_prices(paths.raw_prices)
-    count = build_prices(raw_dir, paths.prices_db, allow_shrink=args.allow_shrink)
-    print(f"Saved {count} prices to {paths.prices_db} (raw files in {raw_dir}).")
+    # The catalog is used to fill in TCGplayer ids it lacks; without one, prices still build.
+    catalog_db = paths.catalog_db if paths.catalog_db.is_file() else None
+    built = build_prices(raw_dir, paths.prices_db, allow_shrink=args.allow_shrink, catalog_db=catalog_db)
+    print(f"Saved {built.prices} prices to {paths.prices_db} (raw files in {raw_dir}).")
+    report_product_matches(built.matches)
+
+
+SHOW_UNMATCHED = 10  # cards listed by name; the rest are counted
+
+
+def report_product_matches(matches: ProductMatches) -> None:
+    """Say which TCGplayer ids were filled in, and which cards still have none (they show "no price")."""
+    if matches.filled:
+        print(f"Found TCGplayer ids for {len(matches.filled)} card(s) the catalog had none for (same set and printed number).")
+    if not matches.unmatched:
+        return
+    print(f"{len(matches.unmatched)} card(s) still have no TCGplayer id, so no price:")
+    for miss in matches.unmatched[:SHOW_UNMATCHED]:
+        print(f"  {miss.card.riftbound_id}  {miss.card.name}: {miss.reason}")
+    if len(matches.unmatched) > SHOW_UNMATCHED:
+        print(f"  ... and {len(matches.unmatched) - SHOW_UNMATCHED} more.")
+    print("  Usually TCGplayer hasn't listed them yet; the next `prices` run tries again.")
 
 
 def cmd_check_sets(args: argparse.Namespace, paths: DataPaths) -> None:

@@ -92,6 +92,10 @@ Radiance isn't in the Riftcodex API, so it comes from RiftHunt's free bulk downl
 
 ---
 
+### `prices.py`: TCGplayer prices ([price-plan.md](price-plan.md))
+
+`fetch_prices` downloads every group's price list and product list from tcgcsv.com, unchanged and with checksums. `build_prices` rebuilds `prices.db` from them. It also fills in TCGplayer ids the catalog lacks (`match_products`): a card with no id gets the one product of its set with its printed number (`printed_number("ven-084a-166")` = `084a/166`). The id goes into the `card_products` table, which is never written back to `catalog.db`, so the catalog stays built from its own source alone. Several products with one number, a product another card already has, or none: no id, and `prices` lists the card. `card_prices` uses the catalog's id first, then the filled one.
+
 ## `vision/`: where the AI is
 
 ### The AI models in one table

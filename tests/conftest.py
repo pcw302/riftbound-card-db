@@ -234,7 +234,13 @@ PRICES = {
 }
 
 
-def fake_tcgcsv(prices: dict[int, list[dict[str, object]]] = PRICES, seen: list[httpx.Request] | None = None) -> httpx.Client:
+def fake_tcgcsv(
+    prices: dict[int, list[dict[str, object]]] = PRICES,
+    seen: list[httpx.Request] | None = None,
+    products: dict[int, list[dict[str, object]]] | None = None,
+) -> httpx.Client:
+    """A fake tcgcsv. Every group is set "TST" (the test cards' set); `products` gives
+    groups' product lists (default: none), see `product()`."""
     def answer(request: httpx.Request) -> httpx.Response:
         if seen is not None:
             seen.append(request)
@@ -242,11 +248,20 @@ def fake_tcgcsv(prices: dict[int, list[dict[str, object]]] = PRICES, seen: list[
         if path == "/last-updated.txt":
             return httpx.Response(200, text="2026-10-21T20:05:22+0000\n")
         if path == "/tcgplayer/89/groups":
-            return httpx.Response(200, json={"success": True, "results": [{"groupId": g} for g in prices]})
+            groups = [{"groupId": g, "abbreviation": "TST"} for g in prices]
+            return httpx.Response(200, json={"success": True, "results": groups})
         group = int(path.split("/")[3])
+        if path.endswith("/products"):
+            return httpx.Response(200, json={"success": True, "results": (products or {}).get(group, [])})
         return httpx.Response(200, json={"success": True, "results": prices[group]})
 
     return httpx.Client(base_url=TCGCSV_URL, transport=httpx.MockTransport(answer), headers={"User-Agent": USER_AGENT})
+
+
+def product(product_id: int, number: str | None) -> dict[str, object]:
+    """A tcgcsv product; `number` as TCGplayer prints it ("004/003"), None for sealed product."""
+    extended = [] if number is None else [{"name": "Number", "displayName": "Card Number", "value": number}]
+    return {"productId": product_id, "name": f"Product {product_id}", "extendedData": extended}
 
 
 @pytest.fixture
