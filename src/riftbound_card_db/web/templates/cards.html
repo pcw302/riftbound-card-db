@@ -15,7 +15,7 @@
 {% if href %}<a class="tile{% if catalog %} compact{% endif %}"{% if catalog %} title="{{ t.card.name }}"{% endif %} href="{{ href }}" style="{{ domain_style(t.card.domains) }}">{% else %}<article class="tile" style="{{ domain_style(t.card.domains) }}">{% endif %}
   <div class="art">
     {% if t.image %}
-    <img src="/images/{{ t.image }}" alt="{{ t.card.name }}, {{ t.code }}" loading="lazy">
+    <img src="{{ '/thumbs/' ~ t.thumb if t.thumb else '/images/' ~ t.image }}" alt="{{ t.card.name }}, {{ t.code }}" loading="lazy">
     {% else %}
     <span class="muted small" style="padding:8px;text-align:center">{{ t.card.name }}</span>
     {% endif %}

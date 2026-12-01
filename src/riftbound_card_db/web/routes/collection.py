@@ -33,7 +33,7 @@ def collection_page(request: Request, paths: DataPaths, user: User, con: sqlite3
                     imported: int | None = None) -> Response:
     """My collection and someone else's share one page; `level` decides the edit controls."""
     owned = load_owned(con, user.id, owner, paths.catalog_db, paths.prices_db)
-    tiles = view.make_tiles(owned.quantities, owned.details, paths.images, owned.finishes, owned.prices)
+    tiles = view.make_tiles(owned.quantities, owned.details, paths.images, owned.finishes, owned.prices, paths.thumbs)
     # The whole catalog's order is read only when it's used (about as slow as the Cards page),
     # and not for an empty collection, which doesn't need the catalog at all.
     set_order = browse.set_order(paths.catalog_db) if filters.sort == "set" and tiles else None

@@ -45,7 +45,7 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `validate [--raw DIR]` | Checks a download (default: the newest one) and prints every problem it finds. |
 | `build [--raw DIR]` | Validates, then rebuilds `data/catalog.db` from scratch. |
 | `check-sets` | Asks the Riftcodex API which sets it lists and says if the catalog lacks any (for example a new release). Changes nothing; run `update` to add them. |
-| `index` | Downloads missing card images into `data/images/` and updates the search index in `data/index/`. |
+| `index` | Downloads missing card images into `data/images/`, makes small copies for the card grids in `data/thumbs/`, and updates the search index in `data/index/`. |
 | `scan PHOTO [--auto] [--foil] [--detector ai\|classic] --user U [--owner O]` | Finds and identifies the cards in a JPG, PNG or HEIC photo, asks you to confirm each one, and adds them to a collection. With `--auto`, confident matches are added and unsure ones skipped. Cards only printed in foil are saved as foil; `--foil` marks every card in the photo as foil. |
 | `identify PHOTO [--detector ai\|classic] [--no-text] [--output FILE]` | Tests the recognition on a photo: lists the top 3 guesses for every card found, says how each was identified, and saves the photo with numbered outlines (`data/identify_result.jpg`). Adds nothing to a collection. `--no-text` uses the picture only. |
 | `collection --user U [--owner O]` | Lists a collection, with foil copies and (once `prices` has run) its estimated value. |

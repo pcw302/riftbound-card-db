@@ -35,11 +35,14 @@ def catalog(request: Request, st: State, user: SignedIn, con: Database) -> Respo
 
     def tiles_of(page_cards: list[browse.CatalogCard]) -> list[view.Tile]:
         # A merged rune shows the copies of all its printings (CatalogCard.printings).
-        return [view.Tile(c.card, sum(sum(owned.get(i, {}).values()) for i in c.ids),
-                          view.image_if_downloaded(c.card, paths.images),
-                          foil=sum(owned.get(i, {}).get("foil", 0) for i in c.ids),
-                          price=browse.price_of(prices.get(c.card.id)))
-                for c in page_cards]
+        tiles = []
+        for c in page_cards:
+            image = view.image_if_downloaded(c.card, paths.images)
+            tiles.append(view.Tile(c.card, sum(sum(owned.get(i, {}).values()) for i in c.ids), image,
+                                   foil=sum(owned.get(i, {}).get("foil", 0) for i in c.ids),
+                                   price=browse.price_of(prices.get(c.card.id)),
+                                   thumb=view.thumb_if_made(image, paths.thumbs)))
+        return tiles
 
     sets = all_sets(paths.catalog_db)
     # The query string without `page`, for the Previous / Next links (which the infinite scroll

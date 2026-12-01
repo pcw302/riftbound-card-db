@@ -8,7 +8,7 @@ from pathlib import Path
 from riftbound_card_db.catalog.build import build_db
 from riftbound_card_db.catalog.checks import Catalog, validate_raw
 from riftbound_card_db.catalog.fetch import api_set_ids, fetch_catalog, make_client
-from riftbound_card_db.catalog.images import download_images
+from riftbound_card_db.catalog.images import download_images, make_thumbnails
 from riftbound_card_db.catalog import supplement
 from riftbound_card_db.catalog.prices import build_prices, fetch_prices
 from riftbound_card_db.errors import PipelineError
@@ -76,6 +76,7 @@ def cmd_index(args: argparse.Namespace, paths: DataPaths) -> None:
     print("Downloading card images (only ones not already saved)...")
     downloaded = download_images(catalog_db, paths.images)
     print(f"Downloaded {downloaded} new image(s).")
+    print(f"Made {make_thumbnails(paths.images, paths.thumbs)} new thumbnail(s) for the card grids.")
     print("Updating the search index (the first run loads the CLIP model and embeds every card)...")
     embedded = build_index(catalog_db, paths.images, paths.index)
     print(f"Embedded {embedded} new image(s). Index is up to date.")

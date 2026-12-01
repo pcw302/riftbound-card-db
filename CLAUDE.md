@@ -98,6 +98,7 @@ uv run --with playwright python SCRIPT.py      # drive the app in headless Chrom
 - `catalog/images.py` downloads each distinct image once into `data/images/<hash>.jpg`.
   - The file name is the CDN path's content hash, with the query string dropped.
   - Images are shrunk to fit 520 px and saved as JPEG. Files that already exist are skipped, so an interrupted download resumes.
+  - `make_thumbnails` (run by `index`/`update`, 2026-12-01) makes `data/thumbs/260/<same name>` (260 px short side, quality 80: 23 KB vs 62 KB), skipping existing ones; the size is in the folder so changing it changes every address. Grids (`/cards`, collections) show `Tile.thumb` when made (`collection_view.thumb_if_made`), else the image; the card page shows the image. `/images` and `/thumbs` are `app.KeptFiles` (`Cache-Control: immutable`, a year), safe because names are content hashes. A Cards page sends 2.2 MB of pictures instead of 5.9 MB.
 - `vision/embed.py`: `Embedder` wraps CLIP ViT-B-32 (`laion2b_s34b_b79k`, CPU-only torch via the `pytorch-cpu` uv index). Images are padded to a square before CLIP's center-crop.
 - `vision/index.py` stores the index in `data/index/`:
   - `embeddings.npy` (n×512, unit rows), `entries.json` (image to `card_ids`) and `manifest.json` (model, `catalog_sha256`, checksum).

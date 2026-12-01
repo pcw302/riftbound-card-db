@@ -13,9 +13,11 @@ deps.py, and the error pages in error_pages.py.
 """
 
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
 from starlette.middleware.gzip import GZipMiddleware
 
 from riftbound_card_db.web import scanning
@@ -28,6 +30,18 @@ from riftbound_card_db.web.sessions import ClockSafeSessionMiddleware
 
 HERE = Path(__file__).parent
 SESSION_DAYS = 30
+
+
+class KeptFiles(StaticFiles):
+    """Static files whose contents never change at the same address, so browsers may keep them
+    for a year without asking again. True for card pictures: their names come from the CDN's
+    content hash, and thumbnails also sit in a folder named after their size. Without this,
+    every visit re-asks for each of the 96 pictures on a page."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
 
 def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: scanning.Scanner | None = None) -> FastAPI:
@@ -55,7 +69,9 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
     # Card pictures downloaded by `update` (data/images/). They are public catalog
     # pictures, not user data, so they need no sign-in. check_dir=False: the app still
     # starts before the first `update`, and tiles then show the card name instead.
-    app.mount("/images", StaticFiles(directory=config.paths.images, check_dir=False), name="images")
+    app.mount("/images", KeptFiles(directory=config.paths.images, check_dir=False), name="images")
+    # Their small copies for the card grids (catalog/images.py make_thumbnails).
+    app.mount("/thumbs", KeptFiles(directory=config.paths.thumbs, check_dir=False), name="thumbs")
     install_error_handlers(app)
     for router in (admin.router, auth.router, bulk_add.router, catalog.router, collection.router, scan.router, sharing.router, trading.router):
         app.include_router(router)

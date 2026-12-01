@@ -35,6 +35,7 @@ class DataPaths:
         self.snapshot = root / "snapshot"  # committed offline copy of a raw download
         # Built from the catalog
         self.images = root / "images"
+        self.thumbs = root / "thumbs"  # small copies of the images for the card grids (catalog/images.py)
         self.index = root / "index"
         # Scanning
         self.scans = root / "scans"  # photos of saved scans
