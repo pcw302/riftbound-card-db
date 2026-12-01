@@ -1,0 +1,3 @@
+{# Just the deck panel: the builder's script asks for it after a + / − (routes/decks.py after_change). #}
+{% import "deck_parts.html" as parts %}
+{{ parts.panel(dp, editable=true, back=back, error=error) }}

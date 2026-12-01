@@ -384,7 +384,7 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .owned-total { font-size: var(--fs-lg); margin: var(--space-4) 0 var(--space-2); }
 .owned-total b { font-family: var(--font-mono); }
 
-/* Seven tabs don't fit with their labels on the narrowest phones (320 px): icons only
+/* Seven tabs (eight for an admin, with Decks) don't fit with their labels on the narrowest phones (320 px): icons only
    there; the label stays for screen readers (and is the link's name). */
 @media (max-width: 359px) {
   .nav .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -420,3 +420,104 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .upload img, .upload-missing { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface-2); }
 .upload-missing { display: grid; place-items: center; }
 .upload .badge { white-space: normal; }
+
+/* ---------- Decks (docs/deck-builder-plan.md) ---------- */
+.deck-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-4); }
+.deck-heading h1 { margin: 0; overflow-wrap: anywhere; }
+.deck-heading .btn, .deck-buttons .btn { width: auto; }
+.deck-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.deck-buttons form { margin: 0; }
+.deck-description { white-space: pre-line; color: var(--text-muted); max-width: 70ch; }
+.tabs { display: flex; gap: var(--space-2); border-bottom: 1px solid var(--border); margin-bottom: var(--space-4); }
+.tabs a { padding: var(--space-2) var(--space-3); color: var(--text-muted); text-decoration: none; font-weight: 600; }
+.tabs a.active { color: var(--accent-hover); box-shadow: inset 0 -2px 0 var(--accent); }
+.deck-filters { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; margin-bottom: var(--space-4); }
+.deck-filters input[type=search] { flex: 1 1 16rem; }
+.deck-filters select { width: auto; }
+.deck-filters .btn { width: auto; }
+
+/* The deck list: one card per deck, its Legend's picture on the left. */
+.deck-list { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
+.deck-card { display: flex; gap: var(--space-3); color: var(--text); text-decoration: none; transition: border-color .15s; }
+.deck-card:hover { border-color: var(--text-muted); }
+.deck-card-art { flex: none; width: 64px; aspect-ratio: 5 / 7; border-radius: var(--radius-sm); overflow: hidden; background: #0d0c0b; }
+.deck-card-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.deck-card-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.deck-card-name { overflow-wrap: anywhere; }
+.deck-card-badges { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+
+/* New deck: Legends as buttons that look like tiles */
+.legend-grid { margin-top: var(--space-3); }
+.legend-choice { padding: 0; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
+.legend-choice[hidden] { display: none; }
+.deck-new textarea, .decklist { width: 100%; font: var(--fs-sm) var(--font-mono); background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-3); }
+.deck-new .panel + .panel { margin-top: var(--space-5); }
+
+/* The builder: search beside the deck on a wide screen; the deck below on a phone. */
+.builder-layout { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); margin-top: var(--space-4); }
+@media (min-width: 1024px) {
+  .builder-layout { grid-template-columns: minmax(0, 1fr) 25rem; align-items: start; }
+  .builder-deck { position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow-y: auto; }
+}
+.builder-filters { display: grid; gap: var(--space-2); margin-bottom: var(--space-2); }
+.builder-grid { --tile-min: 112px; }
+@media (min-width: 600px) { .builder-grid { --tile-min: 132px; } }
+.builder-tile .art { display: grid; }
+.builder-tile.off-domain { opacity: .55; }
+.builder-tile .meta { display: grid; gap: var(--space-1); }
+.builder-buttons { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.builder-buttons form { margin: 0; flex: 1 1 auto; }
+.small-btn { min-height: 32px; padding: 0 var(--space-2); font-size: var(--fs-sm); }
+.deck-details summary { cursor: pointer; font-weight: 600; }
+.deck-details[open] summary { margin-bottom: var(--space-3); }
+.deck-details textarea { width: 100%; }
+
+/* The deck panel (deck_parts.html) */
+.deck-panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); display: grid; gap: var(--space-3); }
+.deck-status { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.deck-cost { display: grid; gap: var(--space-1); padding: var(--space-3); background: var(--surface-2); border-radius: var(--radius-md); }
+.deck-cost b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.deck-section h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 var(--space-2); font-size: var(--fs-md); }
+.counter { font: 600 var(--fs-sm) var(--font-mono); color: var(--success); }
+.counter.off { color: var(--warning); }
+.problem { margin: 0 0 var(--space-2); padding-left: var(--space-3); border-left: 3px solid var(--warning); font-size: var(--fs-sm); }
+.deck-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.deck-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: var(--space-2); align-items: center;
+  padding: var(--space-1); border-radius: var(--radius-sm); border-left: 3px solid var(--domain); background: var(--surface-2); }
+.deck-row.banned { outline: 1px solid var(--danger); }
+.deck-thumb { width: 36px; aspect-ratio: 5 / 7; object-fit: cover; border-radius: 3px; background: #0d0c0b; display: block; }
+.deck-thumb.wide { aspect-ratio: 7 / 5; object-fit: contain; }
+.deck-row-text a { color: var(--text); text-decoration: none; font-size: var(--fs-sm); font-weight: 600; overflow-wrap: anywhere; }
+.deck-row-text a:hover { text-decoration: underline; }
+.deck-row .qty { font-family: var(--font-mono); color: var(--text-muted); }
+.own { font-family: var(--font-mono); font-size: var(--fs-xs); }
+.own.ok { color: var(--success); }
+.own.missing { color: var(--warning); }
+.deck-row-buttons { display: flex; gap: var(--space-1); }
+.deck-row-buttons form { margin: 0; }
+.deck-row-buttons .btn { width: 36px; min-height: 36px; padding: 0; font-family: var(--font-mono); }
+.deck-section > form .btn { width: auto; margin-top: var(--space-2); }
+.curve { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--space-1); height: 96px; align-items: end; }
+.curve-bar { display: grid; grid-template-rows: auto 1fr auto; height: 100%; text-align: center; font: var(--fs-xs) var(--font-mono); color: var(--text-muted); }
+.curve-bar .curve-fill { align-self: end; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 0; }
+.deck-view-layout { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); margin-bottom: var(--space-5); }
+@media (min-width: 768px) { .deck-view-layout:has(.deck-legend) { grid-template-columns: 14rem minmax(0, 1fr); align-items: start; } }
+.deck-legend { margin: 0; }
+.deck-legend img { width: 100%; max-width: 14rem; border-radius: var(--radius-md); display: block; }
+.delete-deck { margin-top: var(--space-5); }
+.delete-deck .btn { width: auto; }
+
+/* Phone: the deck is below the search, so a bar above the tabs shows how it's going. */
+.deck-minibar { display: none; }
+@media (max-width: 1023px) {
+  .deck-builder { padding-bottom: 140px; }
+  .deck-minibar {
+    display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);
+    position: fixed; left: var(--space-2); right: var(--space-2); bottom: 64px; z-index: 9;
+    padding: var(--space-2) var(--space-3); background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: var(--radius-md); color: var(--text); text-decoration: none; font-size: var(--fs-sm);
+  }
+  .deck-minibar b { font-family: var(--font-mono); }
+}
+@media (min-width: 768px) and (max-width: 1023px) { .deck-minibar { bottom: var(--space-3); } }

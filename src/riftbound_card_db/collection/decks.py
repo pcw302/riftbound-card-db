@@ -76,9 +76,18 @@ def check_cards(cards: DeckList, catalog: DeckCatalog) -> None:
                                     f"Use 1 to {MAX_ROW_COPIES} copies.")
 
 
+WHERE_IT_GOES = {
+    "Legend": "A Legend goes in the Legend slot (Set as Legend).",
+    "Rune": "Runes go in the rune deck.",
+    "Battlefield": "Battlefields go in the battlefields.",
+    "Unit": "Units go in the main deck, the sideboard or (a champion) the Chosen Champion slot.",
+    "Spell": "Spells go in the main deck or the sideboard.",
+    "Gear": "Gear goes in the main deck or the sideboard.",
+}
+
+
 def _where_it_goes(card_type: str) -> str:
-    sections = [SECTION_LABELS[s].lower() for s in SECTIONS if card_type in SECTION_TYPES[s] and s != "champion"]
-    return f"{card_type}s go in the {' or '.join(sections)}." if sections else "Choose another card."
+    return WHERE_IT_GOES.get(card_type, "Choose another card.")
 
 
 def _touch(con: sqlite3.Connection, deck_id: int) -> None:

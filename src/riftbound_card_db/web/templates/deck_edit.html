@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% import "deck_parts.html" as parts %}
+{% block title %}Edit {{ dp.deck.name }} · Riftdex{% endblock %}
+{% block body %}
+<main class="container deck-builder">
+  <header class="deck-heading">
+    <div>
+      <p class="small"><a href="/decks">← Decks</a></p>
+      <h1>{{ dp.deck.name }}</h1>
+    </div>
+    <a class="btn" href="/decks/{{ dp.deck.id }}">Done</a>
+  </header>
+
+  <details class="panel deck-details"{% if saved or error %} open{% endif %}>
+    <summary>Name, description and who can see it{% if saved %} <span class="badge ok">Saved</span>{% endif %}</summary>
+    <form method="post" action="/decks/{{ dp.deck.id }}/details" class="stack">
+      <label class="field">Name <input type="text" name="name" value="{{ dp.deck.name }}" maxlength="60" required></label>
+      <label class="field">Description <textarea name="description" rows="3" maxlength="2000">{{ dp.deck.description }}</textarea></label>
+      <label class="check"><input type="checkbox" name="public" value="1"{% if dp.deck.public %} checked{% endif %}> Public: every player can see and copy it under Decks → Community</label>
+      <button class="btn primary" type="submit">Save details</button>
+    </form>
+  </details>
+
+  <div class="builder-layout">
+    <section class="builder-search" aria-label="Add cards">
+      {# A GET form: the search is in the address, so + / − (which send `back`) return to it. #}
+      <form method="get" action="/decks/{{ dp.deck.id }}/edit" class="builder-filters" id="builder-filters">
+        <input type="search" name="q" value="{{ filters.text }}" placeholder="Search card names…" aria-label="Search cards">
+        <div class="toolbar-row">
+          <select name="type" aria-label="Type">
+            <option value="">All deck cards</option>
+            {% for t in types %}<option value="{{ t }}"{% if card_type == t %} selected{% endif %}>{{ t }}{{ "s" if t != "Gear" }}</option>{% endfor %}
+          </select>
+          <select name="sort" aria-label="Sort by">
+            {% for key, label in sorts.items() %}<option value="{{ key }}"{% if sort == key %} selected{% endif %}>Sort: {{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <label class="check"><input type="checkbox" name="in_text" value="1"{% if filters.in_text %} checked{% endif %}> Search card text too</label>
+        {% if dp.legend %}<label class="check"><input type="checkbox" name="all" value="1"{% if show_all %} checked{% endif %}> Also show cards outside {{ dp.legend.card.domains|join(" and ") }}</label>{% endif %}
+        <button class="btn apply" type="submit">Search</button>
+      </form>
+
+      <p class="summary small muted">{{ "{:,}".format(total) }} card{{ "s" if total != 1 }}{% if dp.legend and not show_all and card_type != "Legend" %} your Legend allows{% endif %} · own = copies in your collection, any printing</p>
+
+      <div class="grid builder-grid">
+        {% for r in results %}
+        <article class="tile builder-tile{% if not r.fits %} off-domain{% endif %}" style="{{ parts.domain_style(r.card.domains) }}">
+          <a class="art" href="/cards/{{ r.card.id|urlencode }}" title="{{ r.card.name }}">
+            {% if r.picture %}<img src="{{ r.picture }}" alt="{{ r.card.name }}" loading="lazy">{% else %}<span class="muted small" style="padding:8px;text-align:center">{{ r.card.name }}</span>{% endif %}
+          </a>
+          {% if r.owned %}<span class="qty owned" aria-label="You own {{ r.owned }}">Own {{ r.owned }}</span>{% endif %}
+          <div class="meta">
+            <div class="name" title="{{ r.card.name }}">{{ r.card.name }}</div>
+            {% if r.banned %}<span class="badge danger">Banned</span>{% endif %}
+            <div class="builder-buttons">
+              {% if r.deck_card.type == "Legend" %}
+              {{ parts.change_form(dp.deck.id, r.card.id, "legend", "add", "Set as Legend", "Make " ~ r.card.name ~ " the Legend", back, "small-btn") }}
+              {% else %}
+              {{ parts.change_form(dp.deck.id, r.card.id, r.section, "add", "+ Add", "Add " ~ r.card.name, back, "small-btn primary") }}
+              {% if r.can_side %}{{ parts.change_form(dp.deck.id, r.card.id, "sideboard", "add", "Side", "Add " ~ r.card.name ~ " to the sideboard", back, "small-btn") }}{% endif %}
+              {% if r.can_champion %}{{ parts.change_form(dp.deck.id, r.card.id, "champion", "add", "Champion", "Make " ~ r.card.name ~ " the Chosen Champion", back, "small-btn") }}{% endif %}
+              {% endif %}
+            </div>
+          </div>
+        </article>
+        {% else %}
+        <div class="empty" style="grid-column:1/-1">No cards match. Try another search{% if dp.legend and not show_all %}, or tick “Also show cards outside …”{% endif %}.</div>
+        {% endfor %}
+      </div>
+      {% if page_info.pages > 1 %}
+      {% set base = "/decks/" ~ dp.deck.id ~ "/edit?" ~ (back ~ "&" if back else "") ~ "page=" %}
+      <nav class="pager" aria-label="Pages">
+        {% if page_info.number > 1 %}<a class="btn" href="{{ base }}{{ page_info.number - 1 }}" rel="prev">← Previous</a>{% else %}<span></span>{% endif %}
+        <span class="small muted">Page {{ page_info.number }} of {{ page_info.pages }}</span>
+        {% if page_info.number < page_info.pages %}<a class="btn" href="{{ base }}{{ page_info.number + 1 }}" rel="next">Next →</a>{% else %}<span></span>{% endif %}
+      </nav>
+      {% endif %}
+    </section>
+
+    <aside class="builder-deck" aria-label="The deck">
+      {{ parts.panel(dp, editable=true, back=back, error=error) }}
+    </aside>
+  </div>
+</main>
+<script>
+  // Search: a changed menu or tick box searches straight away (the button is for no-JS).
+  const filters = document.getElementById("builder-filters");
+  filters.addEventListener("change", (e) => { if (e.target.type !== "search") filters.requestSubmit(); });
+  filters.querySelector(".apply").hidden = true;
+
+  // + / −: send the form in the background and swap in the updated deck panel, so the search
+  // keeps its place. The server answers X-Deck-Panel requests with the panel alone
+  // (routes/decks.py after_change). If anything goes wrong, the form is sent the plain way.
+  document.addEventListener("submit", async (event) => {
+    const form = event.target;
+    if (!form.classList.contains("deck-action")) return;
+    event.preventDefault();
+    const buttons = form.querySelectorAll("button");
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      const response = await fetch(form.action, {
+        method: "POST", body: new FormData(form), credentials: "same-origin", headers: { "X-Deck-Panel": "1" },
+      });
+      if (!response.ok && response.status !== 400) throw new Error(`HTTP ${response.status}`);
+      const html = new DOMParser().parseFromString(await response.text(), "text/html");
+      const fresh = html.getElementById("deck-panel");
+      if (!fresh) throw new Error("no deck panel in the answer");
+      document.getElementById("deck-panel").replaceWith(fresh);
+    } catch (error) {
+      form.submit();  // the ordinary post: the whole builder page comes back
+    }
+    buttons.forEach((b) => (b.disabled = false));
+  });
+</script>
+{% endblock %}

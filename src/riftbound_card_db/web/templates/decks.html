@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Decks · Riftdex{% endblock %}
+{% block body %}
+<main class="container decks">
+  <header class="deck-heading">
+    <div>
+      <h1>Decks</h1>
+      <p class="muted">Build decks, see which cards you're missing and what they cost.</p>
+    </div>
+    <a class="btn primary" href="/decks/new">New deck</a>
+  </header>
+
+  {% if deleted %}<div class="panel" role="status">Deck deleted.</div>{% endif %}
+
+  <nav class="tabs" aria-label="Which decks">
+    <a href="/decks"{% if tab == "mine" %} class="active" aria-current="page"{% endif %}>My decks</a>
+    <a href="/decks?tab=community"{% if tab == "community" %} class="active" aria-current="page"{% endif %}>Community</a>
+  </nav>
+
+  <form method="get" action="/decks" class="deck-filters" id="deck-filters">
+    {% if tab == "community" %}<input type="hidden" name="tab" value="community">{% endif %}
+    <input type="search" name="q" value="{{ text }}" placeholder="Search deck, Legend or player…" aria-label="Search decks">
+    <label class="check"><input type="checkbox" name="legal" value="1"{% if legal_only %} checked{% endif %}> Legal decks only</label>
+    <select name="sort" aria-label="Sort by">
+      <option value="">Sort: recently changed</option>
+      <option value="cost"{% if sort == "cost" %} selected{% endif %}>Sort: cheapest for me to finish</option>
+    </select>
+    <button class="btn apply" type="submit">Search</button>
+  </form>
+
+  <div class="deck-list">
+    {% for li in listings %}
+    {% set s = li.summary %}
+    <a class="deck-card panel" href="/decks/{{ li.deck.id }}">
+      <span class="deck-card-art">{% if li.legend_picture %}<img src="{{ li.legend_picture }}" alt="" loading="lazy">{% endif %}</span>
+      <span class="deck-card-text">
+        <b class="deck-card-name">{{ li.deck.name }}</b>
+        <span class="small muted">{{ li.legend.name if li.legend else "No Legend yet" }}{% if tab == "community" %} · by {{ li.deck.owner_name }}{% endif %}</span>
+        <span class="deck-card-badges">
+          {% if li.legal %}<span class="badge ok">Legal</span>{% else %}<span class="badge danger">Not legal yet</span>{% endif %}
+          {% if tab == "mine" %}{% if li.deck.public %}<span class="badge view">Public</span>{% else %}<span class="badge edit">Private</span>{% endif %}{% endif %}
+        </span>
+        <span class="small">
+          {% if s.needed == 0 %}<span class="muted">Empty</span>
+          {% elif s.missing == 0 %}You own every card
+          {% else %}You own {{ s.have }}/{{ s.needed }} · <b>{{ s.missing_cost|money }}</b> to finish{% if s.unpriced_missing %} <span class="muted">(+{{ s.unpriced_missing }} unpriced)</span>{% endif %}{% endif %}
+        </span>
+      </span>
+    </a>
+    {% else %}
+    <div class="empty">
+      {% if text or legal_only %}No decks match. <a href="/decks{% if tab == 'community' %}?tab=community{% endif %}">Clear the search</a>.
+      {% elif tab == "mine" %}You have no decks yet. <a href="/decks/new">Build one</a>, or copy one from Community.
+      {% else %}Nobody has shared a deck yet. Make one of yours public from its Edit page.{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</main>
+<script>
+  const form = document.getElementById("deck-filters");
+  form.addEventListener("change", (e) => { if (e.target.type !== "search") form.requestSubmit(); });
+  form.querySelector(".apply").hidden = true;
+</script>
+{% endblock %}

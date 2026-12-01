@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "deck_parts.html" as parts %}
+{% block title %}{{ dp.deck.name }} · Riftdex{% endblock %}
+{% block body %}
+<main class="container deck-page">
+  <header class="deck-heading">
+    <div>
+      <p class="small"><a href="/decks{% if not mine %}?tab=community{% endif %}">← Decks</a></p>
+      <h1>{{ dp.deck.name }}</h1>
+      <p class="small muted">
+        {% if mine %}Your deck{% else %}By {{ dp.deck.owner_name }}{% endif %}
+        · {% if dp.deck.public %}<span class="badge view">Public</span>{% else %}<span class="badge edit">Private</span>{% endif %}
+        · changed {{ dp.deck.updated_at[:10] }}
+      </p>
+    </div>
+    <div class="deck-buttons">
+      {% if mine %}<a class="btn primary" href="/decks/{{ dp.deck.id }}/edit">Edit</a>{% endif %}
+      <form method="post" action="/decks/{{ dp.deck.id }}/copy"><button class="btn" type="submit">{% if mine %}Duplicate{% else %}Copy to my decks{% endif %}</button></form>
+      <a class="btn" href="/decks/{{ dp.deck.id }}/export.txt" download>Download list</a>
+    </div>
+  </header>
+
+  {% if dp.deck.description %}<p class="deck-description">{{ dp.deck.description }}</p>{% endif %}
+
+  <div class="deck-view-layout">
+    {% if dp.legend and dp.legend.picture %}
+    <figure class="deck-legend">
+      <img src="{{ dp.legend.picture }}" alt="{{ dp.legend.card.name }}">
+      <figcaption class="small muted">{{ dp.legend.card.domains|join(" · ") }}</figcaption>
+    </figure>
+    {% endif %}
+    {{ parts.panel(dp) }}
+  </div>
+
+  <section class="panel">
+    <h2>Decklist</h2>
+    <p class="small muted">Copy it into another site or app, or paste it into Decks → New deck → Paste a list.</p>
+    <textarea class="decklist" readonly rows="12" aria-label="Decklist as text" onclick="this.select()">{{ export }}</textarea>
+  </section>
+
+  {% if mine %}
+  <form method="post" action="/decks/{{ dp.deck.id }}/delete" class="delete-deck"
+        onsubmit="return confirm('Delete this deck? This can\u2019t be undone.')">
+    <button class="btn danger" type="submit">Delete deck</button>
+  </form>
+  {% endif %}
+</main>
+{% endblock %}

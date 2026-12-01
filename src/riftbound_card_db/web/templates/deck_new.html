@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% import "deck_parts.html" as parts %}
+{% block title %}New deck · Riftdex{% endblock %}
+{% block body %}
+<main class="container deck-new">
+  <p class="small"><a href="/decks">← Decks</a></p>
+  <h1>New deck</h1>
+  {% if error %}<div class="panel error-box" role="alert">{{ error }}</div>{% endif %}
+
+  <section class="panel">
+    <h2>Start from a Legend</h2>
+    <p class="small muted">The Legend decides the deck's two domains and its champion. The deck starts with 6 runes of each domain.</p>
+    <form method="post" action="/decks/new" class="stack">
+      <label class="field">Deck name <span class="muted small">(optional)</span>
+        <input type="text" name="name" value="{{ name }}" maxlength="60" placeholder="e.g. Jinx aggro"></label>
+      <input type="search" id="legend-search" placeholder="Filter Legends…" aria-label="Filter Legends" hidden>
+      <div class="grid legend-grid" id="legend-grid">
+        {% for card, picture in legends %}
+        <button class="tile legend-choice" type="submit" name="legend" value="{{ card.id }}" title="{{ card.name }}"
+                data-name="{{ card.name|lower }} {{ card.domains|join(' ')|lower }}" style="{{ parts.domain_style(card.domains) }}">
+          <span class="art">{% if picture %}<img src="{{ picture }}" alt="" loading="lazy">{% endif %}</span>
+          <span class="meta"><span class="name">{{ card.name }}</span><span class="code">{{ card.domains|join(" · ") }}</span></span>
+        </button>
+        {% else %}
+        <div class="empty" style="grid-column:1/-1">The catalog has no Legends. Run <code>uv run riftbound-card-db update</code>.</div>
+        {% endfor %}
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Or paste a list</h2>
+    <p class="small muted">One card per line, like <code>3 Jinx - Rebel</code> or <code>3x OGN-202</code>, under headers such as
+      <code>Legend:</code>, <code>Champion:</code>, <code>Main Deck:</code>, <code>Battlefields:</code>, <code>Runes:</code>, <code>Sideboard:</code>
+      (headers are optional). Lists exported from most deck sites work.</p>
+    <form method="post" action="/decks/import" class="stack">
+      <label class="field">Deck name <span class="muted small">(optional)</span><input type="text" name="name" value="{{ name }}" maxlength="60"></label>
+      <textarea name="text" rows="12" required aria-label="Decklist">{{ text }}</textarea>
+      <button class="btn primary" type="submit">Import deck</button>
+    </form>
+  </section>
+</main>
+<script>
+  // Filter the Legend tiles as you type (59 Legends; without JavaScript they're all shown).
+  const search = document.getElementById("legend-search");
+  search.hidden = false;
+  search.addEventListener("input", () => {
+    const wanted = search.value.trim().toLowerCase();
+    for (const tile of document.querySelectorAll(".legend-choice")) tile.hidden = !tile.dataset.name.includes(wanted);
+  });
+  search.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+</script>
+{% endblock %}

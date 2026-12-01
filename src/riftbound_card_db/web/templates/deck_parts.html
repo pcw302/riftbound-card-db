@@ -1,0 +1,111 @@
+{# The deck panel (web/deck_view.py DeckPage), shared by the deck page (read-only) and the
+   builder (with + / − forms). The builder's script swaps this whole element after each change,
+   so everything that changes with the deck is inside it. #}
+
+{% macro domain_style(domains) -%}
+--domain:var(--{{ (domains[0] if domains else "Colorless")|lower }});
+{%- if domains|length > 1 %}--domain-2:var(--{{ domains[1]|lower }});{% endif %}
+{%- endmacro %}
+
+{# One small form per button: card, section and change go as hidden fields, so the script can
+   send the form as it is (FormData) and it also works as a plain post without JavaScript. #}
+{% macro change_form(deck_id, card_id, section, change, label, title, back, cls="") %}
+<form class="deck-action" method="post" action="/decks/{{ deck_id }}/cards">
+  <input type="hidden" name="card_id" value="{{ card_id }}">
+  <input type="hidden" name="section" value="{{ section }}">
+  <input type="hidden" name="change" value="{{ change }}">
+  <input type="hidden" name="back" value="{{ back }}">
+  <button class="btn {{ cls }}" type="submit" title="{{ title }}" aria-label="{{ title }}">{{ label }}</button>
+</form>
+{% endmacro %}
+
+{% macro owned_note(row) %}
+{%- set o = row.owned -%}
+{% if o.missing == 0 %}<span class="own ok" title="You own {{ o.owned }}">Own {{ o.needed }}/{{ o.needed }}</span>
+{%- else %}<span class="own missing" title="You own {{ o.owned }} of the {{ o.needed }} this deck uses">Own {{ o.owned }}/{{ o.needed }} · need {{ o.missing }}{% if o.missing_cost is not none %} · {{ o.missing_cost|money }}{% endif %}</span>{% endif %}
+{%- endmacro %}
+
+{% macro panel(dp, editable=false, back="", error=none) %}
+<div class="deck-panel" id="deck-panel">
+  {% if error %}<div class="panel error-box" role="alert">{{ error }}</div>{% endif %}
+
+  <div class="deck-status">
+    {% if dp.legal %}<span class="badge ok">Legal</span>
+    {% else %}<span class="badge danger">Not legal yet · {{ dp.problems|length }} to fix</span>{% endif %}
+    <span class="small muted">Constructed (1v1 Standard), bans of {{ dp.ban_list.updated }}</span>
+  </div>
+
+  {% set s = dp.summary %}
+  <div class="deck-cost" aria-live="polite">
+    {% if s.needed == 0 %}<span class="muted">No cards yet.</span>
+    {% elif s.missing == 0 %}<b>You own every card in this deck.</b>
+    {% else %}
+    <div><span class="small muted">You own</span> <b>{{ s.have }}/{{ s.needed }}</b> <span class="small muted">cards</span></div>
+    <div><span class="small muted">Missing</span> <b>{{ s.missing }}</b> <span class="small muted">· to finish</span> <b>{{ s.missing_cost|money }}</b></div>
+    {% if s.unpriced_missing %}<div class="small muted">{{ s.unpriced_missing }} missing card{{ "s" if s.unpriced_missing != 1 }} have no price and aren't in that total.</div>{% endif %}
+    {% endif %}
+  </div>
+
+  {% for p in dp.problems if p.section == "" %}<p class="problem">{{ p.message }}</p>{% endfor %}
+
+  {% for sec in dp.sections %}
+  <section class="deck-section" aria-labelledby="section-{{ sec.key }}">
+    <h3 id="section-{{ sec.key }}">{{ sec.label }}{% if sec.counter %} <span class="counter{% if sec.count != sec.target and not (sec.key == 'sideboard' and sec.count <= sec.target) %} off{% endif %}">{{ sec.counter }}</span>{% endif %}</h3>
+    {% for p in sec.problems %}<p class="problem">{{ p.message }}</p>{% endfor %}
+    <ul class="deck-rows">
+      {% for r in sec.rows %}
+      <li class="deck-row{% if r.banned %} banned{% endif %}" style="{{ domain_style(r.card.domains) }}">
+        {% if r.picture %}<img src="{{ r.picture }}" alt="" loading="lazy" class="deck-thumb{% if r.deck_card.type == 'Battlefield' %} wide{% endif %}">{% else %}<span class="deck-thumb"></span>{% endif %}
+        <div class="deck-row-text">
+          <a href="/cards/{{ r.card.id|urlencode }}">{% if sec.key not in ("legend", "champion") %}<span class="qty">{{ r.quantity }}×</span> {% endif %}{{ r.card.name }}</a>
+          <div class="small">
+            {% if r.deck_card.energy is not none %}<span class="muted">{{ r.deck_card.energy }} energy ·</span>{% endif %}
+            {{ owned_note(r) }}
+            {% if r.banned %}<span class="badge danger">Banned</span>{% endif %}
+          </div>
+        </div>
+        {% if editable %}
+        <div class="deck-row-buttons">
+          {{ change_form(dp.deck.id, r.card.id, sec.key, "remove", "−", "Remove one " ~ r.card.name, back) }}
+          {% if sec.key not in ("legend", "champion") %}{{ change_form(dp.deck.id, r.card.id, sec.key, "add", "+", "Add one " ~ r.card.name, back) }}{% endif %}
+        </div>
+        {% endif %}
+      </li>
+      {% else %}
+      <li class="small muted">{% if sec.key == "legend" %}No Legend yet{% if editable %}: choose Type → Legend in the search{% endif %}.
+        {% elif sec.key == "champion" %}No Chosen Champion yet{% if editable %}: press “Champion” on one of your Legend’s champions{% endif %}.
+        {% elif sec.key == "sideboard" %}Empty (optional, up to 10 cards).{% else %}Empty.{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% if editable and sec.key == "rune" %}
+    <form class="deck-action" method="post" action="/decks/{{ dp.deck.id }}/runes">
+      <input type="hidden" name="back" value="{{ back }}">
+      <button class="btn small-btn" type="submit">Split runes evenly</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  {% if dp.stats.tallest %}
+  <section class="deck-section">
+    <h3>Energy curve <span class="small muted">main deck</span></h3>
+    <div class="curve" role="img" aria-label="Cards by energy cost: {% for label, n in dp.stats.curve %}{{ n }} at {{ label }}{{ ', ' if not loop.last }}{% endfor %}">
+      {% for label, n in dp.stats.curve %}
+      <div class="curve-bar"><span class="curve-n">{{ n or "" }}</span><span class="curve-fill" style="height:{{ (100 * n / dp.stats.tallest)|round(1) }}%"></span><span class="curve-label">{{ label }}</span></div>
+      {% endfor %}
+    </div>
+    <p class="small muted">{% for t, n in dp.stats.types.items() %}{{ n }} {{ t }}{{ "s" if n != 1 }}{{ " · " if not loop.last }}{% endfor %}
+      {% if dp.stats.domains %} — {% for d, n in dp.stats.domains.items() %}{{ d }} {{ n }}{{ " · " if not loop.last }}{% endfor %}{% endif %}</p>
+  </section>
+  {% endif %}
+
+  {# On a phone the builder's panel is below the search; this bar stays in view and jumps to it. #}
+  {% if editable %}
+  <a class="deck-minibar" href="#deck-panel">
+    <span>Main <b>{{ dp.sections[2].counter }}</b></span>
+    <span>{% if dp.legal %}<span class="badge ok">Legal</span>{% else %}<span class="badge danger">{{ dp.problems|length }} to fix</span>{% endif %}</span>
+    <span>{% if s.missing %}Missing <b>{{ s.missing_cost|money }}</b>{% else %}All owned{% endif %}</span>
+  </a>
+  {% endif %}
+</div>
+{% endmacro %}

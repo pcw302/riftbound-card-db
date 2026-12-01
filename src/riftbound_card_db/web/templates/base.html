@@ -19,7 +19,7 @@
 {% import "icons.html" as icons %}
 <nav class="nav" aria-label="Main">
   <div class="brand">Rift<span>dex</span></div>
-  {% for key, label in [("scan", "Scan"), ("collection", "Collection"), ("cards", "Cards"), ("shared", "Shared"), ("trades", "Trades"), ("settings", "Settings")] %}
+  {% for key, label in [("scan", "Scan"), ("collection", "Collection"), ("cards", "Cards"), ("decks", "Decks"), ("shared", "Shared"), ("trades", "Trades"), ("settings", "Settings")] %}
   <a href="/{{ key }}"{% if active == key %} class="active" aria-current="page"{% endif %}>{{ icons[key]() }}<span class="nav-label">{{ label }}</span></a>
   {% endfor %}
   {% if user.is_admin %}<a href="/admin"{% if active == "admin" %} class="active" aria-current="page"{% endif %}>{{ icons.admin() }}<span class="nav-label">Admin</span></a>{% endif %}

@@ -25,7 +25,7 @@ from riftbound_card_db.web.auth import GoogleLogin, LoginProvider
 from riftbound_card_db.web.config import WebConfig
 from riftbound_card_db.web.deps import AppState
 from riftbound_card_db.web.error_pages import install_error_handlers
-from riftbound_card_db.web.routes import admin, auth, bulk_add, catalog, collection, scan, sharing, trading
+from riftbound_card_db.web.routes import admin, auth, bulk_add, catalog, collection, decks, scan, sharing, trading
 from riftbound_card_db.web.sessions import ClockSafeSessionMiddleware
 
 HERE = Path(__file__).parent
@@ -73,6 +73,6 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
     # Their small copies for the card grids (catalog/images.py make_thumbnails).
     app.mount("/thumbs", KeptFiles(directory=config.paths.thumbs, check_dir=False), name="thumbs")
     install_error_handlers(app)
-    for router in (admin.router, auth.router, bulk_add.router, catalog.router, collection.router, scan.router, sharing.router, trading.router):
+    for router in (admin.router, auth.router, bulk_add.router, catalog.router, collection.router, decks.router, scan.router, sharing.router, trading.router):
         app.include_router(router)
     return app
