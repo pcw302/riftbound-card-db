@@ -90,31 +90,37 @@ class CardTextReader:
     def read(self, card: Image.Image, angles: tuple[int, ...] = (0, 180), read_code: bool = True) -> CardText:
         """Read a flattened card image (portrait; bigger is better for the code).
 
-        `angles` are the ways up to try, most likely first; reading stops at the first
-        success. read_code=False skips the code (pointless when the card is too small
-        in the photo for its code to be readable). Following the agreed order, the name
-        is only read when the code couldn't be.
-        """
-        if read_code:
-            for angle in angles:
-                upright = card.rotate(angle)
-                code_text = " ".join(self.ocr_lines(crop_area(upright, CODE_AREA)))
-                code_ids = self.matcher.cards_for_code(code_text)
-                if code_ids:
-                    return CardText(code_ids, [], code_text, "", 0.0)
+        `angles` are the ways up to try, most likely first (scan_photo passes the one the
+        picture match chose first). read_code=False skips the code (pointless when the card
+        is too small in the photo for its code to be readable). Following the agreed order,
+        the name is only read when the code couldn't be.
 
-        best_similarity = 0.0
+        Only the cheap title strips are tried every way up. The code and the middle band
+        need RapidOCR's text finder (about 0.12 s each, against 0.015 s for a strip), and
+        on every photo measured (2026-12-01: 32 cards and false finds on 7 photos) the
+        second way up never read a code or a band name, while costing two of those slow
+        passes whenever the first failed (foil cards, false finds).
+        """
+        first = card.rotate(angles[0])
+        if read_code:
+            code_text = " ".join(self.ocr_lines(crop_area(first, CODE_AREA)))
+            code_ids = self.matcher.cards_for_code(code_text)
+            if code_ids:
+                return CardText(code_ids, [], code_text, "", 0.0)
+
+        # The middle band: find its text lines and match them to catalog names.
+        name_ids, name_text, similarity = self.matcher.cards_for_name_fragment(
+            self.ocr_lines(crop_area(first, NAME_AREA)))
+        if name_ids:
+            return CardText([], name_ids, "", name_text, similarity)
+        best_similarity = similarity
         for angle in angles:
-            upright = card.rotate(angle)
-            # First: find the text lines in the middle band and match them to catalog names.
-            lines = self.ocr_lines(crop_area(upright, NAME_AREA))
-            name_ids, name_text, similarity = self.matcher.cards_for_name_fragment(lines)
-            if not name_ids:
-                # Finding text often fails on blurry photos: read the likely title strips directly.
-                strip_lines = []
-                for strip in NAME_STRIPS:
-                    strip_lines.extend(self.ocr_lines(crop_area(upright, strip), find_text_first=False))
-                name_ids, name_text, similarity = self.matcher.cards_for_name_fragment(strip_lines)
+            # Finding text often fails on blurry photos: read the likely title strips directly.
+            upright = first if angle == angles[0] else card.rotate(angle)
+            strip_lines = []
+            for strip in NAME_STRIPS:
+                strip_lines.extend(self.ocr_lines(crop_area(upright, strip), find_text_first=False))
+            name_ids, name_text, similarity = self.matcher.cards_for_name_fragment(strip_lines)
             if name_ids:
                 return CardText([], name_ids, "", name_text, similarity)
             best_similarity = max(best_similarity, similarity)

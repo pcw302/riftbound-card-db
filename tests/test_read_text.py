@@ -16,7 +16,7 @@ from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.collection.scan import FROM_CODE, FROM_IMAGE, FROM_NAME, scan_photo
 from riftbound_card_db.vision.detect import ClassicDetector
 from riftbound_card_db.vision.index import Entry, Index
-from riftbound_card_db.vision.read_text import CardText
+from riftbound_card_db.vision.read_text import NAME_STRIPS, CardText, CardTextReader
 from riftbound_card_db.vision.synthetic import simulate_scene
 
 
@@ -124,3 +124,35 @@ def test_scores_only_shown_for_picture_matches(one_card_photo: Image.Image, inde
     text = CardText(code_card_ids=[], name_card_ids=["c3"], code_text="", name_text="Anivia", name_similarity=1.0)
     [by_name] = scan_with(one_card_photo, index, text_catalog_db, text)
     assert not by_name.show_scores
+
+
+class RecordingReader(CardTextReader):
+    """The real CardTextReader.read with the OCR step swapped for a recorder, so the order of
+    the passes can be checked without loading the OCR models. Nothing is ever read."""
+
+    def __init__(self) -> None:  # no RapidOCR, no catalog
+        self.passes: list[str] = []
+        self.matcher = self  # type: ignore[assignment]  # answers the two lookups read() makes
+
+    def ocr_lines(self, area: Image.Image, find_text_first: bool = True) -> list[str]:
+        self.passes.append("find" if find_text_first else "strip")
+        return []
+
+    def cards_for_code(self, text: str) -> list[str]:
+        return []
+
+    def cards_for_name_fragment(self, lines: list[str]) -> tuple[list[str], str, float]:
+        return [], "", 0.0
+
+
+def test_slow_passes_are_only_made_the_likely_way_up() -> None:
+    """Finding text costs ~0.12 s a pass, reading a strip ~0.015 s; the second way up never
+    read a code or band name on the measured photos (read_text.py), so only strips repeat."""
+    reader = RecordingReader()
+    text = reader.read(fake_card((40, 160, 60)), angles=(0, 180), read_code=True)
+    assert text.code_card_ids == [] and text.name_card_ids == []
+    strips = ["strip"] * len(NAME_STRIPS)
+    assert reader.passes == ["find", "find"] + strips + strips  # code, band, then strips both ways
+    reader.passes.clear()
+    reader.read(fake_card((40, 160, 60)), angles=(0, 180), read_code=False)
+    assert reader.passes == ["find"] + strips + strips
