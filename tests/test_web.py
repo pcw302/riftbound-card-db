@@ -43,6 +43,14 @@ def test_login_page(client: TestClient) -> None:
     assert 'class="nav"' not in response.text  # no navigation before signing in
 
 
+@pytest.mark.parametrize(("path", "heading"), [("/privacy", "Privacy Notice"), ("/terms", "Terms of Service")])
+def test_policy_page_is_public_and_linked_from_login(client: TestClient, path: str, heading: str) -> None:
+    assert f'href="{path}"' in client.get("/login").text
+    response = client.get(path, follow_redirects=False)
+    assert response.status_code == 200
+    assert f"<h1>{heading}</h1>" in response.text
+
+
 def test_sign_in_creates_a_user_and_returns_to_the_page_asked_for(
     client: TestClient, google: FakeGoogle, tmp_path: Path
 ) -> None:

@@ -74,6 +74,13 @@ These steps follow the current layout (checked October 2026).
    uv run riftbound-card-db web
    ```
 
+### Privacy and terms links
+
+In Google Auth Platform → **Branding** → **App domain**, enter your public HTTPS
+address followed by `/privacy` for the privacy policy and `/terms` for the terms
+of service. Both pages open without signing in. For a local preview, open
+<http://localhost:8000/privacy> and <http://localhost:8000/terms>.
+
 ### If signing in fails
 
 | Google says | Cause and fix |

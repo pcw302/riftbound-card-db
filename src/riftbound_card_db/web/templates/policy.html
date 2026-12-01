@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ self.heading() }} · Riftdex{% endblock %}
+{% block body %}
+<main class="container policy">
+  <a href="/login">Back to Riftdex</a>
+  <article class="panel">
+    <h1>{% block heading %}{% endblock %}</h1>
+    <p class="small muted">Effective November 30, 2026</p>
+    {% block policy_text %}{% endblock %}
+  </article>
+</main>
+{% endblock %}
