@@ -14,7 +14,8 @@ from riftbound_card_db.web.auth import Account
 from web_helpers import FakeGoogle, make_config, sign_in
 
 # d1 Jinx Legend (Chaos, Fury); d2 Jinx - Rebel (+ d3 Metal); d4 Jinx, Demolitionist; d5 Vi;
-# d7 Fury Brawler; d8 Chaos Trick; d9 Calm Monk; d10-d12 runes; d13-d15 battlefields; d16 Reaver's Row (banned).
+# d7 Fury Brawler; d8 Chaos Trick; d9 Calm Monk; d10-d12 runes; d13-d15 battlefields; d16 Reaver's Row (banned);
+# d17 Neeko, Blending In; d18-d20 Legends (Vi, Annie, Teemo).
 
 
 @pytest.fixture
@@ -178,3 +179,77 @@ def test_import_a_deck_code_or_a_link_and_copy_the_code(alex: TestClient, monkey
     refused = alex.post("/decks/import", data={"text": "https://riftbound.gg/decks/x", "name": ""})
     assert refused.status_code == 400 and "We can&#39;t read deck links from Riftbound.gg" in refused.text
     assert "https://riftbound.gg/decks/x" in refused.text  # the box keeps what was pasted
+
+
+def test_a_bad_line_doesnt_stop_the_import_and_can_be_fixed(alex: TestClient) -> None:
+    text = "1 Jinx, Loose Cannon\n3 Fury Brawlr\n2 Chaos Trick\n1 Nothing Like It\n"
+    response = alex.post("/decks/import", data={"text": text, "name": "Half"}, follow_redirects=False)
+    assert response.status_code == 303
+    deck_id = int(response.headers["location"].split("/")[2])
+    builder = alex.get(f"/decks/{deck_id}/edit").text
+    assert "2 lines from the import couldn't be read" in builder
+    assert 'value="3 Fury Brawlr"' in builder and "Did you mean Fury Brawler?" in builder
+
+    # Fix the first, leave the second wrong: the fixed card is added, the other stays to fix.
+    fixed = alex.post(f"/decks/{deck_id}/fix", data={"action": "fix", "line-0": "3 Fury Brawler", "line-1": "1 Nothing"},
+                      follow_redirects=False)
+    assert fixed.headers["location"] == f"/decks/{deck_id}/edit?fixed=3"
+    builder = alex.get(fixed.headers["location"]).text
+    assert "Added 3 cards from the fixed lines." in builder and "1 line from the import couldn't be read" in builder
+    assert "3×</span> Fury Brawler" in alex.get(f"/decks/{deck_id}").text
+
+    alex.post(f"/decks/{deck_id}/fix", data={"action": "drop"})
+    assert "from the import couldn" not in alex.get(f"/decks/{deck_id}/edit").text
+
+
+def test_click_adds_and_the_menu_has_playset_side_and_champion(alex: TestClient) -> None:
+    deck_id = new_deck(alex)
+    builder = alex.get(f"/decks/{deck_id}/edit?q=jinx").text
+    assert "+ Add" not in builder and ">Side<" not in builder and "Search card text too" not in builder
+    assert "Add a playset (3)" in builder and "Make Chosen Champion" in builder
+    rebel = builder[builder.index('data-card="d2"'):][:400]
+    assert 'data-champion="1"' in rebel and 'data-side="1"' in rebel  # Jinx - Rebel can be the champion
+    assert '<input type="hidden" name="section" value="main">' in builder[builder.index('data-card="d2"'):][:800]
+
+    panel = change(alex, deck_id, "d7", "main", "playset", panel=True)
+    assert "3×</span> Fury Brawler" in panel
+    again = alex.post(f"/decks/{deck_id}/cards", data={"card_id": "d7", "section": "main", "change": "playset"})
+    assert again.status_code == 400 and "There are already 3 copies in the main" in again.text
+
+
+def test_search_looks_in_card_text_too(alex: TestClient) -> None:
+    deck_id = new_deck(alex)
+    # Every test card's rules text is "Hi"; no card name has it.
+    assert "No cards match" not in alex.get(f"/decks/{deck_id}/edit?q=Hi").text
+
+
+def test_a_neeko_deck_takes_3_extra_legends(alex: TestClient) -> None:
+    deck_id = new_deck(alex)
+    assert "Extra Legends (Neeko)" not in alex.get(f"/decks/{deck_id}/edit").text  # no Neeko, no section
+    panel = change(alex, deck_id, "d17", "main", panel=True)
+    assert "Extra Legends (Neeko)" in panel
+    assert "With Neeko, Blending In in the deck, choose 3 extra Legends (0 so far); choose 3 more." in panel
+    assert 'data-extra-legend="1"' in alex.get(f"/decks/{deck_id}/edit?type=Legend").text
+    for legend in ("d18", "d19", "d20"):
+        panel = change(alex, deck_id, legend, "extra_legend", panel=True)
+    assert "choose 3 extra Legends" not in panel and ">3/3<" in panel
+    twice = alex.post(f"/decks/{deck_id}/cards", data={"card_id": "d18", "section": "extra_legend", "change": "add"})
+    assert twice.status_code == 400 and "already one of the extra Legends" in twice.text
+    assert "Extra Legends:\n1 Annie - Dark Child\n1 Teemo - Swift Scout\n1 Vi - Piltover Enforcer\n" in \
+        alex.get(f"/decks/{deck_id}/export.txt").text
+
+
+def test_a_neeko_list_without_headers_finds_her_legends(alex: TestClient) -> None:
+    text = "1 Jinx, Loose Cannon\n1 Vi - Piltover Enforcer\n1 Annie - Dark Child\n1 Teemo - Swift Scout\n1 Neeko, Blending In\n"
+    response = alex.post("/decks/import", data={"text": text, "name": "Neeko"}, follow_redirects=False)
+    deck_id = int(response.headers["location"].split("/")[2])
+    exported = alex.get(f"/decks/{deck_id}/export.txt").text
+    assert exported.startswith("Legend:\n1 Jinx - Loose Cannon\n\nExtra Legends:\n")  # the first Legend starts
+
+
+def test_the_import_box_opens_from_the_top_button(alex: TestClient) -> None:
+    page = alex.get("/decks/new").text
+    assert '<details class="panel import-box" id="import">' in page  # closed: the button opens it
+    assert page.index("Import a deck") < page.index("Start from a Legend")  # the button is at the top
+    assert '<details class="panel import-box" id="import" open>' in alex.get("/decks/new?import=1").text
+    assert 'href="/decks/new?import=1#import"' in alex.get("/decks").text

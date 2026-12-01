@@ -65,16 +65,32 @@ def test_runes_specials_signed_and_big_counts_round_trip() -> None:
 
 
 @pytest.mark.parametrize(("code", "message"), [
-    (PILTOVER_DECK[:40], "cut off"),
-    (PILTOVER_DECK[:30] + "1" + PILTOVER_DECK[31:], "can't contain “1”"),
+    (PILTOVER_DECK[:3], "cut off"),  # only the first byte
     (base32_encode(bytes([0x17, 0])), "version 7"),
-    (base32_encode(bytes([0x13, *varint(0) * 11, 1, 1, 9, 0, 5])), "set this app doesn't know"),
-    (base32_encode(bytes([0x16, 0, 1, 1, 1, 1, 0, 0, 7, 0, 0, 1, 0, 0, 3])), "extra Legends"),
+    (base32_encode(bytes([0x13, *varint(0) * 11, 1, 1, 9, 0, 5])), "set this app doesn't know"),  # its only card
     (base32_encode(bytes([0x13, *[0] * 16])), "no cards"),
 ])
-def test_damaged_or_unsupported_codes_fail_loudly(code: str, message: str) -> None:
+def test_codes_with_nothing_readable_fail_loudly(code: str, message: str) -> None:
     with pytest.raises(PipelineError, match=message):
         decode(code)
+
+
+def test_a_damaged_code_keeps_the_cards_before_the_damage() -> None:
+    whole = decode(PILTOVER_DECK)
+    cut = decode(PILTOVER_DECK[:60])
+    assert cut.damage is not None and "cut off" in cut.damage
+    assert 0 < cut.card_count() < whole.card_count()
+    assert all(whole.main[card] == copies for card, copies in cut.main.items())  # what was read is right
+    typo = decode(PILTOVER_DECK[:70] + "1" + PILTOVER_DECK[71:])
+    assert typo.damage is not None and typo.damage.startswith("Letter 71 of the code (“1”)")
+    assert cut.card_count() <= typo.card_count() < whole.card_count()
+
+
+def test_neeko_extra_legends_are_version_6() -> None:
+    coded = decode(base32_encode(bytes([0x16, 0, 1, 1, 1, 1, 0, 0, 7, 0, 0, 1, 0, 0, 3])))
+    assert coded.version == 6 and coded.main == {"OGN-007": 1} and coded.legends == ["OGN-003"]
+    again = decode(encode({"OGN-007": 1}, {}, None, ["OGN-003", "SFD-010", "VEN-R01"]))
+    assert again.version == 6 and again.legends == ["OGN-003", "SFD-010", "VEN-R01"]  # order kept
 
 
 def test_what_looks_like_a_code() -> None:
@@ -110,13 +126,35 @@ def test_a_deck_survives_code_and_back(catalog_db: Path) -> None:
     catalog = load_deck_catalog(catalog_db)
     code = deck_code(DECK, catalog)
     assert decode(code).main["TST-002"] == 3  # 2 in the main deck + the Chosen Champion, like Piltover Archive
-    assert deck_from_code(code, CardMatcher(catalog_db), catalog) == DECK
+    read = deck_from_code(code, CardMatcher(catalog_db), catalog)
+    assert read.cards == DECK and read.problems == []
 
 
-def test_a_code_with_cards_we_dont_have_names_them_all(catalog_db: Path) -> None:
-    code = encode({"TST-001": 1, "OGN-500": 3, "OGN-501": 1}, {}, None)
-    with pytest.raises(PipelineError, match="OGN-500, OGN-501"):
-        deck_from_code(code, CardMatcher(catalog_db), load_deck_catalog(catalog_db))
+def test_a_neeko_deck_survives_code_and_back(catalog_db: Path) -> None:
+    catalog = load_deck_catalog(catalog_db)
+    neeko = {**DECK, "main": {"d17": 1, "d7": 3}, "extra_legend": {"d18": 1, "d19": 1, "d20": 1}}
+    code = deck_code(neeko, catalog)
+    assert decode(code).version == 6 and "TST-018" not in decode(code).main  # extra Legends in their own block
+    assert deck_from_code(code, CardMatcher(catalog_db), catalog).cards == neeko
+
+
+def test_cards_we_dont_have_come_back_as_lines_to_fix(catalog_db: Path) -> None:
+    catalog = load_deck_catalog(catalog_db)
+    code = encode({"TST-001": 1, "OGN-500": 3, "OGN-501": 1}, {"OGN-502": 2}, None)
+    read = deck_from_code(code, CardMatcher(catalog_db), catalog)
+    assert read.cards == {"legend": {"d1": 1}}
+    assert [(p.section, p.line) for p in read.problems] == [(None, "3 OGN-500"), (None, "1 OGN-501"), ("sideboard", "2 OGN-502")]
+    assert "isn't in our card list" in read.problems[0].message
+    with pytest.raises(PipelineError, match="None of the deck code's cards"):
+        deck_from_code(encode({"OGN-500": 3}, {}, None), CardMatcher(catalog_db), catalog)
+
+
+def test_a_cut_off_code_imports_what_it_can_and_says_so(catalog_db: Path) -> None:
+    catalog = load_deck_catalog(catalog_db)
+    code = deck_code(DECK, catalog)
+    read = deck_from_code(code[:-6], CardMatcher(catalog_db), catalog)
+    assert read.cards and read.cards != DECK
+    assert read.problems[-1].line == "" and "cut off" in read.problems[-1].message
 
 
 def test_a_promo_printing_is_written_as_another_printing(catalog_db: Path) -> None:
@@ -136,7 +174,7 @@ def test_a_promo_printing_is_written_as_another_printing(catalog_db: Path) -> No
 
 def test_tabletop_simulator_lines(catalog_db: Path) -> None:
     deck = import_text("TST-001-1 TST-002-1 TST-007-1 TST-007-1 TST-010-1\n", CardMatcher(catalog_db),
-                       load_deck_catalog(catalog_db))
+                       load_deck_catalog(catalog_db)).cards
     assert deck == {"legend": {"d1": 1}, "champion": {"d2": 1}, "main": {"d7": 2}, "rune": {"d10": 1}}
 
 

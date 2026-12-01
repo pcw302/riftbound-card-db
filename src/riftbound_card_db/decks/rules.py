@@ -11,6 +11,12 @@ Two ideas the checks rely on:
   `key_cards.deck_names`: no "(Metal)" tag, one spelling for "Rengar, X" and "Rengar - X").
 - **Domain Identity.** The Legend's domains decide which cards may be in the deck. A card fits
   when all its domains are among them; colourless cards (every battlefield) fit any deck.
+
+**Neeko** ("Neeko, Blending In", RAD-167): "If Neeko is in your deck, choose 3 different legends
+in addition to your starting legend. (Different means none match names.)" A deck with Neeko in
+its main deck or sideboard keeps those 3 in the `extra_legend` section; community rulings
+(2026-12-01) add that none may share a name with the starting Legend. They are outside the
+main deck, so they don't count towards 40, copies or Domain Identity.
 """
 
 from collections.abc import Mapping
@@ -19,9 +25,10 @@ from dataclasses import dataclass
 from riftbound_card_db.catalog.match import normalise
 
 # The parts of a deck, in the order pages and exports show them.
-SECTIONS = ("legend", "champion", "main", "battlefield", "rune", "sideboard")
+SECTIONS = ("legend", "extra_legend", "champion", "main", "battlefield", "rune", "sideboard")
 SECTION_LABELS = {
     "legend": "Legend",
+    "extra_legend": "Extra Legends (Neeko)",
     "champion": "Chosen Champion",
     "main": "Main deck",
     "battlefield": "Battlefields",
@@ -33,6 +40,7 @@ SECTION_LABELS = {
 DECK_CARD_TYPES = frozenset({"Unit", "Spell", "Gear"})
 SECTION_TYPES = {
     "legend": frozenset({"Legend"}),
+    "extra_legend": frozenset({"Legend"}),
     "champion": frozenset({"Unit"}),
     "main": DECK_CARD_TYPES,
     "battlefield": frozenset({"Battlefield"}),
@@ -47,6 +55,10 @@ RUNE_COUNT = 12  # exactly (CR 103.3.a)
 BATTLEFIELD_COUNT = 3  # exactly, each a different name (TR 402.1, CR 103.4.c)
 MAX_SIDEBOARD = 10  # or fewer (TR 601.1.c.1)
 COLORLESS = "Colorless"  # the catalog's domain for cards that fit any deck
+NEEKO = "Neeko, Blending In"  # the card that brings extra Legends (RAD-167)
+EXTRA_LEGEND_COUNT = 3  # "choose 3 different legends in addition to your starting legend"
+# The deck's own cards, where Neeko can be and where Domain Identity applies.
+PLAYED_SECTIONS = ("champion", "main", "battlefield", "rune", "sideboard")
 
 # DeckList: {section: {card_id: copies}}, e.g. {"main": {"c7": 3}, "rune": {"c90": 6}}.
 DeckList = Mapping[str, Mapping[str, int]]
@@ -190,10 +202,10 @@ def check_deck(
                            key=lambda c: c.name):
             problem("main", f"{card.name} is another champion's Signature card; only your Legend's are allowed.")
 
-    # Domain Identity, for every card except the Legend itself.
+    # Domain Identity, for every card except the Legends themselves.
     if legend:
         allowed = " and ".join(sorted(identity)) or "no"
-        for section in SECTIONS[1:]:
+        for section in PLAYED_SECTIONS:
             for name in sorted({cards[i].name for i in known[section] if not fits_domains(cards[i], identity)}):
                 problem(section, f"{name} is outside your Legend's domains ({allowed}).")
 
@@ -215,12 +227,36 @@ def check_deck(
     if sideboard > MAX_SIDEBOARD:
         problem("sideboard", f"The sideboard has {sideboard} cards; at most {MAX_SIDEBOARD} are allowed.")
 
+    # Neeko's extra Legends: exactly 3 with Neeko in the deck, all different names (also from
+    # the starting Legend); none without her.
+    extras = [cards[i] for i, n in known["extra_legend"].items() for _ in range(n)]
+    if has_neeko(known, cards):
+        if len(extras) != EXTRA_LEGEND_COUNT:
+            change = (f"choose {EXTRA_LEGEND_COUNT - len(extras)} more" if len(extras) < EXTRA_LEGEND_COUNT
+                      else f"remove {len(extras) - EXTRA_LEGEND_COUNT}")
+            problem("extra_legend", f"With {NEEKO} in the deck, choose {EXTRA_LEGEND_COUNT} extra Legends "
+                                    f"({len(extras)} so far); {change}.")
+        names = [card.name for card in extras]
+        for name in sorted({n for n in names if names.count(n) > 1}):
+            problem("extra_legend", f"{name} is an extra Legend more than once; each must have a different name.")
+        if legend and legend.name in names:
+            problem("extra_legend", f"{legend.name} is already your starting Legend; choose a different extra Legend.")
+    elif extras:
+        problem("extra_legend", f"Only a deck with {NEEKO} can have extra Legends; remove them, or add Neeko.")
+
     # Banned names, in any section.
     for section in SECTIONS:
         for name in sorted({cards[i].name for i in known[section] if normalise(cards[i].name) in banned}):
             problem(section, f"{name} is banned; replace it.")
 
     return problems
+
+
+def has_neeko(deck: DeckList, cards: Mapping[str, DeckCard]) -> bool:
+    """Is Neeko, Blending In in the deck (main deck, sideboard or any played section)?"""
+    wanted = normalise(NEEKO)
+    return any(card_id in cards and normalise(cards[card_id].name) == wanted
+               for section in PLAYED_SECTIONS for card_id in deck.get(section, {}))
 
 
 def is_banned(card: DeckCard, banned: frozenset[str]) -> bool:

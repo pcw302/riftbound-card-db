@@ -28,9 +28,12 @@ BANNED_CARD = DeckCard("ban", "Scrapheap", "Gear", None, ("Chaos",), (), 1)
 FILLER = [DeckCard(f"f{n}", f"Filler {n}", "Unit" if n % 2 else "Spell", None, ("Fury",) if n % 3 else ("Chaos",), (), n % 6)
           for n in range(13)]
 BATTLEFIELDS = [DeckCard(f"b{n}", f"Battlefield {n}", "Battlefield", None, ("Colorless",), ()) for n in range(4)]
+NEEKO = DeckCard("neeko", "Neeko, Blending In", "Unit", "Champion", ("Colorless",), ("Neeko",), 3)
+# Legends for Neeko to bring: from any domains (they're outside the deck's Domain Identity).
+OTHER_LEGENDS = [DeckCard(f"leg{n}", f"Other Legend {n}", "Legend", "Champion", ("Calm", "Mind"), ()) for n in range(4)]
 
 ALL = [LEGEND, CHAMPION, OTHER_JINX, VI, SIGNATURE, OTHER_SIGNATURE, CALM_UNIT, TWO_DOMAIN, FURY_RUNE, CHAOS_RUNE,
-       CALM_RUNE, BANNED_CARD, *FILLER, *BATTLEFIELDS]
+       CALM_RUNE, BANNED_CARD, *FILLER, *BATTLEFIELDS, NEEKO, *OTHER_LEGENDS]
 CARDS = {card.id: card for card in ALL}
 CHAMPIONS = frozenset({"jinx", "vi"})
 BANNED = frozenset({"scrapheap"})
@@ -209,3 +212,45 @@ def test_misspelt_ban_is_found(tmp_path: Path) -> None:
     assert banned.unknown_names(ban_list, ["Scrapheap", "Jinx - Rebel"]) == ["Scrap Heep"]
     with pytest.raises(PipelineError, match="Scrap Heep"):
         banned.check_names(ban_list, ["Scrapheap"])
+
+
+# --- Neeko: "choose 3 different legends in addition to your starting legend" ---------------------
+
+
+def neeko_deck(where: str = "main") -> dict[str, dict[str, int]]:
+    deck = legal_deck()
+    deck["main"] = {**deck["main"], "f0": 2}  # make room for Neeko: still 40
+    deck[where] = {**deck.get(where, {}), "neeko": 1}
+    deck["extra_legend"] = {"leg0": 1, "leg1": 1, "leg2": 1}
+    return deck
+
+
+def test_a_neeko_deck_with_3_different_extra_legends_is_legal() -> None:
+    assert messages(neeko_deck()) == []
+
+
+def test_neeko_in_the_sideboard_also_needs_extra_legends() -> None:
+    deck = neeko_deck("sideboard")
+    deck["main"]["f0"] = 3
+    deck["extra_legend"] = {"leg0": 1}
+    assert messages(deck) == ["With Neeko, Blending In in the deck, choose 3 extra Legends (1 so far); choose 2 more."]
+
+
+def test_neeko_needs_exactly_3() -> None:
+    deck = neeko_deck()
+    deck["extra_legend"] = {"leg0": 1, "leg1": 1, "leg2": 1, "leg3": 1}
+    assert messages(deck) == ["With Neeko, Blending In in the deck, choose 3 extra Legends (4 so far); remove 1."]
+
+
+def test_extra_legends_must_have_different_names() -> None:
+    deck = neeko_deck()
+    deck["extra_legend"] = {"leg0": 2, "leg1": 1}
+    assert messages(deck) == ["Other Legend 0 is an extra Legend more than once; each must have a different name."]
+    deck["extra_legend"] = {"leg0": 1, "leg1": 1, "leg": 1}  # the starting Legend again
+    assert messages(deck) == ["Jinx - Loose Cannon is already your starting Legend; choose a different extra Legend."]
+
+
+def test_extra_legends_without_neeko_are_refused() -> None:
+    deck = legal_deck()
+    deck["extra_legend"] = {"leg0": 1}
+    assert messages(deck) == ["Only a deck with Neeko, Blending In can have extra Legends; remove them, or add Neeko."]

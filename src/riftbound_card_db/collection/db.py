@@ -206,6 +206,33 @@ CREATE INDEX saved_decks_user ON saved_decks(user_id, updated_at);
 CREATE INDEX saved_decks_public ON saved_decks(public, updated_at);
 """
 
+# Version 9 (2026-12-01): Neeko's extra Legends are a new section, so the section CHECK changes,
+# which SQLite can only do by rebuilding the table (like SCHEMA_V4). And the lines of an import
+# that couldn't be read are kept with the deck until the owner fixes or drops them.
+SCHEMA_V9 = """
+CREATE TABLE saved_deck_cards_v9 (
+    deck_id  INTEGER NOT NULL REFERENCES saved_decks(id) ON DELETE CASCADE,
+    section  TEXT NOT NULL
+             CHECK (section IN ('legend', 'extra_legend', 'champion', 'main', 'battlefield', 'rune', 'sideboard')),
+    card_id  TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 99),
+    PRIMARY KEY (deck_id, section, card_id)
+);
+INSERT INTO saved_deck_cards_v9 (deck_id, section, card_id, quantity)
+    SELECT deck_id, section, card_id, quantity FROM saved_deck_cards;
+DROP TABLE saved_deck_cards;
+ALTER TABLE saved_deck_cards_v9 RENAME TO saved_deck_cards;
+
+CREATE TABLE saved_deck_problems (
+    deck_id  INTEGER NOT NULL REFERENCES saved_decks(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,   -- the order they're shown in
+    section  TEXT,               -- where the card was going; NULL: its type decides
+    line     TEXT NOT NULL,      -- what to fix, as it was pasted ("3 Jinxx - Rebel") or read ("2 OGN-500")
+    message  TEXT NOT NULL,      -- why it couldn't be read
+    PRIMARY KEY (deck_id, position)
+);
+"""
+
 # MIGRATIONS[i] is the SQL that upgrades a database from version i to i + 1.
 # Never edit an existing step (databases out there already ran it); add a new one.
 MIGRATIONS: list[str] = [
@@ -217,6 +244,7 @@ MIGRATIONS: list[str] = [
     SCHEMA_V6,  # 5 -> 6: users.is_admin, for the admin dashboard
     SCHEMA_V7,  # 6 -> 7: player trade requests
     SCHEMA_V8,  # 7 -> 8: saved decks (the deck builder)
+    SCHEMA_V9,  # 8 -> 9: Neeko's extra Legends (a deck section) and import lines still to fix
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -535,6 +563,9 @@ def delete_user(con: sqlite3.Connection, name: str) -> None:
     """
     uid = user_id(con, name)
     with con:
+        con.execute(
+            "DELETE FROM saved_deck_problems WHERE deck_id IN (SELECT id FROM saved_decks WHERE user_id = ?)", (uid,)
+        )
         con.execute(
             "DELETE FROM saved_deck_cards WHERE deck_id IN (SELECT id FROM saved_decks WHERE user_id = ?)", (uid,)
         )

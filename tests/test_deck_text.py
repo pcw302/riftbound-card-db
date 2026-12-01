@@ -41,22 +41,31 @@ def test_export_groups_printings_by_name(catalog: DeckCatalog) -> None:
 def test_export_then_import_gives_the_same_deck(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
     again = import_text(export_text(DECK, catalog), CardMatcher(deck_catalog_db), catalog)
     # The Metal copies come back as the ordinary printing: a list names cards, not printings.
-    assert again == {**DECK, "main": {"d2": 2, "d7": 3, "d8": 3}}
+    assert again.cards == {**DECK, "main": {"d2": 2, "d7": 3, "d8": 3}} and again.problems == []
 
 
 def test_import_without_headers_sorts_by_type_and_finds_the_champion(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
     text = "1 Jinx, Loose Cannon\n3x Jinx - Rebel\nFury Brawler x2\n// a comment\n6 Fury Rune\n1 Battlefield One\n"
-    deck = import_text(text, CardMatcher(deck_catalog_db), catalog)
+    deck = import_text(text, CardMatcher(deck_catalog_db), catalog).cards
     assert deck == {"legend": {"d1": 1}, "champion": {"d2": 1}, "main": {"d2": 2, "d7": 2},
                     "rune": {"d10": 6}, "battlefield": {"d13": 1}}
 
 
-def test_import_lists_every_bad_line(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
-    text = "Main Deck:\n3 Fury Brawlr\n2 Nothing Like It\n3 Chaos Trick\n"
+def test_bad_lines_are_kept_to_fix_and_the_rest_imported(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
+    text = "Main Deck:\n3 Fury Brawlr\n2 Nothing Like It\n3 Chaos Trick\n0 Fury Brawler\n"
+    read = import_text(text, CardMatcher(deck_catalog_db), catalog)
+    assert read.cards == {"main": {"d8": 3}}
+    assert [(p.section, p.line) for p in read.problems] == [  # in the list's order
+        ("main", "3 Fury Brawlr"), ("main", "2 Nothing Like It"), ("main", "0 Fury Brawler")]
+    assert read.problems[0].message == "This didn't match a card. Did you mean Fury Brawler?"
+    assert read.problems[2].message == "Line 5 asks for 0 copies. Use a number from 1 to 999 for each line."
+
+
+def test_a_list_where_nothing_matches_is_refused(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
     with pytest.raises(PipelineError) as raised:
-        import_text(text, CardMatcher(deck_catalog_db), catalog)
-    assert raised.value.message == ("2 line(s) didn't match a card: line 2 “3 Fury Brawlr” (did you mean Fury Brawler?); "
-                                    "line 3 “2 Nothing Like It”.")
+        import_text("3 Fury Brawlr\n2 Nothing Like It\n", CardMatcher(deck_catalog_db), catalog)
+    assert raised.value.message == ("None of the lines matched a card: “3 Fury Brawlr”: This didn't match a card. "
+                                    "Did you mean Fury Brawler?; “2 Nothing Like It”: This didn't match a card.")
 
 
 def test_import_of_nothing_is_refused(catalog: DeckCatalog, deck_catalog_db: Path) -> None:

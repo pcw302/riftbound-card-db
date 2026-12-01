@@ -21,7 +21,7 @@ from riftbound_card_db.decks.summary import cheapest_prices, summarise
 from riftbound_card_db.decks import links
 from riftbound_card_db.decks.code import deck_code, looks_like_code
 from riftbound_card_db.decks.importing import read_deck
-from riftbound_card_db.decks.text import export_text
+from riftbound_card_db.decks.text import ImportProblem, export_text
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.paths import DataPaths
 
@@ -74,7 +74,9 @@ def cmd_deck(args: argparse.Namespace, paths: DataPaths) -> None:
         name = args.name or (path.stem if path.is_file() else
                              f"{catalog.cards[legend].name} deck"[:decks.NAME_LIMIT] if legend else "Imported deck")
         deck_id = decks.create_deck(con, user, name, catalog, imported.cards)
+        decks.set_problems(con, user, deck_id, imported.problems)
         print(f"Saved deck {deck_id} ({name}) from a {imported.source}. See it with `deck show {deck_id} --user {args.user}`.")
+        print_problems(imported.problems)
         return
 
     # show, export and code need a deck id
@@ -108,9 +110,19 @@ def cmd_deck(args: argparse.Namespace, paths: DataPaths) -> None:
             print(f"  {copies} {card.name}  [own {row.owned}/{row.needed}: {note}]")
     print(f"\nYou own {s.have} of {s.needed} cards; missing {s.missing}, {money(s.missing_cost)} to finish"
           + (f" (+{s.unpriced_missing} without a price)." if s.unpriced_missing else "."))
+    print_problems(decks.deck_problems(con, user, deck.id) if deck.owner_id == user else [])
     if problems:
         print(f"\nNot legal yet ({len(problems)}):")
         for p in problems:
             print(f"  - {p.message}")
     else:
         print("\nLegal for constructed play.")
+
+
+def print_problems(problems: list[ImportProblem]) -> None:
+    """The import lines that couldn't be read (kept with the deck until fixed in the builder)."""
+    if not problems:
+        return
+    print(f"\n{len(problems)} line(s) of the import couldn't be read; fix them in the web app's deck builder:")
+    for p in problems:
+        print(f"  - {p.line + ': ' if p.line else ''}{p.message}")

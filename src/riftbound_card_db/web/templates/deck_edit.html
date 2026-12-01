@@ -11,6 +11,29 @@
     <a class="btn" href="/decks/{{ dp.deck.id }}">Done</a>
   </header>
 
+  {% if fixed is not none %}<div class="panel ok-box" role="status">Added {{ fixed }} card{{ "s" if fixed != 1 }} from the fixed lines.</div>{% endif %}
+
+  {% if import_problems %}
+  {# Lines of the import that couldn't be read (decks.deck_problems): fix them here. #}
+  <section class="panel import-fix" aria-labelledby="fix-title">
+    <h2 id="fix-title">{{ import_problems|length }} line{{ "s" if import_problems|length != 1 }} from the import couldn't be read</h2>
+    <p class="small muted">The rest of the deck was imported. Correct each line (a name like <code>3 Jinx - Rebel</code> or a code like <code>3 OGN-202</code>) and press Add. Leave a box empty to drop that line.</p>
+    <form method="post" action="/decks/{{ dp.deck.id }}/fix" class="stack">
+      {% for p in import_problems %}
+      <label class="field fix-line">
+        <span class="small">{{ p.message }}{% if p.section %} <span class="muted">({{ p.section.replace("_", " ") }})</span>{% endif %}</span>
+        {% if p.line %}<input type="text" name="line-{{ loop.index0 }}" value="{{ p.line }}" maxlength="500">
+        {% else %}<textarea name="line-{{ loop.index0 }}" rows="3" placeholder="Type the missing cards, one per line"></textarea>{% endif %}
+      </label>
+      {% endfor %}
+      <div class="toolbar-row">
+        <button class="btn primary" type="submit" name="action" value="fix">Add the fixed lines</button>
+        <button class="btn" type="submit" name="action" value="drop">Drop them all</button>
+      </div>
+    </form>
+  </section>
+  {% endif %}
+
   <details class="panel deck-details"{% if saved or error %} open{% endif %}>
     <summary>Name, description and who can see it{% if saved %} <span class="badge ok">Saved</span>{% endif %}</summary>
     <form method="post" action="/decks/{{ dp.deck.id }}/details" class="stack">
@@ -23,9 +46,9 @@
 
   <div class="builder-layout">
     <section class="builder-search" aria-label="Add cards">
-      {# A GET form: the search is in the address, so + / − (which send `back`) return to it. #}
+      {# A GET form: the search is in the address, so a click on a card (which sends `back`) returns to it. #}
       <form method="get" action="/decks/{{ dp.deck.id }}/edit" class="builder-filters" id="builder-filters">
-        <input type="search" name="q" value="{{ filters.text }}" placeholder="Search card names…" aria-label="Search cards">
+        <input type="search" name="q" value="{{ filters.text }}" placeholder="Search card names and text…" aria-label="Search cards">
         <div class="toolbar-row">
           <select name="type" aria-label="Type">
             <option value="">All deck cards</option>
@@ -35,34 +58,36 @@
             {% for key, label in sorts.items() %}<option value="{{ key }}"{% if sort == key %} selected{% endif %}>Sort: {{ label }}</option>{% endfor %}
           </select>
         </div>
-        <label class="check"><input type="checkbox" name="in_text" value="1"{% if filters.in_text %} checked{% endif %}> Search card text too</label>
         {% if dp.legend %}<label class="check"><input type="checkbox" name="all" value="1"{% if show_all %} checked{% endif %}> Also show cards outside {{ dp.legend.card.domains|join(" and ") }}</label>{% endif %}
         <button class="btn apply" type="submit">Search</button>
       </form>
 
-      <p class="summary small muted">{{ "{:,}".format(total) }} card{{ "s" if total != 1 }}{% if dp.legend and not show_all and card_type != "Legend" %} your Legend allows{% endif %} · own = copies in your collection, any printing</p>
+      <p class="summary small muted">{{ "{:,}".format(total) }} card{{ "s" if total != 1 }}{% if dp.legend and not show_all and card_type != "Legend" %} your Legend allows{% endif %} · click a card to add it · right-click (or press and hold) for more · own = copies in your collection</p>
 
       <div class="grid builder-grid">
         {% for r in results %}
-        <article class="tile builder-tile{% if not r.fits %} off-domain{% endif %}" style="{{ parts.domain_style(r.card.domains) }}">
-          <a class="art" href="/cards/{{ r.card.id|urlencode }}" title="{{ r.card.name }}">
+        {# The whole card is a form: a click adds one copy where its type goes (main deck, runes,
+           battlefields; a Legend becomes the Legend). The data-* say which menu choices it has. #}
+        {% set click_section = "legend" if r.deck_card.type == "Legend" else r.section %}
+        <form class="deck-action tile builder-tile{% if not r.fits %} off-domain{% endif %}" method="post" action="/decks/{{ dp.deck.id }}/cards"
+              style="{{ parts.domain_style(r.card.domains) }}"
+              data-card="{{ r.card.id }}" data-name="{{ r.card.name }}"
+              data-playset="{{ 1 if r.can_side else 0 }}" data-side="{{ 1 if r.can_side else 0 }}"
+              data-champion="{{ 1 if r.can_champion else 0 }}" data-extra-legend="{{ 1 if dp.neeko and r.deck_card.type == 'Legend' else 0 }}">
+          <input type="hidden" name="card_id" value="{{ r.card.id }}">
+          <input type="hidden" name="section" value="{{ click_section }}">
+          <input type="hidden" name="change" value="add">
+          <input type="hidden" name="back" value="{{ back }}">
+          <button class="art add-card" type="submit"
+                  title="{% if r.deck_card.type == 'Legend' %}Set {{ r.card.name }} as the Legend{% else %}Add {{ r.card.name }}{% endif %} (right-click for more)">
             {% if r.picture %}<img src="{{ r.picture }}" alt="{{ r.card.name }}" loading="lazy">{% else %}<span class="muted small" style="padding:8px;text-align:center">{{ r.card.name }}</span>{% endif %}
-          </a>
+          </button>
           {% if r.owned %}<span class="qty owned" aria-label="You own {{ r.owned }}">Own {{ r.owned }}</span>{% endif %}
           <div class="meta">
             <div class="name" title="{{ r.card.name }}">{{ r.card.name }}</div>
             {% if r.banned %}<span class="badge danger">Banned</span>{% endif %}
-            <div class="builder-buttons">
-              {% if r.deck_card.type == "Legend" %}
-              {{ parts.change_form(dp.deck.id, r.card.id, "legend", "add", "Set as Legend", "Make " ~ r.card.name ~ " the Legend", back, "small-btn") }}
-              {% else %}
-              {{ parts.change_form(dp.deck.id, r.card.id, r.section, "add", "+ Add", "Add " ~ r.card.name, back, "small-btn primary") }}
-              {% if r.can_side %}{{ parts.change_form(dp.deck.id, r.card.id, "sideboard", "add", "Side", "Add " ~ r.card.name ~ " to the sideboard", back, "small-btn") }}{% endif %}
-              {% if r.can_champion %}{{ parts.change_form(dp.deck.id, r.card.id, "champion", "add", "Champion", "Make " ~ r.card.name ~ " the Chosen Champion", back, "small-btn") }}{% endif %}
-              {% endif %}
-            </div>
           </div>
-        </article>
+        </form>
         {% else %}
         <div class="empty" style="grid-column:1/-1">No cards match. Try another search{% if dp.legend and not show_all %}, or tick “Also show cards outside …”{% endif %}.</div>
         {% endfor %}
@@ -81,6 +106,16 @@
       {{ parts.panel(dp, editable=true, back=back, error=error) }}
     </aside>
   </div>
+
+  {# The card menu (right-click, or press and hold on a phone): filled in for the card by the script. #}
+  <div class="card-menu" id="card-menu" role="menu" hidden>
+    <p class="card-menu-title small" id="card-menu-title"></p>
+    <button type="button" role="menuitem" data-section="main" data-change="playset" data-when="playset">Add a playset (3)</button>
+    <button type="button" role="menuitem" data-section="sideboard" data-change="add" data-when="side">Add to sideboard</button>
+    <button type="button" role="menuitem" data-section="champion" data-change="add" data-when="champion">Make Chosen Champion</button>
+    <button type="button" role="menuitem" data-section="extra_legend" data-change="add" data-when="extraLegend">Add as extra Legend (Neeko)</button>
+    <a role="menuitem" id="card-menu-details" href="#">Card details</a>
+  </div>
 </main>
 <script>
   // Search: a changed menu or tick box searches straight away (the button is for no-JS).
@@ -88,18 +123,15 @@
   filters.addEventListener("change", (e) => { if (e.target.type !== "search") filters.requestSubmit(); });
   filters.querySelector(".apply").hidden = true;
 
-  // + / −: send the form in the background and swap in the updated deck panel, so the search
-  // keeps its place. The server answers X-Deck-Panel requests with the panel alone
+  // Send a change in the background and swap in the updated deck panel, so the search keeps
+  // its place. The server answers X-Deck-Panel requests with the panel alone
   // (routes/decks.py after_change). If anything goes wrong, the form is sent the plain way.
-  document.addEventListener("submit", async (event) => {
-    const form = event.target;
-    if (!form.classList.contains("deck-action")) return;
-    event.preventDefault();
+  async function send(form, data) {
     const buttons = form.querySelectorAll("button");
     buttons.forEach((b) => (b.disabled = true));
     try {
       const response = await fetch(form.action, {
-        method: "POST", body: new FormData(form), credentials: "same-origin", headers: { "X-Deck-Panel": "1" },
+        method: "POST", body: data, credentials: "same-origin", headers: { "X-Deck-Panel": "1" },
       });
       if (!response.ok && response.status !== 400) throw new Error(`HTTP ${response.status}`);
       const html = new DOMParser().parseFromString(await response.text(), "text/html");
@@ -110,6 +142,70 @@
       form.submit();  // the ordinary post: the whole builder page comes back
     }
     buttons.forEach((b) => (b.disabled = false));
+  }
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!form.classList.contains("deck-action")) return;
+    event.preventDefault();
+    send(form, new FormData(form));
   });
+
+  // The card menu: right-click (or the keyboard's menu key) on a card, or press and hold on a phone.
+  const menu = document.getElementById("card-menu");
+  let menuCard = null;  // the card form the menu is for
+  function openMenu(card, x, y) {
+    menuCard = card;
+    document.getElementById("card-menu-title").textContent = card.dataset.name;
+    document.getElementById("card-menu-details").href = "/cards/" + encodeURIComponent(card.dataset.card);
+    for (const item of menu.querySelectorAll("button[data-when]")) {
+      item.hidden = card.dataset[item.dataset.when] !== "1";
+    }
+    menu.hidden = false;
+    // Keep it on the screen.
+    const width = menu.offsetWidth, height = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + "px";
+    menu.style.top = Math.max(8, Math.min(y, window.innerHeight - height - 8)) + "px";
+    (menu.querySelector("button:not([hidden])") || menu.querySelector("a")).focus();
+  }
+  function closeMenu() { menu.hidden = true; menuCard = null; }
+  document.addEventListener("contextmenu", (event) => {
+    const card = event.target.closest(".builder-tile");
+    if (!card) return;
+    event.preventDefault();
+    const box = card.getBoundingClientRect();
+    // The keyboard's menu key gives no mouse position: open it on the card.
+    const fromKey = event.clientX === 0 && event.clientY === 0;
+    openMenu(card, fromKey ? box.left + 12 : event.clientX, fromKey ? box.top + 12 : event.clientY);
+  });
+  // Press and hold (phones have no right-click; iPhones don't send contextmenu for a long press).
+  let holdTimer = null, held = false;
+  document.addEventListener("touchstart", (event) => {
+    const card = event.target.closest(".builder-tile");
+    if (!card) return;
+    held = false;
+    const touch = event.touches[0];
+    holdTimer = setTimeout(() => { held = true; openMenu(card, touch.clientX, touch.clientY); }, 500);
+  }, { passive: true });
+  for (const end of ["touchend", "touchmove", "touchcancel"]) {
+    document.addEventListener(end, () => clearTimeout(holdTimer), { passive: true });
+  }
+  document.addEventListener("click", (event) => {
+    // After a hold opened the menu, the finger lifting must not also add the card.
+    if (held && event.target.closest(".builder-tile")) { event.preventDefault(); event.stopPropagation(); held = false; return; }
+    // A click outside an open menu only closes it (it doesn't also add the card under it).
+    if (!menu.hidden && !menu.contains(event.target)) { event.preventDefault(); event.stopPropagation(); closeMenu(); }
+  }, true);
+  menu.addEventListener("click", (event) => {
+    const item = event.target.closest("button[data-section]");
+    if (!item || !menuCard) return;
+    const data = new FormData(menuCard);
+    data.set("section", item.dataset.section);
+    data.set("change", item.dataset.change);
+    const card = menuCard;
+    closeMenu();
+    send(card, data);
+  });
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !menu.hidden) closeMenu(); });
+  window.addEventListener("scroll", () => { if (!menu.hidden) closeMenu(); }, { passive: true });
 </script>
 {% endblock %}

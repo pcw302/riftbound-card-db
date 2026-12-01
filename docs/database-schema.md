@@ -113,6 +113,7 @@ erDiagram
     trade_requests ||--|{ trade_request_items : "lists"
     users ||--o{ saved_decks : "owns"
     saved_decks ||--o{ saved_deck_cards : "holds"
+    saved_decks ||--o{ saved_deck_problems : "import lines to fix"
 
     users {
         INTEGER id PK
@@ -193,9 +194,16 @@ erDiagram
     }
     saved_deck_cards {
         INTEGER deck_id PK,FK
-        TEXT section PK "legend, champion, main, battlefield, rune or sideboard"
+        TEXT section PK "legend, extra_legend, champion, main, battlefield, rune or sideboard"
         TEXT card_id PK "cards.id in catalog.db"
         INTEGER quantity "1 to 99"
+    }
+    saved_deck_problems {
+        INTEGER deck_id PK,FK
+        INTEGER position PK "order shown"
+        TEXT section "where the card was going, or NULL"
+        TEXT line "as pasted, or read from a code"
+        TEXT message "why it couldn't be read"
     }
 ```
 
@@ -208,7 +216,7 @@ erDiagram
   - Every read and write of a collection goes through `can_view` / `can_edit` in `collection/db.py`.
 - **`imports` + `import_cards`:** bulk add ([bulk-add-plan.md](bulk-add-plan.md)). Each pasted list, CSV or filled-in set is one import, saved in one transaction with the copies it adds. `db.undo_import` removes exactly those copies within a day (`UNDO_WINDOW`), never more than are still there, and sets `undone_at` so it can't run twice.
 - **`trade_requests` + `trade_request_items`:** trades between players (`collection/trading.py`, version 7). The requester needs a `view` share from the recipient. Nothing moves until the recipient accepts; then both sides move in one transaction, after checking again that each player still has the copies. The recipient can decline (kept in the history); the requester can cancel a pending trade, which deletes it (nothing moved, so nothing is worth keeping). `delete_user` deletes a user's trades on both sides.
-- **`saved_decks` + `saved_deck_cards`:** the deck builder ([deck-builder-plan.md](deck-builder-plan.md), version 8). Each deck stores the printing picked for each card, per section; the rules and the owned/missing counts go by card name, so any printing counts. A deck may be saved while it breaks the rules (half-built); `collection/decks.py` only refuses unknown cards and cards in a section that can't take them (a rune in the main deck). Private decks are seen by their owner only; public ones by every signed-in user, who can copy them. `delete_user` deletes a user's decks. "Saved" keeps the names apart from the planned tournament decks, which will live in their own `decks.db` ([top-decks-plan.md](top-decks-plan.md)).
+- **`saved_decks` + `saved_deck_cards`:** the deck builder ([deck-builder-plan.md](deck-builder-plan.md), version 8). Each deck stores the printing picked for each card, per section; the rules and the owned/missing counts go by card name, so any printing counts. A deck may be saved while it breaks the rules (half-built); `collection/decks.py` only refuses unknown cards and cards in a section that can't take them (a rune in the main deck). Private decks are seen by their owner only; public ones by every signed-in user, who can copy them. `delete_user` deletes a user's decks. `extra_legend` (version 9) holds a Neeko deck's 3 extra Legends. **`saved_deck_problems`** (version 9): the lines of an import that couldn't be read (a misspelt name, a card a deck code has that our catalog doesn't, a cut-off code); the rest of the deck is imported, and these stay with the deck, shown to its owner in the builder, until fixed or dropped. "Saved" keeps the names apart from the planned tournament decks, which will live in their own `decks.db` ([top-decks-plan.md](top-decks-plan.md)).
 - **`scans` + `scan_cards`:** the history of every scan. Comparing `predicted_id` with `chosen_id` across real scans gives real accuracy numbers.
 
 ### Rules the database itself enforces
@@ -219,7 +227,7 @@ erDiagram
 
 ### Schema versions
 
-`PRAGMA user_version` stores the schema version (currently **8**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename; version 5 added `imports` and `import_cards` for bulk add; version 6 added `users.is_admin`, set with `user admin NAME [--remove]`; version 7 added `trade_requests` and `trade_request_items` for trading; version 8 added `saved_decks` and `saved_deck_cards` for the deck builder). When the schema needs to change:
+`PRAGMA user_version` stores the schema version (currently **9**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename; version 5 added `imports` and `import_cards` for bulk add; version 6 added `users.is_admin`, set with `user admin NAME [--remove]`; version 7 added `trade_requests` and `trade_request_items` for trading; version 8 added `saved_decks` and `saved_deck_cards` for the deck builder; version 9 rebuilds `saved_deck_cards` to allow the `extra_legend` section (Neeko) and adds `saved_deck_problems`). When the schema needs to change:
 
 1. Append the SQL for the change to `MIGRATIONS` in `collection/db.py`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.
 2. `connect()` notices the older version and applies the new step, inside a transaction.

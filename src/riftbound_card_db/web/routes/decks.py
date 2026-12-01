@@ -26,7 +26,7 @@ from riftbound_card_db.decks.summary import owned_by_name, split_runes
 from riftbound_card_db.decks import links
 from riftbound_card_db.decks.code import deck_code
 from riftbound_card_db.decks.importing import read_deck
-from riftbound_card_db.decks.text import export_text
+from riftbound_card_db.decks.text import export_text, read_lines
 from riftbound_card_db.errors import NotFound, PermissionDenied, PipelineError
 from riftbound_card_db.web import deck_view
 from riftbound_card_db.web.deps import AppState, Database, SameOrigin, SignedIn, State, User, page, templates
@@ -36,7 +36,8 @@ router = APIRouter(prefix="/decks")
 SEARCH_PAGE_SIZE = 48  # cards per page of the builder's search (rows of 2, 3, 4 and 6)
 BUILDER_TYPES = ["Unit", "Spell", "Gear", "Battlefield", "Rune", "Legend"]  # the search's type menu
 BUILDER_SORTS = {"energy": "Energy", "name": "Name", "set": "Set, newest first", "price": "Price"}
-CHANGES = ("add", "remove")
+CHANGES = ("add", "remove", "playset")  # playset: make it 3 copies (the right-click menu)
+PLAYSET = 3
 
 
 # --- The deck list ---------------------------------------------------------------------------
@@ -66,18 +67,19 @@ def deck_list(request: Request, st: State, user: SignedIn, con: Database) -> Res
 
 
 def render_new(request: Request, st: AppState, user: User, *, error: str | None = None, text: str = "",
-               name: str = "", status_code: int = 200) -> Response:
+               name: str = "", status_code: int = 200, show_import: bool = False) -> Response:
     catalog = load_deck_catalog(st.paths.catalog_db)
     found = one_per_name(browse.find_cards(st.paths.catalog_db, browse.CatalogFilters(type="Legend")), catalog)
     found.sort(key=lambda c: catalog.cards[c.card.id].name.casefold())
     legends = [(c.card, deck_view.picture_url(st.paths, c.card)) for c in found]
     return page(request, "deck_new.html", user, status_code=status_code, active="decks", legends=legends,
-                error=error, text=text, name=name)
+                error=error, text=text, name=name, show_import=show_import or bool(text or error))
 
 
 @router.get("/new")
 def deck_new(request: Request, st: State, user: SignedIn) -> Response:
-    return render_new(request, st, user)
+    # ?import=1 (the Decks page's "Import deck") opens the import box straight away.
+    return render_new(request, st, user, show_import=request.query_params.get("import") == "1")
 
 
 @router.post("/new", dependencies=[SameOrigin])
@@ -105,10 +107,12 @@ def deck_import(request: Request, st: State, user: SignedIn, con: Database,
     catalog = load_deck_catalog(st.paths.catalog_db)
     try:
         # links.download is looked up here, at call time, so a test can swap in a fake site.
-        cards = read_deck(text, CardMatcher(st.paths.catalog_db), catalog, fetch=links.download).cards
-        legend = next(iter(cards.get("legend", {})), None)
+        imported = read_deck(text, CardMatcher(st.paths.catalog_db), catalog, fetch=links.download)
+        legend = next(iter(imported.cards.get("legend", {})), None)
         default = f"{catalog.cards[legend].name} deck"[:decks.NAME_LIMIT] if legend else "Imported deck"
-        deck_id = decks.create_deck(con, user.id, name.strip() or default, catalog, cards)
+        deck_id = decks.create_deck(con, user.id, name.strip() or default, catalog, imported.cards)
+        # What couldn't be read stays with the deck; the builder asks the owner to fix it.
+        decks.set_problems(con, user.id, deck_id, imported.problems)
     except PipelineError as exc:
         return render_new(request, st, user, error=f"{exc.message} {exc.fix}", text=text, name=name, status_code=400)
     return RedirectResponse(f"/decks/{deck_id}/edit", status_code=303)
@@ -183,10 +187,11 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
     card_type = query.get("type", "") if query.get("type", "") in BUILDER_TYPES else ""
     show_all = query.get("all") == "1"  # also cards the Legend's domains don't allow
     sort = query.get("sort", "energy") if query.get("sort", "energy") in BUILDER_SORTS else "energy"
-    filters = browse.CatalogFilters.from_query({key: query.getlist(key) for key in ("q", "in_text", "domain")})
+    filters = browse.CatalogFilters.from_query({key: query.getlist(key) for key in ("q", "domain")})
 
+    # The search always looks in rules text as well as names (asked for by the user, 2026-12-01).
     found = one_per_name(browse.find_cards(paths.catalog_db, browse.CatalogFilters(
-        text=filters.text, in_text=filters.in_text, domains=filters.domains, type=card_type)), catalog)
+        text=filters.text, in_text=True, domains=filters.domains, type=card_type)), catalog)
     legend = dp.legend.deck_card if dp.legend else None
     identity = frozenset(legend.domains) if legend else frozenset()
     tags = champion_tags(legend, catalog.champion_names) if legend else frozenset()
@@ -211,14 +216,15 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
             "fits": not legend or fits_domains(deck_card, identity),
             "can_champion": bool(legend) and deck_card.type == "Unit" and deck_card.supertype == "Champion"
                             and has_tag(deck_card, tags),
-            "can_side": deck_card.type in DECK_CARD_TYPES,
+            "can_side": deck_card.type in DECK_CARD_TYPES,  # also: a playset makes sense
             "banned": is_banned(deck_card, dp.ban_list.names),
         })
-    kept = [(k, v) for k, v in query.multi_items() if k not in ("page", "saved")]
+    kept = [(k, v) for k, v in query.multi_items() if k not in ("page", "saved", "fixed")]
     return page(request, "deck_edit.html", user, status_code=status_code, active="decks", dp=dp, results=results,
                 page_info=shown, total=len(found), filters=filters, card_type=card_type, types=BUILDER_TYPES,
                 show_all=show_all, sort=sort, sorts=BUILDER_SORTS, back=urlencode(kept), error=error,
-                saved=query.get("saved") == "1")
+                saved=query.get("saved") == "1", fixed=browse.number(query.get("fixed", "")),
+                import_problems=decks.deck_problems(con, user.id, deck_id))
 
 
 @router.get("/{deck_id}/edit")
@@ -245,17 +251,53 @@ def after_change(request: Request, st: AppState, user: User, con: sqlite3.Connec
 def deck_change_card(request: Request, deck_id: int, st: State, user: SignedIn, con: Database,
                      card_id: Annotated[str, Form()], section: Annotated[str, Form()],
                      change: Annotated[str, Form()], back: Annotated[str, Form()] = "") -> Response:
-    """+ / − on a card, or "Make Chosen Champion" / "Set as Legend" (change=add in those sections)."""
+    """A click on a card (add one), + / −, or a choice from a card's menu: "Add a playset"
+    (change=playset: up to 3 copies), sideboard, Chosen Champion, Legend, extra Legend."""
     try:
         if change not in CHANGES:
             raise PipelineError("Unknown change.", "Reload the page and try again.")
-        decks.change_copies(con, user.id, deck_id, section, card_id, 1 if change == "add" else -1,
-                            load_deck_catalog(st.paths.catalog_db))
+        if change == "playset":
+            have = decks.get_deck(con, user.id, deck_id).cards.get(section, {}).get(card_id, 0)
+            delta = PLAYSET - have
+            if delta <= 0:
+                raise PipelineError(f"There are already {have} copies in the {section.replace('_', ' ')}.",
+                                    "A playset is 3; use − to remove copies.")
+        else:
+            delta = 1 if change == "add" else -1
+        decks.change_copies(con, user.id, deck_id, section, card_id, delta, load_deck_catalog(st.paths.catalog_db))
     except (PermissionDenied, NotFound):
         raise
     except PipelineError as exc:
         return after_change(request, st, user, con, deck_id, back, error=f"{exc.message} {exc.fix}")
     return after_change(request, st, user, con, deck_id, back)
+
+
+@router.post("/{deck_id}/fix", dependencies=[SameOrigin])
+async def deck_fix_lines(request: Request, deck_id: int, st: State, user: SignedIn, con: Database) -> Response:
+    """The lines of an import that couldn't be read (decks.deck_problems): read the owner's
+    corrected lines again and add the cards that now match; a line still wrong stays, with its
+    new reason. An emptied box drops its line; action=drop drops them all."""
+    form = await request.form()
+    problems = decks.deck_problems(con, user.id, deck_id)  # owner only
+    if form.get("action") == "drop":
+        decks.set_problems(con, user.id, deck_id, [])
+        return RedirectResponse(f"/decks/{deck_id}/edit", status_code=303)
+    lines: list[tuple[str | None, str, int]] = []
+    for n, problem in enumerate(problems):
+        typed = form.get(f"line-{n}", problem.line)
+        for text in (typed if isinstance(typed, str) else problem.line).splitlines():
+            if text.strip():
+                lines.append((problem.section, text.strip(), n + 1))
+    catalog = load_deck_catalog(st.paths.catalog_db)
+    read = read_lines(lines, CardMatcher(st.paths.catalog_db), catalog)
+    try:
+        decks.add_cards(con, user.id, deck_id, read.cards, catalog)
+    except (PermissionDenied, NotFound):
+        raise
+    except PipelineError as exc:
+        return render_builder(request, st, user, con, deck_id, error=f"{exc.message} {exc.fix}", status_code=400)
+    decks.set_problems(con, user.id, deck_id, read.problems)
+    return RedirectResponse(f"/decks/{deck_id}/edit?fixed={read.card_count()}", status_code=303)
 
 
 @router.post("/{deck_id}/runes", dependencies=[SameOrigin])

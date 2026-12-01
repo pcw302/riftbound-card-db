@@ -7,6 +7,10 @@
 
 Which one it is follows from the text itself, so the page has one box, like the other deck
 sites' "paste a deck code or list" (docs/deck-import-plan.md).
+
+What can't be read (a misspelt line, a card a code has that we don't, a code cut off) doesn't
+stop the import: it comes back in `problems`, which the deck keeps for its owner to fix
+(collection/decks.py set_problems). Only an import where nothing can be read is refused.
 """
 
 from dataclasses import dataclass
@@ -15,7 +19,7 @@ from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.decks.cards import DeckCatalog
 from riftbound_card_db.decks.code import deck_from_code, looks_like_code
 from riftbound_card_db.decks.links import Fetch, code_from_link, download, looks_like_link
-from riftbound_card_db.decks.text import import_text
+from riftbound_card_db.decks.text import ImportProblem, import_text
 
 CODE, LINK, LIST = "deck code", "deck link", "decklist"
 
@@ -24,12 +28,16 @@ CODE, LINK, LIST = "deck code", "deck link", "decklist"
 class Imported:
     cards: dict[str, dict[str, int]]  # {section: {card id: copies}}, as decks.create_deck takes
     source: str  # CODE, LINK or LIST: what the text was read as
+    problems: list[ImportProblem]  # what couldn't be read, for the owner to fix
 
 
 def read_deck(text: str, matcher: CardMatcher, catalog: DeckCatalog, fetch: Fetch = download) -> Imported:
-    """The deck in pasted text. Anything wrong is a PipelineError naming every problem."""
+    """The deck in pasted text, and what of it couldn't be read. Nothing readable at all is a
+    PipelineError naming the problems."""
     if looks_like_link(text):
-        return Imported(deck_from_code(code_from_link(text, fetch), matcher, catalog), LINK)
-    if looks_like_code(text):
-        return Imported(deck_from_code(text, matcher, catalog), CODE)
-    return Imported(import_text(text, matcher, catalog), LIST)
+        read, source = deck_from_code(code_from_link(text, fetch), matcher, catalog), LINK
+    elif looks_like_code(text):
+        read, source = deck_from_code(text, matcher, catalog), CODE
+    else:
+        read, source = import_text(text, matcher, catalog), LIST
+    return Imported(read.cards, source, read.problems)

@@ -57,7 +57,7 @@
       <li class="deck-row{% if r.banned %} banned{% endif %}" style="{{ domain_style(r.card.domains) }}">
         {% if r.picture %}<img src="{{ r.picture }}" alt="" loading="lazy" class="deck-thumb{% if r.deck_card.type == 'Battlefield' %} wide{% endif %}">{% else %}<span class="deck-thumb"></span>{% endif %}
         <div class="deck-row-text">
-          <a href="/cards/{{ r.card.id|urlencode }}">{% if sec.key not in ("legend", "champion") %}<span class="qty">{{ r.quantity }}×</span> {% endif %}{{ r.card.name }}</a>
+          <a href="/cards/{{ r.card.id|urlencode }}">{% if sec.key not in ("legend", "extra_legend", "champion") %}<span class="qty">{{ r.quantity }}×</span> {% endif %}{{ r.card.name }}</a>
           <div class="small">
             {% if r.deck_card.energy is not none %}<span class="muted">{{ r.deck_card.energy }} energy ·</span>{% endif %}
             {{ owned_note(r) }}
@@ -67,12 +67,13 @@
         {% if editable %}
         <div class="deck-row-buttons">
           {{ change_form(dp.deck.id, r.card.id, sec.key, "remove", "−", "Remove one " ~ r.card.name, back) }}
-          {% if sec.key not in ("legend", "champion") %}{{ change_form(dp.deck.id, r.card.id, sec.key, "add", "+", "Add one " ~ r.card.name, back) }}{% endif %}
+          {% if sec.key not in ("legend", "extra_legend", "champion") %}{{ change_form(dp.deck.id, r.card.id, sec.key, "add", "+", "Add one " ~ r.card.name, back) }}{% endif %}
         </div>
         {% endif %}
       </li>
       {% else %}
       <li class="small muted">{% if sec.key == "legend" %}No Legend yet{% if editable %}: choose Type → Legend in the search{% endif %}.
+        {% elif sec.key == "extra_legend" %}Neeko needs 3 different extra Legends{% if editable %}: choose Type → Legend in the search, then “Extra Legend”{% endif %}.
         {% elif sec.key == "champion" %}No Chosen Champion yet{% if editable %}: press “Champion” on one of your Legend’s champions{% endif %}.
         {% elif sec.key == "sideboard" %}Empty (optional, up to 10 cards).{% else %}Empty.{% endif %}</li>
       {% endfor %}
@@ -102,7 +103,7 @@
   {# On a phone the builder's panel is below the search; this bar stays in view and jumps to it. #}
   {% if editable %}
   <a class="deck-minibar" href="#deck-panel">
-    <span>Main <b>{{ dp.sections[2].counter }}</b></span>
+    <span>Main <b>{{ dp.section("main").counter }}</b></span>
     <span>{% if dp.legal %}<span class="badge ok">Legal</span>{% else %}<span class="badge danger">{{ dp.problems|length }} to fix</span>{% endif %}</span>
     <span>{% if s.missing %}Missing <b>{{ s.missing_cost|money }}</b>{% else %}All owned{% endif %}</span>
   </a>

@@ -370,3 +370,22 @@ def test_v5_database_upgrades_to_the_latest_version(tmp_path: Path) -> None:
     con = db.connect(path)
     assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     assert not db.is_admin(con, db.user_id(con, "me"))
+
+
+def test_upgrade_to_v9_keeps_saved_decks(tmp_path: Path) -> None:
+    """v9 rebuilds saved_deck_cards (a new section in its CHECK): existing decks must survive."""
+    path = tmp_path / "collection.db"
+    old = sqlite3.connect(path)
+    for step, sql in enumerate(db.MIGRATIONS[:8]):
+        old.executescript(f"BEGIN; {sql}; PRAGMA user_version = {step + 1}; COMMIT;")
+    old.execute("INSERT INTO users (id, name, created_at) VALUES (1, 'me', 'now')")
+    old.execute("INSERT INTO saved_decks (id, user_id, name, created_at, updated_at) VALUES (1, 1, 'Old', 'now', 'now')")
+    old.execute("INSERT INTO saved_deck_cards VALUES (1, 'main', 'c1', 3), (1, 'legend', 'c2', 1)")
+    old.commit()
+    old.close()
+    con = db.connect(path)
+    assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    assert sorted(con.execute("SELECT section, card_id, quantity FROM saved_deck_cards")) == [
+        ("legend", "c2", 1), ("main", "c1", 3)]
+    con.execute("INSERT INTO saved_deck_cards VALUES (1, 'extra_legend', 'c3', 1)")  # the new section is allowed
+    assert con.execute("PRAGMA foreign_key_check").fetchall() == []

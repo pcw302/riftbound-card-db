@@ -52,9 +52,15 @@ one line of codes, one per copy: `OGN-265-1 OGN-246-1 …`.
    - A `/deckbuilder?code=` link holds the code, so nothing is downloaded.
    - For `/decks/view/<id>`, the server downloads that one page and takes the one code in it. The address is rebuilt from the id, never the pasted link, so a pasted link can't make our server call anything else (no request forgery). There is a 10 s limit and a 3 MB limit.
    - For other sites, the message names the site and says to copy its deck code instead. Their pages are drawn by JavaScript or closed to robots, and their codes work anyway.
-5. **Everything must match, or nothing is saved.** An unknown card code lists every unknown
-   code (new set: run `update`). A damaged, cut-off or newer code says so with a fix. Extra
-   Legends (v6, Neeko) are refused, because our decks hold one Legend.
+5. **What can be read is imported; the rest is fixed by hand** (changed 2026-12-01, asked for
+   by the user; at first nothing was saved unless everything matched). The pieces that can't be read are kept with the deck and listed in the builder, where the owner corrects each line or drops it:
+   - a misspelt list line, with "Did you mean …?";
+   - a bad quantity;
+   - a card a code has that our catalog lacks, as "3 OGN-500";
+   - a code cut off or with a wrong letter. Every card before the damage is kept, and a note says the rest is missing.
+
+   Only an import where *nothing* can be read is refused. A newer code (version 7) is refused outright, since nothing in it can be trusted.
+   Neeko's extra Legends (v6) are read into the deck's extra Legends.
 6. **Export: "Deck code" on every deck page** with a Copy button, and `deck code ID` in the CLI.
    - We write versions 3, 4 or 5 exactly as the library chooses them.
    - A promo printing (OPP, PR and JDG aren't in the format) is written as another printing of the same name.
@@ -65,9 +71,12 @@ one line of codes, one per copy: `OGN-265-1 OGN-246-1 …`.
 
 | What goes wrong | What the user sees |
 |---|---|
-| A code cut off when copying, or with a wrong letter | "The deck code is cut off." / "A deck code can't contain “1”." + copy it again |
-| A code from a newer library (version 7, an unknown set or variant) | it names the version or set number; run `update` or paste the list |
-| A code with cards our catalog lacks | every missing code listed |
+| A code cut off when copying, or with a wrong letter | the cards before the damage are imported; the builder says the code was cut off (or which letter was wrong) and gives a box to type the missing cards |
+| A code from a newer library (version 7) | refused: it names the version; run `update` or paste the list |
+| An unknown set or variant inside a code | read up to there, like a cut-off code |
+| A code or list with cards our catalog lacks | the rest is imported; each missing card is a line to fix ("3 OGN-500") |
+| A list line that's misspelt | the rest is imported; the line waits in the builder with "Did you mean …?" |
+| Nothing at all can be read | refused, every bad line named |
 | A link to another site | "We can't read deck links from Riftbound.gg … copy its deck code" |
 | A Piltover Archive page that's private, gone, unreachable or changed | 404 → "no deck at that link"; timeouts → try again or paste the code; no code found → paste the code |
 

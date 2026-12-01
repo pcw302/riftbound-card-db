@@ -30,7 +30,7 @@ def test_catalog_read_uses_deck_names(catalog: DeckCatalog) -> None:
     assert catalog.cards["d3"].name == "Jinx - Rebel"  # the Metal printing has the plain name
     assert catalog.cards["d1"].type == "Legend" and catalog.cards["d1"].domains == ("Chaos", "Fury")
     assert catalog.cards["d2"].tags == ("Jinx", "Zaun")
-    assert catalog.champion_names == frozenset({"jinx", "vi"})
+    assert catalog.champion_names == frozenset({"jinx", "vi", "neeko"})
 
 
 def test_create_change_and_read(con: sqlite3.Connection, catalog: DeckCatalog) -> None:

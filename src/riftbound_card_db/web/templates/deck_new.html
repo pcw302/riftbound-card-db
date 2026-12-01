@@ -7,6 +7,25 @@
   <h1>New deck</h1>
   {% if error %}<div class="panel error-box" role="alert">{{ error }}</div>{% endif %}
 
+  {# The Import button opens the import box (a <details>: no script needed). Opened already when
+     coming from Decks → Import deck (?import=1), or when an import needs another try. #}
+  <details class="panel import-box" id="import"{% if show_import %} open{% endif %}>
+    <summary class="btn primary">Import a deck</summary>
+    <p class="small muted">Paste any one of these. We work out which it is. Lines we can't read don't stop the import: the rest comes in, and the builder asks you to fix those lines.</p>
+    <ul class="small muted import-kinds">
+      <li><b>A deck code</b>, the long code most deck sites copy with their “Code” or “Share” button, like <code>CMAAAAAAAAAQCAAAA4…</code>.</li>
+      <li><b>A Piltover Archive link</b>, like <code>piltoverarchive.com/decks/view/…</code>. For other sites (Riftbound.gg, RiftMana, Mobalytics …), copy the deck code there instead.</li>
+      <li><b>A decklist</b>, one card per line, like <code>3 Jinx - Rebel</code> or <code>3x OGN-202</code>, under headers such as
+        <code>Legend:</code>, <code>Champion:</code>, <code>Main Deck:</code>, <code>Battlefields:</code>, <code>Runes:</code>, <code>Sideboard:</code>, <code>Extra Legends:</code>
+        (headers are optional), or a Tabletop Simulator line (<code>OGN-265-1 OGN-246-1 …</code>).</li>
+    </ul>
+    <form method="post" action="/decks/import" class="stack">
+      <label class="field">Deck name <span class="muted small">(optional)</span><input type="text" name="name" value="{{ name }}" maxlength="60"></label>
+      <textarea name="text" rows="10" required aria-label="Deck code, link or decklist" placeholder="Paste a deck code, a Piltover Archive link, or a decklist">{{ text }}</textarea>
+      <button class="btn primary" type="submit">Import deck</button>
+    </form>
+  </details>
+
   <section class="panel">
     <h2>Start from a Legend</h2>
     <p class="small muted">The Legend decides the deck's two domains and its champion. The deck starts with 6 runes of each domain.</p>
@@ -28,22 +47,6 @@
     </form>
   </section>
 
-  <section class="panel">
-    <h2>Or import a deck</h2>
-    <p class="small muted">Paste any one of these. We work out which it is.</p>
-    <ul class="small muted import-kinds">
-      <li><b>A deck code</b>, the long code most deck sites copy with their “Code” or “Share” button, like <code>CMAAAAAAAAAQCAAAA4…</code>.</li>
-      <li><b>A Piltover Archive link</b>, like <code>piltoverarchive.com/decks/view/…</code>. For other sites (Riftbound.gg, RiftMana, Mobalytics …), copy the deck code there instead.</li>
-      <li><b>A decklist</b>, one card per line, like <code>3 Jinx - Rebel</code> or <code>3x OGN-202</code>, under headers such as
-        <code>Legend:</code>, <code>Champion:</code>, <code>Main Deck:</code>, <code>Battlefields:</code>, <code>Runes:</code>, <code>Sideboard:</code>
-        (headers are optional), or a Tabletop Simulator line (<code>OGN-265-1 OGN-246-1 …</code>).</li>
-    </ul>
-    <form method="post" action="/decks/import" class="stack">
-      <label class="field">Deck name <span class="muted small">(optional)</span><input type="text" name="name" value="{{ name }}" maxlength="60"></label>
-      <textarea name="text" rows="10" required aria-label="Deck code, link or decklist" placeholder="Paste a deck code, a Piltover Archive link, or a decklist">{{ text }}</textarea>
-      <button class="btn primary" type="submit">Import deck</button>
-    </form>
-  </section>
 </main>
 <script>
   // Filter the Legend tiles as you type (59 Legends; without JavaScript they're all shown).

@@ -175,7 +175,7 @@ def text_catalog_db(tmp_path: Path) -> Path:
 
 # Cards for the deck builder tests (deck_catalog_db): a Jinx Legend (Chaos + Fury), two Jinx
 # champions (one also printed in Metal), a Vi champion, a Jinx Signature spell, cards in and
-# out of the domains, three basic runes and four battlefields (one banned). Ids are d1..d16.
+# out of the domains, three basic runes, four battlefields (one banned), Neeko and three more Legends. Ids are d1..d20.
 DECK_CARDS: list[tuple[str, dict[str, Any]]] = [
     ("Jinx - Loose Cannon", {"classification.type": "Legend", "classification.supertype": "Champion",
                              "classification.domain": ["Chaos", "Fury"], "tags": ["Jinx"]}),
@@ -198,12 +198,21 @@ DECK_CARDS: list[tuple[str, dict[str, Any]]] = [
     ("Battlefield Two", {"classification.type": "Battlefield", "classification.domain": ["Colorless"], "tags": []}),
     ("Battlefield Three", {"classification.type": "Battlefield", "classification.domain": ["Colorless"], "tags": []}),
     ("Reaver's Row", {"classification.type": "Battlefield", "classification.domain": ["Colorless"], "tags": []}),
+    # Neeko (a deck with her takes 3 extra Legends) and three Legends to choose for her.
+    ("Neeko, Blending In", {"classification.supertype": "Champion", "classification.domain": ["Colorless"],
+                            "tags": ["Neeko"]}),
+    ("Vi - Piltover Enforcer", {"classification.type": "Legend", "classification.supertype": "Champion",
+                                "classification.domain": ["Body", "Fury"], "tags": ["Vi"]}),
+    ("Annie - Dark Child", {"classification.type": "Legend", "classification.supertype": "Champion",
+                            "classification.domain": ["Chaos", "Fury"], "tags": ["Annie"]}),
+    ("Teemo - Swift Scout", {"classification.type": "Legend", "classification.supertype": "Champion",
+                             "classification.domain": ["Mind", "Chaos"], "tags": ["Teemo"]}),
 ]
 
 
 @pytest.fixture
 def deck_catalog_db(tmp_path: Path) -> Path:
-    """A built catalog.db with the DECK_CARDS above as d1..d16 (in that order)."""
+    """A built catalog.db with the DECK_CARDS above as d1..d20 (in that order)."""
     from riftbound_card_db.catalog.build import build_db
     from riftbound_card_db.catalog.checks import validate_raw
 

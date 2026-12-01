@@ -8,6 +8,8 @@ Who may do what (docs/deck-builder-plan.md, decisions 5 and 6):
   so deck numbers reveal nothing.
 
 A deck may be saved while it breaks the rules (half-built); decks/rules.py says what's wrong.
+The lines of an import that couldn't be read are kept with the deck (`saved_deck_problems`,
+set_problems / deck_problems) until the owner fixes or drops them.
 What is refused here is what can never make sense: an unknown card id, a card in a section that
 can't take its type (a rune in the main deck), or more than MAX_ROW_COPIES of a card in a section.
 """
@@ -20,6 +22,7 @@ from riftbound_card_db.catalog.lookup import placeholders
 from riftbound_card_db.collection import db
 from riftbound_card_db.decks.cards import DeckCatalog
 from riftbound_card_db.decks.rules import SECTION_LABELS, SECTION_TYPES, SECTIONS, DeckList
+from riftbound_card_db.decks.text import ImportProblem
 from riftbound_card_db.errors import NotFound, PermissionDenied, PipelineError
 
 NAME_LIMIT = 60
@@ -77,7 +80,7 @@ def check_cards(cards: DeckList, catalog: DeckCatalog) -> None:
 
 
 WHERE_IT_GOES = {
-    "Legend": "A Legend goes in the Legend slot (Set as Legend).",
+    "Legend": "A Legend goes in the Legend slot (Set as Legend), or with Neeko in the deck, the extra Legends.",
     "Rune": "Runes go in the rune deck.",
     "Battlefield": "Battlefields go in the battlefields.",
     "Unit": "Units go in the main deck, the sideboard or (a champion) the Chosen Champion slot.",
@@ -176,6 +179,9 @@ def change_copies(
         return 1
     deck = _own_deck(con, viewer_id, deck_id)
     new = deck.cards.get(section, {}).get(card_id, 0) + change
+    if section == "extra_legend" and new > 1:
+        raise PipelineError(f"{catalog.cards[card_id].name if card_id in catalog.cards else card_id} "
+                            "is already one of the extra Legends.", "Each extra Legend must be a different card.")
     if new > 0:
         check_cards({section: {card_id: new}}, catalog)
     with con:
@@ -242,6 +248,7 @@ def delete_deck(con: sqlite3.Connection, viewer_id: int, deck_id: int) -> None:
     _own_deck(con, viewer_id, deck_id)
     with con:
         con.execute("DELETE FROM saved_deck_cards WHERE deck_id = ?", (deck_id,))
+        con.execute("DELETE FROM saved_deck_problems WHERE deck_id = ?", (deck_id,))
         con.execute("DELETE FROM saved_decks WHERE id = ?", (deck_id,))
 
 
@@ -256,3 +263,36 @@ def community_decks(con: sqlite3.Connection, user_id: int, limit: int = 200) -> 
                             "(SELECT id FROM saved_decks WHERE public = 1 AND user_id <> ? "
                             "ORDER BY updated_at DESC, id DESC LIMIT ?)",
                        (user_id, user_id, limit))
+
+
+def add_cards(con: sqlite3.Connection, viewer_id: int, deck_id: int, cards: DeckList, catalog: DeckCatalog) -> None:
+    """Add cards to what the deck has (fixed import lines): copies add up per section."""
+    deck = _own_deck(con, viewer_id, deck_id)
+    merged = {section: dict(rows) for section, rows in deck.cards.items()}
+    for section, rows in cards.items():
+        target = merged.setdefault(section, {})
+        for card_id, copies in rows.items():
+            target[card_id] = target.get(card_id, 0) + copies
+    replace_cards(con, viewer_id, deck_id, merged, catalog)
+
+
+MAX_PROBLEMS = 200  # kept per deck; an import has at most bulk's 5,000 lines, but nobody fixes that many
+
+
+def set_problems(con: sqlite3.Connection, viewer_id: int, deck_id: int, problems: list[ImportProblem]) -> None:
+    """Replace the deck's import lines still to fix (an empty list clears them). Owner only."""
+    _own_deck(con, viewer_id, deck_id)
+    with con:
+        con.execute("DELETE FROM saved_deck_problems WHERE deck_id = ?", (deck_id,))
+        con.executemany(
+            "INSERT INTO saved_deck_problems (deck_id, position, section, line, message) VALUES (?, ?, ?, ?, ?)",
+            [(deck_id, n, p.section if p.section in SECTIONS else None, p.line[:500], p.message[:1000])
+             for n, p in enumerate(problems[:MAX_PROBLEMS])],
+        )
+
+
+def deck_problems(con: sqlite3.Connection, viewer_id: int, deck_id: int) -> list[ImportProblem]:
+    """The deck's import lines still to fix, in order. Only the owner sees them."""
+    _own_deck(con, viewer_id, deck_id)
+    return [ImportProblem(section, line, message) for section, line, message in con.execute(
+        "SELECT section, line, message FROM saved_deck_problems WHERE deck_id = ? ORDER BY position", (deck_id,))]

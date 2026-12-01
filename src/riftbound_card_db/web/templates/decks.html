@@ -7,7 +7,10 @@
       <h1>Decks</h1>
       <p class="muted">Build decks, see which cards you're missing and what they cost.</p>
     </div>
-    <a class="btn primary" href="/decks/new">New deck</a>
+    <div class="deck-buttons">
+      <a class="btn" href="/decks/new?import=1#import">Import deck</a>
+      <a class="btn primary" href="/decks/new">New deck</a>
+    </div>
   </header>
 
   {% if deleted %}<div class="panel" role="status">Deck deleted.</div>{% endif %}

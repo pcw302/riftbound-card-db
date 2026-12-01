@@ -467,11 +467,39 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .builder-filters { display: grid; gap: var(--space-2); margin-bottom: var(--space-2); }
 .builder-grid { --tile-min: 112px; }
 @media (min-width: 600px) { .builder-grid { --tile-min: 132px; } }
+.builder-tile { margin: 0; -webkit-touch-callout: none; user-select: none; } /* press and hold opens our menu, not the phone's */
 .builder-tile .art { display: grid; }
+/* The picture is the "add" button: no button look of its own. */
+.builder-tile .add-card { width: 100%; padding: 0; border: 0; cursor: copy; font: inherit; color: inherit; }
+.builder-tile .add-card:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.builder-tile .add-card:disabled { opacity: .6; cursor: progress; }
+.builder-tile .add-card img { -webkit-user-drag: none; }
 .builder-tile.off-domain { opacity: .55; }
 .builder-tile .meta { display: grid; gap: var(--space-1); }
-.builder-buttons { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.builder-buttons form { margin: 0; flex: 1 1 auto; }
+
+/* The card menu (right-click / press and hold in the builder). */
+.card-menu { position: fixed; z-index: 50; min-width: 13rem; max-width: calc(100vw - 16px); display: grid; padding: var(--space-1);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: 0 8px 24px rgb(0 0 0 / .45); }
+.card-menu[hidden] { display: none; }
+.card-menu-title { margin: 0; padding: var(--space-2) var(--space-3) var(--space-1); color: var(--text-muted); font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-menu button, .card-menu a { all: unset; box-sizing: border-box; display: block; min-height: 40px; padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm); cursor: pointer; color: var(--text); font-size: var(--fs-sm); line-height: 24px; }
+.card-menu button[hidden] { display: none; }
+.card-menu button:hover, .card-menu button:focus-visible, .card-menu a:hover, .card-menu a:focus-visible { background: var(--surface-3, var(--surface-1)); }
+
+/* Import lines still to fix, above the builder. */
+.import-fix { border-left: 4px solid var(--warning, var(--accent)); margin-bottom: var(--space-4); }
+.import-fix h2 { margin-top: 0; }
+.fix-line { display: grid; gap: var(--space-1); }
+.fix-line input, .fix-line textarea { width: 100%; font: var(--fs-sm) var(--font-mono); }
+.ok-box { border-left: 4px solid var(--success); margin-bottom: var(--space-4); }
+
+/* New deck: the Import button at the top opens the import box (a <details>, so no script). */
+.import-box > summary { list-style: none; }
+.import-box > summary::-webkit-details-marker { display: none; }
+.import-box:not([open]) { padding: 0; border: 0; background: none; }
+.import-box[open] > summary { margin-bottom: var(--space-3); }
 .small-btn { min-height: 32px; padding: 0 var(--space-2); font-size: var(--fs-sm); }
 .deck-details summary { cursor: pointer; font-weight: 600; }
 .deck-details[open] summary { margin-bottom: var(--space-3); }

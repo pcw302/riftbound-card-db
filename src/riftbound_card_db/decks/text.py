@@ -20,8 +20,10 @@ Importing is forgiving about the headers (any capitals, colon or not, "MainDeck"
 …) and doesn't need them: a line without one goes where its card type says (a rune into the
 runes). Each line is read and matched exactly like bulk add (collection/bulk.py), which
 already understands "3x Name", "Name x3" and set codes like "OGN-202". A line that isn't an
-exact card stops the whole import, with every such line listed, so a deck is never saved
-missing cards nobody noticed.
+exact card doesn't stop the import (2026-12-01, asked for by the user): the rest is imported
+and each such line comes back as an ImportProblem, which the deck keeps and shows until the
+owner fixes or drops it, so no card goes missing unnoticed. Only a list where *no* line can be
+read is refused.
 
 Tabletop Simulator lists (from Piltover Archive's TTS export) are also read: one line of card
 codes, one per copy, each with a "-1" ending: "OGN-265-1 OGN-246-1 OGN-246-1".
@@ -33,16 +35,22 @@ import re
 from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.collection import bulk
 from riftbound_card_db.decks.cards import DeckCatalog
-from riftbound_card_db.decks.rules import SECTIONS, DeckList, champion_tags, default_section, has_tag
+from dataclasses import dataclass, field
+
+from riftbound_card_db.decks.rules import (
+    SECTIONS, DeckList, champion_tags, default_section, has_neeko, has_tag,
+)
 from riftbound_card_db.errors import PipelineError
 
 EXPORT_HEADERS = {
-    "legend": "Legend", "champion": "Champion", "main": "Main Deck",
+    "legend": "Legend", "extra_legend": "Extra Legends", "champion": "Champion", "main": "Main Deck",
     "battlefield": "Battlefields", "rune": "Runes", "sideboard": "Sideboard",
 }
 # Headers we accept on import, letters only and lowercase -> section.
 IMPORT_HEADERS = {
     "legend": "legend", "champion": "champion", "chosenchampion": "champion",
+    "extralegend": "extra_legend", "extralegends": "extra_legend",
+    "additionallegend": "extra_legend", "additionallegends": "extra_legend",
     "main": "main", "maindeck": "main", "deck": "main",
     "battlefield": "battlefield", "battlefields": "battlefield",
     "rune": "rune", "runes": "rune", "runedeck": "rune",
@@ -92,12 +100,35 @@ def header_section(text: str) -> str | None:
     return IMPORT_HEADERS.get(key)
 
 
-def import_text(text: str, matcher: CardMatcher, catalog: DeckCatalog) -> dict[str, dict[str, int]]:
-    """{section: {card id: copies}} for a pasted decklist. Refuses (PipelineError) a list with
-    no cards, or any line that isn't exactly one card name or code."""
+@dataclass(frozen=True)
+class ImportProblem:
+    """Part of an import that couldn't be read: the owner fixes the line, or drops it."""
+    section: str | None  # where the card was going; None: its type decides
+    line: str  # the line as pasted ("3 Jinxx - Rebel"), or as read from a code ("2 OGN-500"); "" if none
+    message: str  # why, with the fix
+
+
+@dataclass
+class ReadDeck:
+    """What an import read: the cards, and what it couldn't read."""
+    cards: dict[str, dict[str, int]] = field(default_factory=dict)  # {section: {card id: copies}}
+    problems: list[ImportProblem] = field(default_factory=list)
+
+    def add(self, section: str, card_id: str, copies: int) -> None:
+        rows = self.cards.setdefault(section, {})
+        rows[card_id] = rows.get(card_id, 0) + copies
+
+    def card_count(self) -> int:
+        return sum(sum(rows.values()) for rows in self.cards.values())
+
+
+def import_text(text: str, matcher: CardMatcher, catalog: DeckCatalog) -> ReadDeck:
+    """A pasted decklist: the cards of every line that is exactly one card name or code, and
+    an ImportProblem for each other line. Refuses (PipelineError) a list where no line is a
+    card, naming the lines."""
     bulk.check_size(text)
     section: str | None = None  # None until a header is seen: then each card's type decides
-    lines: list[tuple[str | None, bulk.Line]] = []
+    lines: list[tuple[str | None, str, int]] = []
     for number, raw in enumerate(text.splitlines(), start=1):
         stripped = raw.strip()
         if not stripped or stripped.startswith(("#", "//")):
@@ -106,44 +137,66 @@ def import_text(text: str, matcher: CardMatcher, catalog: DeckCatalog) -> dict[s
         if header is not None:
             section = header
             continue
-        if (codes := tts_lines(stripped, number)) is not None:
-            lines += [(section, line) for line in codes]
-            continue
-        lines.append((section, bulk.read_line(stripped, number)))
+        lines.append((section, stripped, number))
     bulk.check_line_count(len(lines))
     if not lines:
         raise PipelineError("The list has no cards in it.", 'Paste one card per line, like "3 Jinx - Rebel".')
+    read = read_lines(lines, matcher, catalog)
+    if not read.cards:
+        described = [f"“{p.line}”: {p.message}" for p in read.problems[:SHOWN_PROBLEMS]]
+        more = f", and {len(read.problems) - SHOWN_PROBLEMS} more" if len(read.problems) > SHOWN_PROBLEMS else ""
+        listed = f"{'; '.join(described)}{more}"
+        raise PipelineError(f"None of the lines matched a card: {listed}{'' if listed.endswith(('.', '?')) else '.'}",
+                            "Fix the spelling (copy the name from the Cards page), or write the set code, like OGN-202.")
+    choose_champion(read.cards, catalog)
+    choose_extra_legends(read.cards, catalog)
+    return read
 
-    matches = bulk.match_lines([line for _, line in lines], matcher)
-    bad = [m for m in matches if m.best_guess is None]
-    if bad:
-        described = []
-        for m in bad[:SHOWN_PROBLEMS]:
-            guess = ""
-            if m.how == "close name":
-                names = sorted({catalog.cards[i].name for i in m.card_ids if i in catalog.cards})
-                guess = f" (did you mean {' or '.join(names)}?)" if names else ""
-            described.append(f"line {m.line.number} “{m.line.text}”{guess}")
-        more = f", and {len(bad) - SHOWN_PROBLEMS} more" if len(bad) > SHOWN_PROBLEMS else ""
-        raise PipelineError(
-            f"{len(bad)} line(s) didn't match a card: {'; '.join(described)}{more}.",
-            "Fix the spelling (copy the name from the Cards page), or write the set code, like OGN-202.",
-        )
 
-    deck: dict[str, dict[str, int]] = {}
-    for (given, line), match in zip(lines, matches):
+def read_lines(lines: list[tuple[str | None, str, int]], matcher: CardMatcher, catalog: DeckCatalog) -> ReadDeck:
+    """Read and match (section or None, text, line number) lines, one card line each (or a
+    Tabletop Simulator line). Also used to re-read the lines an owner has fixed."""
+    read = ReadDeck()
+    problems: list[tuple[int, ImportProblem]] = []  # with line numbers, to list them in order
+    parsed: list[tuple[str | None, bulk.Line]] = []
+    for section, text, number in lines:
+        try:
+            codes = tts_lines(text, number)
+            parsed += [(section, line) for line in codes] if codes is not None else [(section, bulk.read_line(text, number))]
+        except PipelineError as e:  # e.g. 0 or 5,000 copies: that line only
+            problems.append((number, ImportProblem(section, text, f"{e.message} {e.fix}")))
+    matches = bulk.match_lines([line for _, line in parsed], matcher) if parsed else []
+    for (given, line), match in zip(parsed, matches):
         card_id = match.best_guess
-        assert card_id is not None  # lines without one were refused above
+        if card_id is None or card_id not in catalog.cards:
+            guess = ""
+            if match.how == "close name":
+                names = sorted({catalog.cards[i].name for i in match.card_ids if i in catalog.cards})
+                guess = f" Did you mean {' or '.join(names)}?" if names else ""
+            problems.append((line.number, ImportProblem(given, line.text, f"This didn't match a card.{guess}")))
+            continue
         card = catalog.cards[card_id]
         target = given or default_section(card)
         # Under a "Main Deck:" header a Legend or rune can only be a mistake in the list's
         # headers; put it where it belongs rather than refuse the whole list.
         if target in ("main", "sideboard", "champion") and card.type in ("Legend", "Rune", "Battlefield"):
             target = default_section(card)
-        rows = deck.setdefault(target, {})
-        rows[card_id] = rows.get(card_id, 0) + line.quantity
-    choose_champion(deck, catalog)
-    return deck
+        if target == "extra_legend" and card.type != "Legend":
+            target = default_section(card)
+        read.add(target, card_id, line.quantity)
+    read.problems = [problem for _, problem in sorted(problems, key=lambda p: p[0])]
+    return read
+
+
+def choose_extra_legends(deck: dict[str, dict[str, int]], catalog: DeckCatalog) -> None:
+    """A Neeko deck's list without an "Extra Legends:" header has all its Legends together:
+    the first is the starting Legend, the others are Neeko's extra Legends (one copy each)."""
+    legends = deck.get("legend", {})
+    if deck.get("extra_legend") or len(legends) < 2 or not has_neeko(deck, catalog.cards):
+        return
+    first, *others = list(legends)
+    deck["legend"] = {first: 1}
+    deck["extra_legend"] = {card_id: 1 for card_id in others}
 
 
 def choose_champion(deck: dict[str, dict[str, int]], catalog: DeckCatalog) -> None:

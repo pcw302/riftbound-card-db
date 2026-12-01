@@ -422,7 +422,7 @@ def test_deck_of_another_user_and_bad_input(deck_data_dir: Path, tmp_path: Path,
     assert run(deck_data_dir, "deck", "show", "--user", "me") == 1
     assert "by its number" in capsys.readouterr().err
     assert run(deck_data_dir, "deck", "import", write_list(tmp_path, "2 Fury Brawlr\n", "bad.txt"), "--user", "me") == 1
-    assert "did you mean Fury Brawler?" in capsys.readouterr().err
+    assert "Did you mean Fury Brawler?" in capsys.readouterr().err  # nothing readable: refused
 
 
 def test_deck_bans_checks_every_name(deck_data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:

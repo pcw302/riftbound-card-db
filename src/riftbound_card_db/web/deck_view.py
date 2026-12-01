@@ -13,15 +13,15 @@ from riftbound_card_db.collection.decks import SavedDeck
 from riftbound_card_db.decks.banned import BanList, load_banned
 from riftbound_card_db.decks.cards import DeckCatalog, load_deck_catalog
 from riftbound_card_db.decks.rules import (
-    BATTLEFIELD_COUNT, MAIN_DECK_SIZE, MAX_SIDEBOARD, RUNE_COUNT, SECTION_LABELS, SECTIONS,
-    DeckCard, Problem, check_deck, count, is_banned,
+    BATTLEFIELD_COUNT, EXTRA_LEGEND_COUNT, MAIN_DECK_SIZE, MAX_SIDEBOARD, RUNE_COUNT, SECTION_LABELS, SECTIONS,
+    DeckCard, Problem, check_deck, count, has_neeko, is_banned,
 )
 from riftbound_card_db.decks.summary import DeckStats, DeckSummary, NameRow, cheapest_prices, deck_stats, summarise
 from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.web import collection_view as view
 
 # What each section's counter shows: "38/40". The main deck counts the Chosen Champion too.
-TARGETS = {"main": MAIN_DECK_SIZE, "battlefield": BATTLEFIELD_COUNT, "rune": RUNE_COUNT, "sideboard": MAX_SIDEBOARD}
+TARGETS = {"extra_legend": EXTRA_LEGEND_COUNT, "main": MAIN_DECK_SIZE, "battlefield": BATTLEFIELD_COUNT, "rune": RUNE_COUNT, "sideboard": MAX_SIDEBOARD}
 
 
 def picture_url(paths: DataPaths, card: CardInfo) -> str | None:
@@ -67,10 +67,14 @@ class DeckPage:
     stats: DeckStats
     legend: DeckRow | None
     ban_list: BanList
+    neeko: bool  # Neeko, Blending In is in the deck: it needs extra Legends
 
     @property
     def legal(self) -> bool:
         return not self.problems
+
+    def section(self, key: str) -> DeckSection | None:
+        return next((s for s in self.sections if s.key == key), None)
 
 
 def deck_page(paths: DataPaths, con: sqlite3.Connection, viewer_id: int, deck: SavedDeck,
@@ -84,8 +88,11 @@ def deck_page(paths: DataPaths, con: sqlite3.Connection, viewer_id: int, deck: S
     summary = summarise(deck.cards, catalog, owned, cheapest_prices(paths.catalog_db, paths.prices_db, catalog, names))
     infos = card_details(paths.catalog_db, deck.card_ids())
 
+    neeko = has_neeko(deck.cards, catalog.cards)
     sections = []
     for key in SECTIONS:
+        if key == "extra_legend" and not neeko and not deck.cards.get(key):
+            continue  # only a Neeko deck has extra Legends (shown if left over, so they can be removed)
         rows = []
         for card_id, quantity in deck.cards.get(key, {}).items():
             info, deck_card = infos.get(card_id), catalog.cards.get(card_id)
@@ -99,7 +106,7 @@ def deck_page(paths: DataPaths, con: sqlite3.Connection, viewer_id: int, deck: S
                                     [p for p in problems if p.section == key]))
     legend_rows = sections[0].rows
     return DeckPage(deck, catalog, sections, problems, summary, deck_stats(deck.cards, catalog),
-                    legend_rows[0] if len(legend_rows) == 1 else None, ban_list)
+                    legend_rows[0] if len(legend_rows) == 1 else None, ban_list, neeko)
 
 
 @dataclass(frozen=True)

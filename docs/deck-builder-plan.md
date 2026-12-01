@@ -65,6 +65,17 @@ Simulator export (formats we'd have to reverse-engineer), likes, guides and matc
 
 Importing from other sites (deck codes, links) was added later: [deck-import-plan.md](deck-import-plan.md).
 
+**Added 2026-12-01 (asked for by the user):**
+- **Neeko decks.** "Neeko, Blending In" (RAD-167) says "If Neeko is in your deck, choose 3 different legends in addition to your starting legend. (Different means none match names.)"
+  - With Neeko in the main deck or sideboard, the deck's **Extra Legends** section must hold exactly 3 Legends with different names, none of them the starting Legend's (a community ruling).
+  - Without Neeko, the section must be empty.
+  - Extra Legends are outside the deck: they don't count towards the 40, copy limits or Domain Identity.
+  - A blog reports an errata to "up to 3". It isn't confirmed, and we follow the card (and the user): exactly 3.
+- **Builder search.**
+  - It always searches rules text too.
+  - A click on a card adds one copy where it goes: the main deck, the runes or the battlefields. A Legend becomes the Legend.
+  - Right-click (or press and hold on a phone) opens a menu: Add a playset (3), Add to sideboard, Make Chosen Champion (when valid), Add as extra Legend (Neeko decks), Card details.
+
 ## 3. Decisions (made while planning; change any of them by asking)
 
 1. **Ownership counts by name, not printing.** A deck needs "3 Jinx, Rebel"; any printing is
