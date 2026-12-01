@@ -26,7 +26,7 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
-from riftbound_card_db.admin import compare, jobs, schema, stats
+from riftbound_card_db.admin import compare, jobs, schema, stats, uploads
 from riftbound_card_db.collection import db
 from riftbound_card_db.admin.figures import FIGURES, SKIPPED_FILE
 from riftbound_card_db.errors import NotFound, PipelineError
@@ -153,6 +153,46 @@ def admin_page(
 def admin(request: Request, st: State, user: AdminUser, con: Database, installed: str | None = None,
           loaded: bool = False) -> Response:
     return admin_page(request, st, user, con, installed=installed, loaded=loaded)
+
+
+UPLOADS_SHOWN = 120  # newest uploads on the Users page; older ones stay on disk and in backups
+
+
+@router.get("/admin/users")
+def admin_users(request: Request, st: State, user: AdminUser, con: Database, uploader: int | None = None) -> Response:
+    """Who uses the app, and the photos kept from them (KEEP_UPLOADS=true). Read-only: it
+    changes nothing, so it's safe to open while the site is in use. uploader: a user id, to
+    show only that user's uploads."""
+    people = db.user_summaries(con)
+    names = {p.id: p.name for p in people}
+    kept = uploads.list_uploads(st.paths.uploads)
+    per_user: dict[int, int] = {}
+    last_upload: dict[int, str] = {}
+    for u in kept:  # newest first, so the first one seen per user is their latest
+        if u.user_id is not None:
+            per_user[u.user_id] = per_user.get(u.user_id, 0) + 1
+            last_upload.setdefault(u.user_id, u.uploaded_at)
+    shown = [u for u in kept if uploader is None or u.user_id == uploader]
+    saved = db.saved_photo_files(con)
+    return page(
+        request, "admin_users.html", user, active="admin",
+        people=people, names=names, per_user=per_user, last_upload=last_upload,
+        uploads=[(u, u.saved(saved)) for u in shown[:UPLOADS_SHOWN]], total=len(shown), all_total=len(kept),
+        uploader=uploader if uploader in names else None,
+        failed=sum(1 for u in kept if u.error is not None),
+        keep_uploads=st.config.keep_uploads,
+    )
+
+
+@router.get("/admin/uploads/{folder}/photo")
+def admin_upload_photo(folder: str, st: State, user: AdminUser) -> Response:
+    """The photo as it was uploaded (admins only, like the page: these are people's photos)."""
+    return FileResponse(uploads.upload_photo(st.paths.uploads, folder))
+
+
+@router.get("/admin/uploads/{folder}/thumb.jpg")
+def admin_upload_thumb(folder: str, st: State, user: AdminUser) -> Response:
+    return FileResponse(uploads.thumbnail(st.paths.uploads, st.paths.upload_thumbs, folder), media_type="image/jpeg")
 
 
 @router.post("/admin/jobs", dependencies=[SameOrigin])

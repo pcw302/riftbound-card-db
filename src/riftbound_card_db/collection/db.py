@@ -344,6 +344,46 @@ def scan_outcomes(con: sqlite3.Connection) -> list[ScanOutcome]:
 
 
 @dataclass(frozen=True)
+class UserSummary:
+    """One user as the admin's Users page shows them."""
+
+    id: int
+    name: str
+    email: str | None
+    is_admin: bool
+    created_at: str
+    copies: int  # every copy in their collection, both finishes
+    unique_cards: int  # different card ids
+    scans: int  # saved scans they made
+    last_scan: str | None  # when they last saved a scan
+
+
+def user_summaries(con: sqlite3.Connection) -> list[UserSummary]:
+    """Every user with counts of what they own and scanned, newest user first.
+
+    An admin aggregate read, like scan_outcomes: totals only, never which cards anyone
+    owns, so it has no per-user permission check. Only the admin Users page calls it, and
+    its caller (web/deps.py::AdminUser) must have checked is_admin. Counted with
+    subqueries rather than joins, so a user's cards and scans don't multiply each other."""
+    rows = con.execute(
+        "SELECT u.id, u.name, u.email, u.is_admin, u.created_at,"
+        " (SELECT coalesce(sum(quantity), 0) FROM collection_entries WHERE user_id = u.id),"
+        " (SELECT count(DISTINCT card_id) FROM collection_entries WHERE user_id = u.id),"
+        " (SELECT count(*) FROM scans WHERE scanned_by = u.id),"
+        " (SELECT max(scanned_at) FROM scans WHERE scanned_by = u.id)"
+        " FROM users u ORDER BY u.created_at DESC, u.id DESC"
+    )
+    return [UserSummary(int(i), str(name), email, bool(admin), str(created), int(copies), int(unique), int(scans), last)
+            for i, name, email, admin, created, copies, unique, scans, last in rows]
+
+
+def saved_photo_files(con: sqlite3.Connection) -> set[str]:
+    """The stored photo file names of every saved scan (sha256 + suffix). Admin read: lets
+    the Users page say which kept uploads were saved as a scan."""
+    return {str(name) for (name,) in con.execute("SELECT DISTINCT photo_file FROM scans")}
+
+
+@dataclass(frozen=True)
 class ConfirmedScanCard:
     """One scanned card the person confirmed, with where it was in the stored photo.
     (Named apart from ScanCardRecord, which is what save_scan takes in.)"""

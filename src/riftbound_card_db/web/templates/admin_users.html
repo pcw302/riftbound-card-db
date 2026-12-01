@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Users · Admin · Riftdex{% endblock %}
+{% macro when(t) %}{{ t[:16]|replace("T", " ") if t else "—" }}{% endmacro %}
+{% block body %}
+<main class="container stack">
+  <p class="small"><a href="/admin">← Admin</a></p>
+  <h1>Users and uploads</h1>
+
+  <section class="panel admin-box" aria-label="Users">
+    <h2>Users ({{ people|length }})</h2>
+    <p class="small muted">Times are UTC. Uploads are photos kept while <code>KEEP_UPLOADS=true</code>; scans are the ones people saved.</p>
+    <div class="admin-scroll">
+      <table class="admin-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Copies</th><th>Cards</th><th>Scans</th><th>Uploads</th><th>Last active</th></tr></thead>
+        <tbody>
+          {% for p in people %}
+          {% set last = [p.last_scan or "", last_upload.get(p.id, "")]|max %}
+          <tr>
+            <td><b>{{ p.name }}</b>{% if p.is_admin %} <span class="badge ok">admin</span>{% endif %}</td>
+            <td>{{ p.email or "—" }}</td>
+            <td>{{ p.created_at[:10] }}</td>
+            <td>{{ p.copies }}</td>
+            <td>{{ p.unique_cards }}</td>
+            <td>{{ p.scans }}</td>
+            <td>{% if per_user.get(p.id) %}<a href="/admin/users?uploader={{ p.id }}#uploads">{{ per_user[p.id] }}</a>{% else %}0{% endif %}</td>
+            <td>{{ when(last) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel admin-box" aria-label="Uploads" id="uploads">
+    <h2>Uploads{% if uploader is not none %} by {{ names[uploader] }}{% endif %} ({{ total }})</h2>
+    {% if not keep_uploads %}<p><span class="badge warn">Off</span> <code>KEEP_UPLOADS</code> is false, so new photos aren't kept. Those below were kept earlier.</p>{% endif %}
+    {% if uploader is not none %}<p class="small"><a href="/admin/users#uploads">Show everyone's</a></p>
+    {% else %}<p class="small muted">{{ all_total }} kept, {{ failed }} with an error (most often no card found). Click a photo to open it full size.</p>{% endif %}
+    {% if uploads %}
+    {% if total > uploads|length %}<p class="small muted">Showing the newest {{ uploads|length }}. The rest are in <code>data/uploads/</code> and the backups.</p>{% endif %}
+    <div class="upload-grid">
+      {% for u, saved in uploads %}
+      <figure class="upload">
+        {% if u.photo_file %}<a href="/admin/uploads/{{ u.folder }}/photo" target="_blank" rel="noopener">
+          <img src="/admin/uploads/{{ u.folder }}/thumb.jpg" alt="Photo uploaded {{ when(u.uploaded_at) }}" loading="lazy"></a>
+        {% else %}<div class="upload-missing small muted">No photo</div>{% endif %}
+        <figcaption class="small">
+          <b>{{ names.get(u.user_id, "unknown user") }}</b> · {{ when(u.uploaded_at) }}<br>
+          {% if u.error %}<span class="badge warn">{{ u.error }}</span>
+          {% else %}{{ u.cards_found }} card{{ "s" if u.cards_found != 1 else "" }} found{% endif %}
+          {% if saved %}<span class="badge ok">saved</span>{% endif %}
+        </figcaption>
+      </figure>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted">No uploads kept yet.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

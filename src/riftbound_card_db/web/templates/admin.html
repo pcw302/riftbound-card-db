@@ -8,6 +8,7 @@
 {% block body %}
 <main class="container stack">
   <h1>Admin</h1>
+  <p><a class="btn" href="/admin/users">Users and uploads</a></p>
   {% if error %}<div class="panel error-box" role="alert"><p style="margin:0">{{ error }}</p></div>{% endif %}
   {% if installed_file %}<div class="banner added" role="status"><span class="small">New model installed{% if loaded %} and loaded{% endif %}.
     Commit models/{{ installed_file }} with these numbers in the message (CLAUDE.md).</span></div>{% endif %}

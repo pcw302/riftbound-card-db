@@ -38,6 +38,8 @@ data/admin_jobs/
 data/figures/
 data/backups/
 data/logs/
+data/uploads/
+data/upload_thumbs/
 data/pending_imports/
 .superpowers/
 

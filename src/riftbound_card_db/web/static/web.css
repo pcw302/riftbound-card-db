@@ -411,3 +411,12 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .schema-arrow { fill: var(--text-muted); }
 .schema-key { white-space: nowrap; margin-left: var(--space-2); }
 .schema-key svg { vertical-align: middle; }
+
+/* Admin Users page: a wide table scrolls sideways on a phone instead of squashing; uploads are a grid of thumbnails. */
+.admin-scroll { overflow-x: auto; }
+.admin-scroll .admin-table td { white-space: nowrap; }
+.upload-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--space-3); }
+.upload { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.upload img, .upload-missing { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface-2); }
+.upload-missing { display: grid; place-items: center; }
+.upload .badge { white-space: normal; }

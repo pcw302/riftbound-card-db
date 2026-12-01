@@ -40,6 +40,7 @@ class DataPaths:
         self.scans = root / "scans"  # photos of saved scans
         self.pending_scans = root / "pending_scans"  # web scans waiting for review
         self.uploads = root / "uploads"  # every photo sent to /scan, while KEEP_UPLOADS=true (web/uploads.py)
+        self.upload_thumbs = root / "upload_thumbs"  # small JPEGs of uploads for the admin Users page
         self.pending_imports = root / "pending_imports"  # bulk-add lists waiting for review
         self.identify_result = root / "identify_result.jpg"
         # Benchmarks and training
