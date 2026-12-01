@@ -24,10 +24,12 @@ So the right shape is **one small Linux VM with 2–4 GB RAM and a disk**, runni
 
 **Set up so far (2026-11-28):** Tailscale 1.104.7 in WSL (a systemd service, starts with WSL), machine `riftdex`, tailnet `tailfeaf7c`, HTTPS certificates on, and Funnel on with `tailscale funnel --bg 8000`. The address is **`https://riftdex.tailfeaf7c.ts.net`**, which was reached from the internet with a test server. Next: Google sign-in (step 4).
 
+**Moved to the desktop PC (2026-11-30):** the laptop ran `backup`, `tailscale funnel reset` and `sudo tailscale logout` (freeing the name `riftdex`); the desktop PC installed Tailscale (steps 1 and 3, same account, hostname `riftdex`), took the laptop's `collection.db` from the backup, and copied the laptop's `.env` (Google keys, `PUBLIC_URL`, `OPEN_SIGNUP=true`). Because the name stayed `riftdex`, the address and Google's redirect URI didn't change. To move it again, do the same: only one machine can hold the name and the collections.
+
 Still to decide (suggestions in brackets):
 - Who can sign in: the app is now invite-only by default (see below). Google's consent screen can also stay in **Testing** mode, which limits sign-in to listed test users. [both]
 - When it's up: started by hand for demos, or always on as systemd services with Windows sleep off. [by hand first]
-- Which computer hosts it: only one can, because `data/collection.db` is per machine. [the main machine]
+- Which computer hosts it: only one can, because `data/collection.db` is per machine. [decided: the desktop PC `PW-PC-2020`, since 2026-11-30]
 - The machine and tailnet names, which become the address. Pick them once: changing them means editing `.env` and Google's redirect URI again.
 
 ## Setting it up (Tailscale Funnel on WSL)
