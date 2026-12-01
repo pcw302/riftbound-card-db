@@ -22,7 +22,13 @@ runes). Each line is read and matched exactly like bulk add (collection/bulk.py)
 already understands "3x Name", "Name x3" and set codes like "OGN-202". A line that isn't an
 exact card stops the whole import, with every such line listed, so a deck is never saved
 missing cards nobody noticed.
+
+Tabletop Simulator lists (from Piltover Archive's TTS export) are also read: one line of card
+codes, one per copy, each with a "-1" ending: "OGN-265-1 OGN-246-1 OGN-246-1".
 """
+
+import re
+
 
 from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.collection import bulk
@@ -43,6 +49,24 @@ IMPORT_HEADERS = {
     "sideboard": "sideboard", "side": "sideboard",
 }
 SHOWN_PROBLEMS = 10  # bad lines listed in the message; more are counted
+# One copy in a Tabletop Simulator list: set, number (R01 rune, SP1 special), variant, "-1".
+TTS_CARD = re.compile(r"^([a-z]{3})-((?:r|sp)?\d{1,3})([ab*s]?)-\d+$", re.IGNORECASE)
+
+
+def tts_lines(text: str, number: int) -> list[bulk.Line] | None:
+    """A Tabletop Simulator line as one bulk.Line per card code, or None if it isn't one."""
+    words = text.split()
+    found = [TTS_CARD.match(word) for word in words]
+    if not words or not all(found):
+        return None
+    counts: dict[tuple[str, str], int] = {}
+    for match in found:
+        assert match is not None
+        variant = "*" if match.group(3).lower() == "s" else match.group(3).lower()  # "s" = our signed "*"
+        key = (match.group(1).upper(), match.group(2) + variant)
+        counts[key] = counts.get(key, 0) + 1
+    return [bulk.Line(number, f"{set_code}-{card_number}", copies, "normal", set_code=set_code, card_number=card_number)
+            for (set_code, card_number), copies in counts.items()]
 
 
 def export_text(deck: DeckList, catalog: DeckCatalog) -> str:
@@ -81,6 +105,9 @@ def import_text(text: str, matcher: CardMatcher, catalog: DeckCatalog) -> dict[s
         header = header_section(stripped)
         if header is not None:
             section = header
+            continue
+        if (codes := tts_lines(stripped, number)) is not None:
+            lines += [(section, line) for line in codes]
             continue
         lines.append((section, bulk.read_line(stripped, number)))
     bulk.check_line_count(len(lines))

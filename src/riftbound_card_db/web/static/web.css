@@ -453,6 +453,10 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .deck-new textarea, .decklist { width: 100%; font: var(--fs-sm) var(--font-mono); background: var(--surface-2); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-3); }
 .deck-new .panel + .panel { margin-top: var(--space-5); }
+.import-kinds { margin: 0 0 var(--space-3); padding-left: 1.2em; display: grid; gap: var(--space-1); }
+.import-kinds code { overflow-wrap: anywhere; }
+.deck-code { display: flex; gap: var(--space-2); }
+.deck-code input { flex: 1; min-width: 0; font: var(--fs-sm) var(--font-mono); }
 
 /* The builder: search beside the deck on a wide screen; the deck below on a phone. */
 .builder-layout { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); margin-top: var(--space-4); }
@@ -503,6 +507,7 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .curve-bar .curve-fill { align-self: end; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 0; }
 .deck-view-layout { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); margin-bottom: var(--space-5); }
 @media (min-width: 768px) { .deck-view-layout:has(.deck-legend) { grid-template-columns: 14rem minmax(0, 1fr); align-items: start; } }
+.deck-page > .panel + .panel { margin-top: var(--space-5); }
 .deck-legend { margin: 0; }
 .deck-legend img { width: 100%; max-width: 14rem; border-radius: var(--radius-md); display: block; }
 .delete-deck { margin-top: var(--space-5); }

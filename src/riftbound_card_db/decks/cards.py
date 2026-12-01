@@ -5,7 +5,7 @@ catalog.db changes, like the Cards page's list (browse._ALL_CARDS): the builder 
 up on every + / −, and dictionary lookups are much quicker than a query each time.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from riftbound_card_db.catalog import browse
@@ -18,6 +18,7 @@ from riftbound_card_db.decks.rules import DeckCard, champion_part
 class DeckCatalog:
     cards: dict[str, DeckCard]  # {card id: DeckCard}, every card in the catalog
     champion_names: frozenset[str]  # champion_part() of every Champion unit (rules.check_deck)
+    riftbound_ids: dict[str, str] = field(default_factory=dict)  # {card id: "ven-084a-166"}, for deck codes
 
 
 # {(path, modification time, size): DeckCatalog}; only the newest is kept.
@@ -46,6 +47,7 @@ def _read(catalog_db: Path) -> DeckCatalog:
     con = open_catalog(catalog_db)
     try:
         rows = con.execute("SELECT id, type, supertype, energy FROM cards").fetchall()
+        riftbound_ids = dict(con.execute("SELECT id, riftbound_id FROM cards"))
         domains: dict[str, list[str]] = {}
         for card_id, domain in con.execute("SELECT card_id, domain FROM card_domains ORDER BY card_id, domain"):
             domains.setdefault(card_id, []).append(domain)
@@ -61,7 +63,7 @@ def _read(catalog_db: Path) -> DeckCatalog:
     }
     champions = frozenset(champion_part(c.name) for c in cards.values()
                           if c.type == "Unit" and c.supertype == "Champion")
-    return DeckCatalog(cards, champions)
+    return DeckCatalog(cards, champions, riftbound_ids)
 
 
 def one_per_name(found: list[browse.CatalogCard], catalog: DeckCatalog) -> list[browse.CatalogCard]:

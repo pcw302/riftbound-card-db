@@ -3,7 +3,9 @@
     deck list --user U              your decks, legal or not, and what finishing each costs you
     deck show ID --user U           one deck: cards, owned / missing, problems
     deck import FILE --user U       save a decklist file as a new deck (--name)
+    deck import CODE|LINK --user U  ... or a deck code, or a Piltover Archive deck link
     deck export ID --user U         print a deck as a decklist
+    deck code ID --user U           print a deck's deck code (for other deck sites)
     deck bans --user U              the ban list, checked against the catalog
 """
 
@@ -16,7 +18,10 @@ from riftbound_card_db.decks.banned import check_names, load_banned
 from riftbound_card_db.decks.cards import load_deck_catalog
 from riftbound_card_db.decks.rules import SECTION_LABELS, SECTIONS, check_deck
 from riftbound_card_db.decks.summary import cheapest_prices, summarise
-from riftbound_card_db.decks.text import export_text, import_text
+from riftbound_card_db.decks import links
+from riftbound_card_db.decks.code import deck_code, looks_like_code
+from riftbound_card_db.decks.importing import read_deck
+from riftbound_card_db.decks.text import export_text
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.paths import DataPaths
 
@@ -59,21 +64,28 @@ def cmd_deck(args: argparse.Namespace, paths: DataPaths) -> None:
 
     if args.action == "import":
         if args.target is None:
-            raise PipelineError("Say which file to import.", "Run `deck import LIST.txt --user U`.")
+            raise PipelineError("Say what to import.", "Run `deck import LIST.txt --user U` (or a deck code, or a deck link).")
         path = Path(args.target)
-        if not path.is_file():
-            raise PipelineError(f"{path} does not exist.", "Check the file name.")
-        cards = import_text(path.read_text(encoding="utf-8"), CardMatcher(paths.catalog_db), catalog)
-        deck_id = decks.create_deck(con, user, args.name or path.stem, catalog, cards)
-        print(f"Saved deck {deck_id} ({args.name or path.stem}). See it with `deck show {deck_id} --user {args.user}`.")
+        if not path.is_file() and not looks_like_code(args.target) and not links.looks_like_link(args.target):
+            raise PipelineError(f"{path} does not exist, and it isn't a deck code or link.", "Check the file name.")
+        text = path.read_text(encoding="utf-8") if path.is_file() else args.target
+        imported = read_deck(text, CardMatcher(paths.catalog_db), catalog, fetch=links.download)
+        legend = next(iter(imported.cards.get("legend", {})), None)
+        name = args.name or (path.stem if path.is_file() else
+                             f"{catalog.cards[legend].name} deck"[:decks.NAME_LIMIT] if legend else "Imported deck")
+        deck_id = decks.create_deck(con, user, name, catalog, imported.cards)
+        print(f"Saved deck {deck_id} ({name}) from a {imported.source}. See it with `deck show {deck_id} --user {args.user}`.")
         return
 
-    # show and export need a deck id
+    # show, export and code need a deck id
     if args.target is None or not args.target.isdigit():
         raise PipelineError("Say which deck, by its number.", "Find the numbers with `deck list --user U`.")
     deck = decks.get_deck(con, user, int(args.target))
     if args.action == "export":
         print(export_text(deck.cards, catalog), end="")
+        return
+    if args.action == "code":
+        print(deck_code(deck.cards, catalog))
         return
 
     owned = db.collection(con, user, user)

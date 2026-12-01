@@ -135,10 +135,11 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-price", type=float, default=None, help="price line in dollars (default: $10)")
 
     p = sub.add_parser("deck", help="saved decks: list, show, import or export one, or check the ban list")
-    p.add_argument("action", choices=["list", "show", "import", "export", "bans"])
-    p.add_argument("target", nargs="?", help="show/export: the deck's number; import: the decklist file")
+    p.add_argument("action", choices=["list", "show", "import", "export", "code", "bans"])
+    p.add_argument("target", nargs="?",
+                   help="show/export/code: the deck's number; import: a decklist file, a deck code or a Piltover Archive link")
     p.add_argument("--user", required=True, help="whose decks (required)")
-    p.add_argument("--name", help="import: the new deck's name (default: the file name)")
+    p.add_argument("--name", help="import: the new deck's name (default: the file name, or the Legend's)")
 
     p = sub.add_parser("import", help="add a list of cards (.txt, one per line, or .csv) to a collection")
     p.add_argument("file", help="the list: lines like '3x Jinx - Loose Cannon' or 'OGN-202 foil', or a CSV export")

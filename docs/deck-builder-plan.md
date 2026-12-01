@@ -63,6 +63,8 @@ collectors: owned/missing per card and the price of the missing cards, for your 
 and for anyone's public deck. **What we leave out (for now):** deck codes and Tabletop
 Simulator export (formats we'd have to reverse-engineer), likes, guides and matchups.
 
+Importing from other sites (deck codes, links) was added later: [deck-import-plan.md](deck-import-plan.md).
+
 ## 3. Decisions (made while planning; change any of them by asking)
 
 1. **Ownership counts by name, not printing.** A deck needs "3 Jinx, Rebel"; any printing is

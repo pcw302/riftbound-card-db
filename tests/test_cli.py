@@ -430,3 +430,19 @@ def test_deck_bans_checks_every_name(deck_data_dir: Path, capsys: pytest.Capture
     assert run(deck_data_dir, "deck", "bans", "--user", "me") == 1
     error = capsys.readouterr().err
     assert "21 banned name(s) match no card in the catalog" in error and "Reaver's Row" not in error
+
+
+def test_deck_code_out_and_back_in(deck_data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str],
+                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    from riftbound_card_db.decks import code
+
+    monkeypatch.setitem(code.SET_NUMBERS, "TST", 9)  # the test cards' set, so they fit in a code
+    run(deck_data_dir, "deck", "import", write_list(tmp_path, "1 Jinx - Loose Cannon\n3 Jinx - Rebel\n"), "--user", "me")
+    capsys.readouterr()
+    assert run(deck_data_dir, "deck", "code", "1", "--user", "me") == 0
+    deck_code = capsys.readouterr().out.strip()
+    assert code.decode(deck_code).champion == "TST-002"
+    assert run(deck_data_dir, "deck", "import", deck_code, "--user", "me") == 0
+    assert "Saved deck 2 (Jinx - Loose Cannon deck) from a deck code." in capsys.readouterr().out
+    assert run(deck_data_dir, "deck", "import", "missing.txt", "--user", "me") == 1
+    assert "missing.txt does not exist, and it isn't a deck code or link." in capsys.readouterr().err

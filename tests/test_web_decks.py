@@ -150,3 +150,31 @@ def test_cross_site_post_is_refused(alex: TestClient) -> None:
     deck_id = new_deck(alex)
     response = alex.post(f"/decks/{deck_id}/delete", headers={"Origin": "https://evil.example"})
     assert response.status_code == 403
+
+
+def test_import_a_deck_code_or_a_link_and_copy_the_code(alex: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from riftbound_card_db.decks import code, links
+
+    monkeypatch.setitem(code.SET_NUMBERS, "TST", 9)  # the test cards' set, so they fit in a code
+    deck_code = code.encode({"TST-001": 1, "TST-002": 3, "TST-007": 3, "TST-010": 6, "TST-011": 6}, {"TST-008": 2}, "TST-002")
+    response = alex.post("/decks/import", data={"text": deck_code, "name": ""}, follow_redirects=False)
+    assert response.status_code == 303
+    deck_id = int(response.headers["location"].split("/")[2])
+    view = alex.get(f"/decks/{deck_id}").text
+    assert f'value="{deck_code}"' in view  # the deck page gives the same code back
+    assert "Jinx - Loose Cannon deck" in view
+
+    asked: list[str] = []
+
+    def fake_piltover(url: str) -> str:
+        asked.append(url)
+        return f'<a href="/deckbuilder?code={deck_code}">Build</a>'
+
+    monkeypatch.setattr(links, "download", fake_piltover)
+    link = "https://piltoverarchive.com/decks/view/4884f2cd-e47e-41cf-b705-7df1417259a2"
+    assert alex.post("/decks/import", data={"text": link, "name": "From PA"}, follow_redirects=False).status_code == 303
+    assert asked == [link] and "From PA" in alex.get("/decks").text
+
+    refused = alex.post("/decks/import", data={"text": "https://riftbound.gg/decks/x", "name": ""})
+    assert refused.status_code == 400 and "We can&#39;t read deck links from Riftbound.gg" in refused.text
+    assert "https://riftbound.gg/decks/x" in refused.text  # the box keeps what was pasted

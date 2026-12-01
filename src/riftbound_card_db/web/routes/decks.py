@@ -23,7 +23,10 @@ from riftbound_card_db.collection import db, decks
 from riftbound_card_db.decks.cards import basic_runes, load_deck_catalog, one_per_name
 from riftbound_card_db.decks.rules import DECK_CARD_TYPES, champion_tags, default_section, fits_domains, has_tag, is_banned
 from riftbound_card_db.decks.summary import owned_by_name, split_runes
-from riftbound_card_db.decks.text import export_text, import_text
+from riftbound_card_db.decks import links
+from riftbound_card_db.decks.code import deck_code
+from riftbound_card_db.decks.importing import read_deck
+from riftbound_card_db.decks.text import export_text
 from riftbound_card_db.errors import NotFound, PermissionDenied, PipelineError
 from riftbound_card_db.web import deck_view
 from riftbound_card_db.web.deps import AppState, Database, SameOrigin, SignedIn, State, User, page, templates
@@ -98,9 +101,11 @@ def deck_create(request: Request, st: State, user: SignedIn, con: Database,
 @router.post("/import", dependencies=[SameOrigin])
 def deck_import(request: Request, st: State, user: SignedIn, con: Database,
                 text: Annotated[str, Form()], name: Annotated[str, Form()] = "") -> Response:
+    """A deck from a pasted deck code, Piltover Archive link or list (decks/importing.py)."""
     catalog = load_deck_catalog(st.paths.catalog_db)
     try:
-        cards = import_text(text, CardMatcher(st.paths.catalog_db), catalog)
+        # links.download is looked up here, at call time, so a test can swap in a fake site.
+        cards = read_deck(text, CardMatcher(st.paths.catalog_db), catalog, fetch=links.download).cards
         legend = next(iter(cards.get("legend", {})), None)
         default = f"{catalog.cards[legend].name} deck"[:decks.NAME_LIMIT] if legend else "Imported deck"
         deck_id = decks.create_deck(con, user.id, name.strip() or default, catalog, cards)
@@ -116,8 +121,12 @@ def deck_import(request: Request, st: State, user: SignedIn, con: Database,
 def deck_show(request: Request, deck_id: int, st: State, user: SignedIn, con: Database) -> Response:
     deck = decks.get_deck(con, user.id, deck_id)
     dp = deck_view.deck_page(st.paths, con, user.id, deck)
+    try:
+        code, code_error = deck_code(deck.cards, dp.catalog), None
+    except PipelineError as exc:  # a card no deck code can hold, or an empty deck
+        code, code_error = None, f"{exc.message} {exc.fix}"
     return page(request, "deck.html", user, active="decks", dp=dp, export=export_text(deck.cards, dp.catalog),
-                mine=deck.owner_id == user.id)
+                code=code, code_error=code_error, mine=deck.owner_id == user.id)
 
 
 @router.get("/{deck_id}/export.txt")
