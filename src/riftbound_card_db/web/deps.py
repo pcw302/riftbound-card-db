@@ -212,7 +212,23 @@ def money(amount: float | None) -> str:
     return "no price" if amount is None else f"${amount:,.2f}"
 
 
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+def static_url(path: str) -> str:
+    """/static/<path>?v=<when the file last changed>. A changed stylesheet gets a new address, so
+    a browser can't keep using its old copy after an update. (2026-12-01: /static is sent without
+    cache headers, so browsers reused an old web.css without the builder's card-menu styles and
+    the right-click menu closed as soon as it opened.)"""
+    try:
+        version = (STATIC_DIR / path).stat().st_mtime_ns
+    except OSError:
+        version = 0  # a missing file 404s as before
+    return f"/static/{path}?v={version}"
+
+
 templates.env.globals["avatar_colour"] = avatar_colour
+templates.env.globals["static_url"] = static_url
 templates.env.filters["money"] = money
 
 

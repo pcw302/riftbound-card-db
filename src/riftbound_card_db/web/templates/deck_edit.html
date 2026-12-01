@@ -153,6 +153,7 @@
   // The card menu: right-click (or the keyboard's menu key) on a card, or press and hold on a phone.
   const menu = document.getElementById("card-menu");
   let menuCard = null;  // the card form the menu is for
+  let openedAt = 0;  // the page's scroll position when the menu opened
   function openMenu(card, x, y) {
     menuCard = card;
     document.getElementById("card-menu-title").textContent = card.dataset.name;
@@ -161,11 +162,13 @@
       item.hidden = card.dataset[item.dataset.when] !== "1";
     }
     menu.hidden = false;
+    openedAt = window.scrollY;
     // Keep it on the screen.
     const width = menu.offsetWidth, height = menu.offsetHeight;
     menu.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + "px";
     menu.style.top = Math.max(8, Math.min(y, window.innerHeight - height - 8)) + "px";
-    (menu.querySelector("button:not([hidden])") || menu.querySelector("a")).focus();
+    // preventScroll: moving the focus must never scroll the page (that used to close the menu at once).
+    (menu.querySelector("button:not([hidden])") || menu.querySelector("a")).focus({ preventScroll: true });
   }
   function closeMenu() { menu.hidden = true; menuCard = null; }
   document.addEventListener("contextmenu", (event) => {
@@ -206,6 +209,8 @@
     send(card, data);
   });
   document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !menu.hidden) closeMenu(); });
-  window.addEventListener("scroll", () => { if (!menu.hidden) closeMenu(); }, { passive: true });
+  // Close it when the person scrolls away (the card moves, the menu wouldn't), not on a small nudge.
+  window.addEventListener("scroll", () => { if (!menu.hidden && Math.abs(window.scrollY - openedAt) > 40) closeMenu(); },
+                          { passive: true });
 </script>
 {% endblock %}

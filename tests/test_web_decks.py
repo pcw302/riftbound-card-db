@@ -253,3 +253,12 @@ def test_the_import_box_opens_from_the_top_button(alex: TestClient) -> None:
     assert page.index("Import a deck") < page.index("Start from a Legend")  # the button is at the top
     assert '<details class="panel import-box" id="import" open>' in alex.get("/decks/new?import=1").text
     assert 'href="/decks/new?import=1#import"' in alex.get("/decks").text
+
+
+def test_stylesheets_have_versioned_addresses(alex: TestClient) -> None:
+    """A changed stylesheet gets a new address, so browsers can't keep an old copy (the builder's
+    card menu once closed at once because a cached web.css lacked its styles)."""
+    page = alex.get("/decks").text
+    found = re.search(r'href="/static/web\.css\?v=(\d+)"', page)
+    assert found and int(found.group(1)) > 0
+    assert alex.get(f"/static/web.css?v={found.group(1)}").status_code == 200
