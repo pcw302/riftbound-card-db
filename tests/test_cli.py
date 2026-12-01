@@ -380,3 +380,53 @@ def test_backup_to_a_folder_copies_new_photos(data_dir: Path, tmp_path: Path, ca
 def test_backup_without_a_database_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(tmp_path / "empty", "backup") == 1
     assert "no collection database" in capsys.readouterr().err
+
+
+@pytest.fixture
+def deck_data_dir(tmp_path: Path, deck_catalog_db: Path) -> Path:
+    """A data folder holding the deck test catalog (conftest DECK_CARDS); 'me' owns 2 Fury Rune."""
+    folder = tmp_path / "deck_data"
+    folder.mkdir()
+    (folder / "catalog.db").write_bytes(deck_catalog_db.read_bytes())
+    con = db.connect(folder / "collection.db")
+    me = db.user_id(con, "me")
+    db.add_cards(con, me, me, ["d10", "d10"], folder / "catalog.db")
+    con.close()
+    return folder
+
+
+def test_deck_import_list_show_export(deck_data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    decklist = write_list(tmp_path, "Legend:\n1 Jinx - Loose Cannon\nChampion:\n1 Jinx - Rebel\nRunes:\n6 Fury Rune\n6 Chaos Rune\n")
+    assert run(deck_data_dir, "deck", "import", decklist, "--user", "me", "--name", "Test deck") == 0
+    assert "Saved deck 1 (Test deck)" in capsys.readouterr().out
+
+    assert run(deck_data_dir, "deck", "list", "--user", "me") == 0
+    # No card in the test catalog has a price: say so, never "$0.00".
+    assert "   1  no       2/14   Test deck: $0.00 + 12 unpriced" in capsys.readouterr().out
+
+    assert run(deck_data_dir, "deck", "show", "1", "--user", "me") == 0
+    shown = capsys.readouterr().out
+    assert "  6 Fury Rune  [own 2/6: need 4 more, no price]" in shown
+    assert "The main deck has 1 of 40 cards (with the Chosen Champion); add 39." in shown
+
+    assert run(deck_data_dir, "deck", "export", "1", "--user", "me") == 0
+    assert capsys.readouterr().out.startswith("Legend:\n1 Jinx - Loose Cannon\n\nChampion:\n1 Jinx - Rebel\n")
+
+
+def test_deck_of_another_user_and_bad_input(deck_data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run(deck_data_dir, "user", "add", "alex")
+    run(deck_data_dir, "deck", "import", write_list(tmp_path, "1 Fury Brawler\n"), "--user", "me")
+    capsys.readouterr()
+    assert run(deck_data_dir, "deck", "show", "1", "--user", "alex") == 1  # private: as if it didn't exist
+    assert "There is no deck 1." in capsys.readouterr().err
+    assert run(deck_data_dir, "deck", "show", "--user", "me") == 1
+    assert "by its number" in capsys.readouterr().err
+    assert run(deck_data_dir, "deck", "import", write_list(tmp_path, "2 Fury Brawlr\n", "bad.txt"), "--user", "me") == 1
+    assert "did you mean Fury Brawler?" in capsys.readouterr().err
+
+
+def test_deck_bans_checks_every_name(deck_data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # The test catalog lacks almost every banned card, so the check fails and names them.
+    assert run(deck_data_dir, "deck", "bans", "--user", "me") == 1
+    error = capsys.readouterr().err
+    assert "21 banned name(s) match no card in the catalog" in error and "Reaver's Row" not in error

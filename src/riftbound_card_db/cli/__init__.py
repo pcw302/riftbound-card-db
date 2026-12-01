@@ -35,6 +35,7 @@ from riftbound_card_db.cli.collection import (
     cmd_share,
     cmd_user,
 )
+from riftbound_card_db.cli.decks import cmd_deck
 from riftbound_card_db.cli.vision import cmd_evaluate, cmd_evaluate_real, cmd_figures, cmd_train_detector, cmd_train_identifier
 from riftbound_card_db.cli.web import cmd_web
 from riftbound_card_db.collection import db
@@ -133,6 +134,12 @@ def make_parser() -> argparse.ArgumentParser:
     p.add_argument("--owner", help="show this user's key cards instead (needs permission)")
     p.add_argument("--min-price", type=float, default=None, help="price line in dollars (default: $10)")
 
+    p = sub.add_parser("deck", help="saved decks: list, show, import or export one, or check the ban list")
+    p.add_argument("action", choices=["list", "show", "import", "export", "bans"])
+    p.add_argument("target", nargs="?", help="show/export: the deck's number; import: the decklist file")
+    p.add_argument("--user", required=True, help="whose decks (required)")
+    p.add_argument("--name", help="import: the new deck's name (default: the file name)")
+
     p = sub.add_parser("import", help="add a list of cards (.txt, one per line, or .csv) to a collection")
     p.add_argument("file", help="the list: lines like '3x Jinx - Loose Cannon' or 'OGN-202 foil', or a CSV export")
     p.add_argument("--user", required=True, help="who is adding (required)")
@@ -210,6 +217,7 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, DataPaths], object]] = {
     "collection": cmd_collection,
     "import": cmd_import,
     "key-cards": cmd_key_cards,
+    "deck": cmd_deck,
     "remove": cmd_remove,
     "user": cmd_user,
     "share": cmd_share,
