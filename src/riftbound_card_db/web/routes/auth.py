@@ -24,6 +24,16 @@ def home(user: SignedIn) -> Response:
     return RedirectResponse("/collection", status_code=303)
 
 
+@router.get("/privacy")
+def privacy_notice(request: Request) -> Response:
+    return page(request, "privacy.html", None)
+
+
+@router.get("/terms")
+def terms_of_service(request: Request) -> Response:
+    return page(request, "terms.html", None)
+
+
 @router.get("/login")
 def login_page(request: Request, st: State) -> Response:
     if "user_id" in request.session or st.config.no_login_user is not None:

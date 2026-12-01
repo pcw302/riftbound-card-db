@@ -411,3 +411,6 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .schema-arrow { fill: var(--text-muted); }
 .schema-key { white-space: nowrap; margin-left: var(--space-2); }
 .schema-key svg { vertical-align: middle; }
+
+.policy { max-width: 72ch; }
+.policy article { margin-top: var(--space-4); }
