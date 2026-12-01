@@ -1,7 +1,10 @@
 """Scanning in the web app: upload, review, search, save. No AI models: the scanner runs the
 real scan_photo with the classic detector and a fake embedder on generated photos."""
 
+import dataclasses
+import hashlib
 import io
+import json
 import re
 import time
 from pathlib import Path
@@ -216,3 +219,40 @@ def test_finish_is_preset_and_can_be_changed(client: TestClient, tmp_path: Path)
     con = db.connect(tmp_path / "collection.db")
     alex = db.user_id(con, "alex")
     assert db.collection_finishes(con, alex, alex) == {"c1": {"foil": 1}, "c2": {"foil": 1}, "c3": {"normal": 1}}
+
+
+def keeping_client(tmp_path: Path, google: FakeGoogle, scanner: FakeScanner) -> TestClient:
+    config = dataclasses.replace(make_config(tmp_path), keep_uploads=True)
+    client = TestClient(create_app(config, login=google, scanner=scanner))
+    sign_in(client)
+    return client
+
+
+def test_uploads_are_not_kept_by_default(client: TestClient, tmp_path: Path) -> None:
+    upload(client, photo_of(COLOURS))
+    assert not (tmp_path / "uploads").exists()
+
+
+def test_keep_uploads_keeps_the_photo_and_what_was_found(tmp_path: Path, google: FakeGoogle, scanner: FakeScanner) -> None:
+    client = keeping_client(tmp_path, google, scanner)
+    data = photo_of(COLOURS)
+    upload(client, data)  # kept even though the review is never saved
+    [folder] = list((tmp_path / "uploads").iterdir())
+    assert (folder / "photo.jpg").read_bytes() == data
+    record = json.loads((folder / "upload.json").read_text())
+    assert record["outcome"] == "cards found" and record["error"] is None
+    assert record["photo_sha256"] == hashlib.sha256(data).hexdigest()
+    assert sorted(card["predicted_id"] for card in record["cards"]) == ["c1", "c2", "c3"]
+    assert all(len(card["corners"]) == 4 for card in record["cards"])
+
+
+def test_keep_uploads_keeps_photos_with_no_card(tmp_path: Path, google: FakeGoogle, scanner: FakeScanner) -> None:
+    client = keeping_client(tmp_path, google, scanner)
+    buffer = io.BytesIO()
+    Image.new("RGB", (800, 600), (230, 230, 230)).save(buffer, "PNG")  # an empty table
+    response = client.post("/scan", files={"photo": ("empty.png", buffer.getvalue(), "image/png")})
+    assert response.status_code == 400 and "No card was detected" in response.text  # the user still sees the error
+    [folder] = list((tmp_path / "uploads").iterdir())
+    record = json.loads((folder / "upload.json").read_text())
+    assert (folder / "photo.png").is_file()
+    assert record["outcome"] == "error" and "No card was detected" in record["error"] and record["cards"] == []

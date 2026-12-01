@@ -297,6 +297,22 @@ def test_open_signup_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, va
     assert load_config(tmp_path / ".env", tmp_path).open_signup is expected
 
 
+@pytest.mark.parametrize("line, expected", [("", False), ("KEEP_UPLOADS=true\n", True), ("KEEP_UPLOADS=false\n", False)])
+def test_keep_uploads_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str, expected: bool) -> None:
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PUBLIC_URL", "KEEP_UPLOADS"):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".env").write_text(f"GOOGLE_CLIENT_ID={CLIENT_ID}\nGOOGLE_CLIENT_SECRET=s\n{line}")
+    assert load_config(tmp_path / ".env", tmp_path).keep_uploads is expected
+
+
+def test_a_misspelt_keep_uploads_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PUBLIC_URL", "KEEP_UPLOADS"):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".env").write_text(f"GOOGLE_CLIENT_ID={CLIENT_ID}\nGOOGLE_CLIENT_SECRET=s\nKEEP_UPLOADS=ture\n")
+    with pytest.raises(PipelineError, match="KEEP_UPLOADS is 'ture'"):
+        load_config(tmp_path / ".env", tmp_path)
+
+
 def test_a_misspelt_open_signup_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PUBLIC_URL", "OPEN_SIGNUP"):
         monkeypatch.delenv(key, raising=False)

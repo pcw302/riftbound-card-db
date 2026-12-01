@@ -40,6 +40,10 @@ class WebConfig:
     # once an admin has linked it to a user with `user email`. True: any Google account that
     # signs in gets a new, empty user named after its email (before the @).
     open_signup: bool = False
+    # KEEP_UPLOADS in .env. True: every photo sent to /scan is kept in data/uploads/ with
+    # what the scanner found, for training later (web/uploads.py). Only for testers who
+    # know; False (the default) keeps only the photos of saved scans, as before.
+    keep_uploads: bool = False
 
     @property
     def paths(self) -> DataPaths:
@@ -81,18 +85,27 @@ def load_config(env_file: Path = ENV_FILE, data_dir: Path = DATA_DIR) -> WebConf
             "Use http://localhost:8000 on this computer, or an HTTPS tunnel address for phones (docs/google-login.md).",
         )
     check_google_keys(values["GOOGLE_CLIENT_ID"], values["GOOGLE_CLIENT_SECRET"])
-    open_signup = values.get("OPEN_SIGNUP", "false").strip().lower()
-    if open_signup not in ("true", "false"):
-        raise PipelineError(f"OPEN_SIGNUP is {open_signup!r}, but it can only be true or false.",
-                            "In .env, set OPEN_SIGNUP=false (invite-only, the default) or OPEN_SIGNUP=true.")
+    open_signup = true_or_false(values, "OPEN_SIGNUP", "invite-only")
+    keep_uploads = true_or_false(values, "KEEP_UPLOADS", "keep only the photos of saved scans")
     return WebConfig(
         google_client_id=values["GOOGLE_CLIENT_ID"],
         google_client_secret=values["GOOGLE_CLIENT_SECRET"],
         public_url=public_url,
         session_secret=session_secret(data_dir),
         data_dir=data_dir,
-        open_signup=open_signup == "true",
+        open_signup=open_signup,
+        keep_uploads=keep_uploads,
     )
+
+
+def true_or_false(values: dict[str, str], key: str, false_means: str) -> bool:
+    """A yes/no setting from .env, false when missing. Anything but true/false is refused,
+    so a typo like `ture` never quietly means false."""
+    value = values.get(key, "false").strip().lower()
+    if value not in ("true", "false"):
+        raise PipelineError(f"{key} is {value!r}, but it can only be true or false.",
+                            f"In .env, set {key}=false ({false_means}, the default) or {key}=true.")
+    return value == "true"
 
 
 def check_google_keys(client_id: str, client_secret: str) -> None:

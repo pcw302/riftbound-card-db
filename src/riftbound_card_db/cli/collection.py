@@ -19,6 +19,7 @@ from riftbound_card_db.collection.scan import (
     scan_photo,
 )
 from riftbound_card_db.errors import PipelineError
+from riftbound_card_db.files import copy_new_files
 from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.vision.embed import Embedder
 from riftbound_card_db.vision.index import load_index
@@ -312,3 +313,9 @@ def cmd_backup(args: argparse.Namespace, paths: DataPaths) -> None:
     print(f"Backed up the collections to {target}.")
     if args.to is None:
         print("It's on the same disk as the database; copy it somewhere else too, or use --to.")
+        return
+    # Photos only go to another folder (--to): a second copy on the same disk adds nothing.
+    # They are kept for training (saved scans, and every upload while KEEP_UPLOADS=true).
+    for name, folder in (("scans", paths.scans), ("uploads", paths.uploads)):
+        copied = copy_new_files(folder, args.to / name)
+        print(f"Copied {copied} new file(s) from {folder} to {args.to / name}.")

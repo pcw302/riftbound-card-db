@@ -13,6 +13,7 @@ from riftbound_card_db.collection.scan import decode_photo, store_photo
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.web import scanning
 from riftbound_card_db.web.deps import Database, SignedIn, State, page
+from riftbound_card_db.web.uploads import keep_upload
 
 router = APIRouter()
 # Phone photos are 3-8 MB; anything far bigger is not a photo of cards.
@@ -41,10 +42,18 @@ def scan_upload(photo: UploadFile, st: State, user: SignedIn, con: Database) -> 
     if len(data) > MAX_PHOTO_BYTES:
         raise PipelineError(f"The photo is over {MAX_PHOTO_BYTES // 2**20} MB.", "Use a normal phone photo (JPG, PNG or HEIC).")
     name = photo.filename or "the photo"
-    cards = st.scanner.scan(decode_photo(data, name))  # raises PipelineError with PHOTO_TIPS if none are found
+    suffix = Path(name).suffix or ".jpg"
+    try:
+        cards = st.scanner.scan(decode_photo(data, name))  # raises PipelineError with PHOTO_TIPS if none are found
+    except PipelineError as e:
+        if st.config.keep_uploads:  # failed photos are the most useful ones to train on
+            keep_upload(paths.uploads, user.id, data, suffix, None, e.message)
+        raise
+    if st.config.keep_uploads:
+        keep_upload(paths.uploads, user.id, data, suffix, cards)
     candidate_ids = [candidate.card.id for card in cards for candidate in card.candidates]
     prices = card_prices(paths.prices_db, paths.catalog_db, candidate_ids)
-    review = scanning.start_review(paths.pending_scans, user.id, owner, data, Path(name).suffix or ".jpg", cards, prices)
+    review = scanning.start_review(paths.pending_scans, user.id, owner, data, suffix, cards, prices)
     # Post/Redirect/Get: refreshing the review page shows it again instead of re-uploading.
     return RedirectResponse(f"/scans/{review.token}", status_code=303)
 

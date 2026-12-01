@@ -358,6 +358,25 @@ def test_backup_copies_the_collections(data_dir: Path, tmp_path: Path, capsys: p
     assert len(list((tmp_path / "elsewhere").glob("collection-*.db"))) == 1
 
 
+def test_backup_to_a_folder_copies_new_photos(data_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    run(data_dir, "user", "list")  # makes collection.db
+    (data_dir / "scans").mkdir()
+    (data_dir / "scans" / "abc.jpg").write_bytes(b"photo")
+    (data_dir / "scans" / "half.tmp").write_bytes(b"unfinished")  # skipped
+    (data_dir / "uploads" / "20261201T000000Z-abc").mkdir(parents=True)
+    (data_dir / "uploads" / "20261201T000000Z-abc" / "upload.json").write_text("{}")
+    elsewhere = tmp_path / "elsewhere"
+    assert run(data_dir, "backup", "--to", str(elsewhere)) == 0
+    assert (elsewhere / "scans" / "abc.jpg").read_bytes() == b"photo"
+    assert not (elsewhere / "scans" / "half.tmp").exists()
+    assert (elsewhere / "uploads" / "20261201T000000Z-abc" / "upload.json").is_file()
+    capsys.readouterr()
+    assert run(data_dir, "backup", "--to", str(elsewhere)) == 0  # the next backup copies only what's new
+    assert "Copied 0 new file(s)" in capsys.readouterr().out
+    assert run(data_dir, "backup") == 0  # to data/backups/: photos stay put (same disk)
+    assert not (data_dir / "backups" / "scans").exists()
+
+
 def test_backup_without_a_database_says_so(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(tmp_path / "empty", "backup") == 1
     assert "no collection database" in capsys.readouterr().err

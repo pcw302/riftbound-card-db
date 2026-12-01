@@ -81,7 +81,7 @@ The files are in `deploy/`; both use this machine's paths (`/home/pw1927`, the W
   journalctl --user -u riftdex -f            # its output
   ```
   Don't also start `web` in a terminal: port 8000 can only be used once.
-- **Scheduled jobs** (`deploy/riftdex.crontab`, installed with `crontab deploy/riftdex.crontab`): 03:00 `backup --to` OneDrive (`riftdex-backups`, synced off the PC), 03:30 `prices`. Output goes to `data/logs/backup.log` and `prices.log`; check them now and then. They only run while WSL is running. Backups are about 100 KB each and are never deleted automatically.
+- **Scheduled jobs** (`deploy/riftdex.crontab`, installed with `crontab deploy/riftdex.crontab`): 03:00 `backup --to` OneDrive (`riftdex-backups`, synced off the PC; also copies new scan photos and, while `KEEP_UPLOADS=true`, every uploaded photo), 03:30 `prices`. Output goes to `data/logs/backup.log` and `prices.log`; check them now and then. They only run while WSL is running. Backups are about 100 KB each and are never deleted automatically.
 - **Windows must stay awake and start WSL** (not automated): turn sleep off, and start WSL at sign-in.
 
 ### If something goes wrong

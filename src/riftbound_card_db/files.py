@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -34,3 +35,29 @@ def read_json_object(path: Path, required_keys: tuple[str, ...], fix: str) -> Js
     if missing:
         raise PipelineError(f"{path} is missing the key(s): {', '.join(missing)}.", fix)
     return data
+
+
+def copy_new_files(source: Path, destination: Path) -> int:
+    """Copy every file under `source` that `destination` lacks, keeping the folder layout;
+    returns how many were copied. For folders whose files never change once written
+    (scan photos named by their sha256, upload folders), so a file that already exists is
+    the same file and is skipped: each backup only copies what is new.
+
+    A missing `source` copies nothing. Unfinished `.tmp` files are skipped. Each copy is
+    written to a `.tmp` file and then renamed, so an interrupted backup never leaves half a
+    photo under its real name (which the next backup would then skip)."""
+    if not source.is_dir():
+        return 0
+    copied = 0
+    for file in sorted(source.rglob("*")):
+        if not file.is_file() or file.suffix == ".tmp":
+            continue
+        target = destination / file.relative_to(source)
+        if target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".tmp")
+        shutil.copyfile(file, partial)
+        partial.replace(target)
+        copied += 1
+    return copied
