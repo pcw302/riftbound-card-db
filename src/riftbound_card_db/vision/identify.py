@@ -3,8 +3,10 @@
 A crop arrives upright-ish (step 4's detector turns each card so its long side
 is vertical), but we can't know which way up it is: a card may be upside down,
 and a landscape battlefield card ends up turned 90 degrees. So every crop is
-embedded at 0/90/180/270 degrees and the best-scoring rotation wins. That costs
-4x the embedding time, which is still well under a second per card on CPU.
+embedded at 0 and 180 degrees, and also at 90 and 270 unless its upright match is
+already strong (SKIP_SIDEWAYS_FROM); the best-scoring rotation wins. Sideways views
+only matter for battlefields, so skipping them for a clear upright match halves the
+embedding time of most cards.
 
 Turning a portrait crop 90 degrees makes it landscape, so it is only compared
 with landscape (battlefield) cards, and 0/180 only with portrait cards.
@@ -21,8 +23,15 @@ from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.embed import ImageEmbedder
 from riftbound_card_db.vision.index import Entry, Index
 
-ROTATIONS = (0, 90, 180, 270)
+UPRIGHT = (0, 180)  # searched among portrait cards
+SIDEWAYS = (90, 270)  # searched among landscape cards (battlefields)
 TOP_K = 3
+# The sideways search is skipped for a crop whose upright match already scores this much.
+# 2026-12-01, simulated photos of all 75 battlefield images (2 seeds): searched upright
+# among portrait cards they scored at most 0.36, so they always get the sideways search;
+# 92% of portrait cards score 0.55 or more, and their sideways search (half the CLIP work)
+# is skipped. Same answers on those photos. Recheck if the identification layer is retrained.
+SKIP_SIDEWAYS_FROM = 0.55
 
 # Below this similarity the app asks the user to confirm the match. Both values were
 # chosen from the threshold table of `uv run riftbound-card-db evaluate`: low enough that
@@ -68,52 +77,42 @@ def identify(crops: list[Image.Image], index: Index, embedder: ImageEmbedder) ->
     if not crops:
         return []
     # Stand every crop on its short side first, so 0/180 really means "portrait".
-    upright = []
-    for crop in crops:
-        if crop.width > crop.height:
-            crop = crop.rotate(90, expand=True)
-        upright.append(crop)
+    upright = [crop.rotate(90, expand=True) if crop.width > crop.height else crop for crop in crops]
+    # Per crop, the best so far: (score, rotation, matches, vector), or None.
+    best: list[tuple[float, int, list[tuple[Entry, float]], np.ndarray] | None] = [None] * len(upright)
 
-    # Embed every rotation of every crop in ONE batch (much faster than one call per image).
-    # The batch is ordered crop by crop: [crop0 @ 0, crop0 @ 90, crop0 @ 180, crop0 @ 270, crop1 @ 0, ...]
-    rotated = []
-    for crop in upright:
-        for angle in ROTATIONS:
-            rotated.append(crop.rotate(angle, expand=True))
-    vectors = index.project(embedder.embed(rotated))  # re-mapped by the identification layer, if there is one
+    def search(numbers: list[int], angles: tuple[int, int]) -> None:
+        """Embed crops `numbers` at both `angles` in ONE batch (much faster than one call per
+        image) and keep each crop's best match. The batch is ordered crop by crop:
+        [crop a @ angle 1, crop a @ angle 2, crop b @ angle 1, ...], so angle j's vectors
+        are rows j, j + 2, j + 4, ...: vectors[j::2]."""
+        if not numbers:
+            return
+        images = [upright[n].rotate(angle, expand=True) for n in numbers for angle in angles]
+        vectors = index.project(embedder.embed(images))  # re-mapped by the identification layer, if there is one
+        for j, angle in enumerate(angles):
+            vectors_at_angle = vectors[j::len(angles)]
+            found = index.nearest(vectors_at_angle, k=TOP_K, landscape=angle in SIDEWAYS)
+            for n, matches, vector in zip(numbers, found, vectors_at_angle):
+                # A rotation can have no matches at all if no card of that shape exists.
+                # Strictly higher wins, so the first rotation tried wins a tie.
+                current = best[n]
+                if matches and (current is None or matches[0][1] > current[0]):
+                    best[n] = (matches[0][1], angle, matches, vector)
 
-    # So the vectors for rotation number r are rows r, r + 4, r + 8, ...: that is vectors[r::4].
-    # Each rotation is searched separately: 90/270 among landscape cards, 0/180 among portrait cards.
-    rotation_count = len(ROTATIONS)
-    results_per_rotation = []  # results_per_rotation[r][crop_number] = top-k list of (entry, score)
-    for r, angle in enumerate(ROTATIONS):
-        vectors_at_angle = vectors[r::rotation_count]
-        sideways = angle in (90, 270)
-        results_per_rotation.append(index.nearest(vectors_at_angle, k=TOP_K, landscape=sideways))
+    search(list(range(len(upright))), UPRIGHT)
+    search([n for n, b in enumerate(best) if b is None or b[0] < SKIP_SIDEWAYS_FROM], SIDEWAYS)
 
     identifications = []
-    for crop_number in range(len(upright)):
-        # Pick the rotation whose best match scores highest (the first one wins a tie).
-        # A rotation can have no matches at all if no card of that shape exists, so skip those.
-        best_r = None
-        best_score_so_far = 0.0
-        for r in range(rotation_count):
-            matches_here = results_per_rotation[r][crop_number]
-            if not matches_here:
-                continue
-            best_score_here = matches_here[0][1]
-            if best_r is None or best_score_here > best_score_so_far:
-                best_r = r
-                best_score_so_far = best_score_here
-        if best_r is None:
+    for b in best:
+        if b is None:
             raise PipelineError("The search index has no cards to compare with.", "Run `uv run riftbound-card-db update`.")
-        matches = [Match(entry, score) for entry, score in results_per_rotation[best_r][crop_number]]
-        best_vector = vectors[crop_number * rotation_count + best_r]  # the batch layout explained above
+        score, rotation, matches, vector = b
         identifications.append(
             Identification(
-                matches=matches,
-                rotation=ROTATIONS[best_r],
-                vector=best_vector,
+                matches=[Match(entry, s) for entry, s in matches],
+                rotation=rotation,
+                vector=vector,
                 confirm_below=confirm_threshold(index),
             )
         )

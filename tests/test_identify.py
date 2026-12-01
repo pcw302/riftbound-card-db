@@ -9,9 +9,11 @@ import sqlite3
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from conftest import HalvesEmbedder
+from riftbound_card_db.vision import identify as identify_module
 from riftbound_card_db.vision.evaluate import format_report, run_benchmark
 from riftbound_card_db.vision.identify import (
     CONFIRM_BELOW,
@@ -67,11 +69,38 @@ def test_upside_down_card_is_found() -> None:
     assert result.rotation == 180
 
 
-def test_battlefield_stood_on_its_side_is_found() -> None:
+def test_battlefield_stood_on_its_side_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fake embedder makes this battlefield look a lot like the red_blue portrait card
+    # upright, which real CLIP doesn't (SKIP_SIDEWAYS_FROM), so always search sideways here.
+    monkeypatch.setattr(identify_module, "SKIP_SIDEWAYS_FROM", 2.0)
     crop = CARDS["battlefield"].rotate(90, expand=True)  # what the detector will hand over: portrait
     [result] = identify([crop], make_index(CARDS), HalvesEmbedder())
     assert result.best.entry.card_ids == ["battlefield"]
     assert result.rotation in (90, 270)
+
+
+class CountingEmbedder(HalvesEmbedder):
+    def __init__(self) -> None:
+        self.images = 0
+
+    def embed(self, images: list[Image.Image]) -> np.ndarray:
+        self.images += len(images)
+        return super().embed(images)
+
+
+def test_a_strong_upright_match_skips_the_sideways_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sideways views only matter for battlefields; a crop already matched well upright
+    isn't embedded sideways (half the CLIP work)."""
+    index, crops = make_index(CARDS), [CARDS["green"], CARDS["red_blue"]]
+    monkeypatch.setattr(identify_module, "SKIP_SIDEWAYS_FROM", -1.0)  # every upright match counts as strong
+    embedder = CountingEmbedder()
+    results = identify(crops, index, embedder)
+    assert embedder.images == 2 * 2  # 0 and 180 only
+    assert all(r.rotation in (0, 180) for r in results)
+    monkeypatch.setattr(identify_module, "SKIP_SIDEWAYS_FROM", 2.0)  # none is strong enough
+    embedder = CountingEmbedder()
+    assert [r.best.entry.card_ids for r in identify(crops, index, embedder)] == [r.best.entry.card_ids for r in results]
+    assert embedder.images == 2 * 4  # every rotation
 
 
 def test_landscape_crop_is_stood_up_first() -> None:
