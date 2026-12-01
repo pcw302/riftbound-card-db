@@ -137,3 +137,14 @@ def test_card_facts_and_tags(catalog_db: Path) -> None:
     assert (facts.supertype, facts.energy, facts.might) == ("Champion", 6, 6)
     assert browse.card_facts(catalog_db, "nope") is None
     assert "Dog" in browse.all_tags(catalog_db)
+
+
+def test_the_unfiltered_list_is_kept_until_the_catalog_changes(catalog_db: Path, tmp_path: Path) -> None:
+    first = browse.find_cards(catalog_db, CatalogFilters())
+    again = browse.find_cards(catalog_db, CatalogFilters())
+    assert again == first and again is not first  # the same cards, but each caller gets its own list
+    again.clear()  # a caller changing its list doesn't change what others get
+    assert browse.find_cards(catalog_db, CatalogFilters()) == first
+    # `update` replaces catalog.db: the new catalog is read, not the remembered one
+    build_db(validate_raw(write_raw(tmp_path / "raw2", [make_card(1, name="Only Card")])), catalog_db, allow_shrink=True)
+    assert [c.card.name for c in browse.find_cards(catalog_db, CatalogFilters())] == ["Only Card"]

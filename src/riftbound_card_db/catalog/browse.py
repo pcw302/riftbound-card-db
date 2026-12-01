@@ -217,12 +217,36 @@ def where_clause(f: CatalogFilters) -> tuple[str, list[object]]:
     return (" AND ".join(conditions) or "1"), values
 
 
+# The unfiltered list, kept in memory: the default Cards page and every collection page
+# (set_order) need it, and rebuilding it took about 25 ms a request (2026-12-01). The key is
+# the catalog file's path, modification time and size, so a rebuilt catalog.db (`update`
+# replaces the file) is noticed. Only the newest one is kept.
+_ALL_CARDS: dict[tuple[str, int, int], list[CatalogCard]] = {}
+
+
 def find_cards(catalog_db: Path, f: CatalogFilters) -> list[CatalogCard]:
     """The cards matching the SQL filters in "set" order (SECTIONS): newest set first, each
     set's cards then its special printings, then all runes (merged, merge_runes) and all
     battlefields; collector number inside each. The owned filter and other sorts are
-    applied by the caller."""
+    applied by the caller. A new list every call, so callers may change it."""
     where, values = where_clause(f)
+    if where != "1":  # filtered: fewer cards, so it's quick to ask the database
+        return query_cards(catalog_db, where, values)
+    try:
+        stat = catalog_db.stat()
+    except OSError:
+        return query_cards(catalog_db, where, values)  # no catalog: let it raise the usual error
+    key = (str(catalog_db), stat.st_mtime_ns, stat.st_size)
+    cards = _ALL_CARDS.get(key)
+    if cards is None:
+        cards = query_cards(catalog_db, where, values)
+        _ALL_CARDS.clear()  # one catalog at a time: an older version is never needed again
+        _ALL_CARDS[key] = cards
+    return list(cards)  # a copy of the list; the cards themselves are frozen
+
+
+def query_cards(catalog_db: Path, where: str, values: list[object]) -> list[CatalogCard]:
+    """find_cards' database read and ordering, for a WHERE from where_clause."""
     columns = ", ".join(f"c.{name.strip()}" for name in COLUMNS.split(","))
     con = open_catalog(catalog_db)
     try:
