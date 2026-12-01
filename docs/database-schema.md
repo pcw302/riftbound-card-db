@@ -109,6 +109,8 @@ erDiagram
     imports ||--|{ import_cards : "added"
     users ||--o{ trade_requests : "proposes / receives"
     trade_requests ||--|{ trade_request_items : "lists"
+    users ||--o{ saved_decks : "owns"
+    saved_decks ||--o{ saved_deck_cards : "holds"
 
     users {
         INTEGER id PK
@@ -178,6 +180,21 @@ erDiagram
         TEXT finish PK "normal or foil"
         INTEGER quantity "1 to 999"
     }
+    saved_decks {
+        INTEGER id PK
+        INTEGER user_id FK "whose deck (version 8)"
+        TEXT name "1 to 60 characters"
+        TEXT description "up to 2,000 characters"
+        INTEGER public "0 = only the owner, 1 = every signed-in user can see and copy it"
+        TEXT created_at
+        TEXT updated_at
+    }
+    saved_deck_cards {
+        INTEGER deck_id PK,FK
+        TEXT section PK "legend, champion, main, battlefield, rune or sideboard"
+        TEXT card_id PK "cards.id in catalog.db"
+        INTEGER quantity "1 to 99"
+    }
 ```
 
 - **`users`:** everyone who can own a collection. The web app signs people in with Google, so there are no passwords here: `google_sub` links a user to a Google account, and `email` lets an existing user (like `me`) be claimed by the Google account with that verified email (`user email NAME EMAIL`). See [google-login.md](google-login.md).
@@ -189,6 +206,7 @@ erDiagram
   - Every read and write of a collection goes through `can_view` / `can_edit` in `collection/db.py`.
 - **`imports` + `import_cards`:** bulk add ([bulk-add-plan.md](bulk-add-plan.md)). Each pasted list, CSV or filled-in set is one import, saved in one transaction with the copies it adds. `db.undo_import` removes exactly those copies within a day (`UNDO_WINDOW`), never more than are still there, and sets `undone_at` so it can't run twice.
 - **`trade_requests` + `trade_request_items`:** trades between players (`collection/trading.py`, version 7). The requester needs a `view` share from the recipient. Nothing moves until the recipient accepts; then both sides move in one transaction, after checking again that each player still has the copies. The recipient can decline (kept in the history); the requester can cancel a pending trade, which deletes it (nothing moved, so nothing is worth keeping). `delete_user` deletes a user's trades on both sides.
+- **`saved_decks` + `saved_deck_cards`:** the deck builder ([deck-builder-plan.md](deck-builder-plan.md), version 8). Each deck stores the printing picked for each card, per section; the rules and the owned/missing counts go by card name, so any printing counts. A deck may be saved while it breaks the rules (half-built); `collection/decks.py` only refuses unknown cards and cards in a section that can't take them (a rune in the main deck). Private decks are seen by their owner only; public ones by every signed-in user, who can copy them. `delete_user` deletes a user's decks. "Saved" keeps the names apart from the planned tournament decks, which will live in their own `decks.db` ([top-decks-plan.md](top-decks-plan.md)).
 - **`scans` + `scan_cards`:** the history of every scan. Comparing `predicted_id` with `chosen_id` across real scans gives real accuracy numbers.
 
 ### Rules the database itself enforces
@@ -199,7 +217,7 @@ erDiagram
 
 ### Schema versions
 
-`PRAGMA user_version` stores the schema version (currently **7**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename; version 5 added `imports` and `import_cards` for bulk add; version 6 added `users.is_admin`, set with `user admin NAME [--remove]`; version 7 added `trade_requests` and `trade_request_items` for trading). When the schema needs to change:
+`PRAGMA user_version` stores the schema version (currently **8**: version 2 added `scans.scanned_by`, so a scan records who made it as well as whose collection it went into; version 3 added `users.google_sub` and `users.email` for signing in with Google; version 4 added `collection_entries.finish` and `scan_cards.chosen_finish`. Because the primary key changed, version 4 rebuilds `collection_entries`: new table, copy every row in as `'normal'`, drop the old one, rename; version 5 added `imports` and `import_cards` for bulk add; version 6 added `users.is_admin`, set with `user admin NAME [--remove]`; version 7 added `trade_requests` and `trade_request_items` for trading; version 8 added `saved_decks` and `saved_deck_cards` for the deck builder). When the schema needs to change:
 
 1. Append the SQL for the change to `MIGRATIONS` in `collection/db.py`. Never edit `SCHEMA_V1`, because existing databases are already at version 1.
 2. `connect()` notices the older version and applies the new step, inside a transaction.
@@ -210,7 +228,6 @@ erDiagram
 These would be new migrations, and none needs the existing tables to change:
 
 - **other sign-in services:** a `user_logins` table (provider, subject, user) if GitHub or Discord sign-in is added next to Google;
-- **decks:** `decks` and `deck_cards` tables that refer to `collection_entries`;
 - **wishlists:** a table keyed by `user_id` and `card_id`, like `collection_entries`;
 
 ## `prices.db`: TCGplayer prices

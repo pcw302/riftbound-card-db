@@ -212,6 +212,11 @@ Radiance isn't in the Riftcodex API, so it comes from RiftHunt's free bulk downl
 - **Collections only through `db.py`:** the copies are checked, taken and added by `db._require_copies_sql`, `db._take_copies_sql` and `db._add_copies_sql`.
 - **Web pages:** `web/routes/trading.py` (`/trades`, `/trades/new/{player}`, and `/trades/{id}/accept|decline|cancel`).
 
+### `decks.py`: saved decks
+- **Who may do what:** the owner sees and changes a deck; anyone signed in sees a public deck and can `copy_deck` it; another user's private deck is the same `NotFound` as no deck.
+- **What is refused:** unknown card ids, a card in a section that can't take its type (`rules.SECTION_TYPES`), and more than 12 copies of a card in a section. Everything else (40 cards, 3 copies, domains, bans) is a rule `decks/rules.py` reports, so a half-built deck can be saved.
+- **Web pages:** `web/routes/decks.py` (below).
+
 ### `scan.py`: from photo to saved cards
 The steps are separate functions so the CLI (now) and the web app (next) can share them:
 1. **`load_photo`:** reads JPG, PNG or HEIC (iPhone photos) and applies the phone's "rotate me" note (EXIF).
@@ -227,6 +232,15 @@ The steps are separate functions so the CLI (now) and the web app (next) can sha
 - **`draw_outlines`:** the photo with numbered outlines, green for confident and orange for unsure. `identify` uses it.
 
 ---
+
+## `decks/`: the deck builder ([deck-builder-plan.md](deck-builder-plan.md))
+
+- **`rules.py`:** `check_deck(deck, cards, champion_names, banned) -> list[Problem]`, the constructed rules (Core Rules 103, Tournament Rules 402/601) as plain checks on `{section: {card id: copies}}`. Cards are compared by decklist name (`key_cards.deck_names`), because copies and bans count names, not printings. A Legend's champion tag is its tag that names a champion (`champion_tags`: the Kennen Legend is also tagged Yordle).
+- **`banned.py` + `banned.json`:** the ban list, a committed file with dates and its source; `load_banned` refuses a damaged one, `check_names` (CLI `deck bans`) a name no card has.
+- **`cards.py`:** the whole catalog as `DeckCard`s, read once and kept until `catalog.db` changes; `one_per_name` (one search result per name); `basic_runes`.
+- **`text.py`:** decklist text. Export writes Riot's sectioned format; import reads it (headers optional) with bulk add's line reader and matcher, and refuses the whole list if any line isn't exactly one card, naming every such line. A list without a `Champion:` header gets its Chosen Champion picked out of the main deck.
+- **`summary.py`:** needed / owned / missing per name over the viewer's own collection, the cost of the missing copies at the cheapest printing and finish, unpriced copies counted apart; the energy curve and type/domain counts; `split_runes` (6/6).
+- **Web:** `web/deck_view.py` puts a deck page together (sections, pictures, owned/missing, problems, cost) and `web/routes/decks.py` has the pages: `/decks` (yours and Community), `/decks/new`, `/decks/import`, `/decks/{id}`, `/decks/{id}/edit` (the builder) and the POSTs. + / − are plain forms; the builder's script sends them with `X-Deck-Panel: 1` and swaps in the returned panel (`deck_panel.html`).
 
 ## `admin/` and `web/routes/admin.py`: the admin page
 - `admin/stats.py` holds the pure reads behind `/admin`: `scan_stats` (how often the first guess was kept, per ISO week), `latest_json` (newest benchmark or report file), `data_status` (sets, card counts, newest download, whether the index matches the catalog) and `detector_curve` (mAP per epoch from `results.csv`). Each returns `None` when there is nothing yet, and the page then says "Not run yet" with the command that makes it.

@@ -4,7 +4,7 @@
 While building, every card shows **how many copies you own and how many you're missing**,
 and the deck shows **what the missing cards cost** at TCGplayer prices.
 
-Status: **researched and planned 2026-12-01, built the same day** (see "Steps" below).
+Status: **researched, planned and built 2026-12-01** (all six steps below).
 
 ## 1. What the official rules say (researched 2026-12-01)
 
