@@ -1,0 +1,93 @@
+"""Decklist text (decks/text.py) and what a deck costs to finish (decks/summary.py)."""
+
+from pathlib import Path
+
+import pytest
+
+from riftbound_card_db.catalog.match import CardMatcher
+from riftbound_card_db.decks.cards import DeckCatalog, basic_runes, load_deck_catalog
+from riftbound_card_db.decks.summary import deck_stats, split_runes, summarise
+from riftbound_card_db.decks.text import export_text, import_text
+from riftbound_card_db.errors import PipelineError
+
+# d1 Legend Jinx (Chaos, Fury); d2 Jinx - Rebel, d3 its Metal printing; d4 Jinx, Demolitionist;
+# d6 Signature spell; d7 Fury Brawler; d8 Chaos Trick; d10 Fury Rune; d11 Chaos Rune; d13-d15 battlefields.
+DECK = {
+    "legend": {"d1": 1},
+    "champion": {"d2": 1},
+    "main": {"d3": 2, "d7": 3, "d8": 3},
+    "battlefield": {"d13": 1, "d14": 1, "d15": 1},
+    "rune": {"d10": 6, "d11": 6},
+    "sideboard": {"d4": 2},
+}
+
+
+@pytest.fixture
+def catalog(deck_catalog_db: Path) -> DeckCatalog:
+    return load_deck_catalog(deck_catalog_db)
+
+
+def test_export_groups_printings_by_name(catalog: DeckCatalog) -> None:
+    assert export_text(DECK, catalog) == (
+        "Legend:\n1 Jinx - Loose Cannon\n\n"
+        "Champion:\n1 Jinx - Rebel\n\n"
+        "Main Deck:\n3 Chaos Trick\n3 Fury Brawler\n2 Jinx - Rebel\n\n"
+        "Battlefields:\n1 Battlefield One\n1 Battlefield Three\n1 Battlefield Two\n\n"
+        "Runes:\n6 Chaos Rune\n6 Fury Rune\n\n"
+        "Sideboard:\n2 Jinx, Demolitionist\n"
+    )
+
+
+def test_export_then_import_gives_the_same_deck(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
+    again = import_text(export_text(DECK, catalog), CardMatcher(deck_catalog_db), catalog)
+    # The Metal copies come back as the ordinary printing: a list names cards, not printings.
+    assert again == {**DECK, "main": {"d2": 2, "d7": 3, "d8": 3}}
+
+
+def test_import_without_headers_sorts_by_type_and_finds_the_champion(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
+    text = "1 Jinx, Loose Cannon\n3x Jinx - Rebel\nFury Brawler x2\n// a comment\n6 Fury Rune\n1 Battlefield One\n"
+    deck = import_text(text, CardMatcher(deck_catalog_db), catalog)
+    assert deck == {"legend": {"d1": 1}, "champion": {"d2": 1}, "main": {"d2": 2, "d7": 2},
+                    "rune": {"d10": 6}, "battlefield": {"d13": 1}}
+
+
+def test_import_lists_every_bad_line(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
+    text = "Main Deck:\n3 Fury Brawlr\n2 Nothing Like It\n3 Chaos Trick\n"
+    with pytest.raises(PipelineError) as raised:
+        import_text(text, CardMatcher(deck_catalog_db), catalog)
+    assert raised.value.message == ("2 line(s) didn't match a card: line 2 “3 Fury Brawlr” (did you mean Fury Brawler?); "
+                                    "line 3 “2 Nothing Like It”.")
+
+
+def test_import_of_nothing_is_refused(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
+    with pytest.raises(PipelineError, match="no cards"):
+        import_text("Legend:\n\n# nothing\n", CardMatcher(deck_catalog_db), catalog)
+
+
+def test_summary_by_name_with_an_unpriced_card(catalog: DeckCatalog) -> None:
+    # Owned: 1 ordinary + 1 Metal Jinx - Rebel (2 of the 3 needed), 5 Fury Rune (6 needed).
+    owned = {"d2": 1, "d3": 1, "d10": 5, "d7": 9}
+    cheapest = {"Jinx - Rebel": 4.0, "Fury Rune": 0.1, "Chaos Trick": 0.5}  # Fury Brawler etc. unpriced
+    summary = summarise(DECK, catalog, owned, cheapest)
+    rebel = summary.rows["Jinx - Rebel"]
+    assert (rebel.needed, rebel.owned, rebel.missing, rebel.missing_cost) == (3, 2, 1, 4.0)
+    assert summary.rows["Fury Brawler"].missing == 0  # 9 owned, 3 needed
+    assert summary.needed == 1 + 3 + 6 + 3 + 12 + 2
+    # Missing: 1 Rebel ($4), 3 Chaos Trick ($1.50), 1 Fury Rune ($0.10), and unpriced:
+    # Legend 1, Chaos Rune 6, battlefields 3, Demolitionist 2.
+    assert summary.missing_cost == 5.6
+    assert summary.unpriced_missing == 1 + 6 + 3 + 2
+    assert summary.missing == 1 + 3 + 1 + 12
+    assert summary.have == summary.needed - summary.missing
+
+
+def test_stats_and_rune_split(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
+    stats = deck_stats(DECK, catalog)
+    assert dict(stats.curve)["2"] == 9  # every test card costs 2 energy
+    assert stats.types == {"Unit": 6, "Spell": 3}
+    assert stats.domains == {"Chaos": 3, "Fury": 6}
+    runes = basic_runes(deck_catalog_db)
+    assert runes == {"Fury": "d10", "Chaos": "d11", "Calm": "d12"}
+    assert split_runes(("Chaos", "Fury"), runes) == {"d11": 6, "d10": 6}
+    assert split_runes(("Fury",), runes) == {"d10": 12}
+    assert split_runes(("Order",), runes) == {}

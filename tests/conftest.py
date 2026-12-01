@@ -211,6 +211,7 @@ def deck_catalog_db(tmp_path: Path) -> Path:
     for n, (name, overrides) in enumerate(DECK_CARDS, start=1):
         card = make_card(n, name=name, **overrides)
         card["id"] = f"d{n}"
+        card["riftbound_id"] = f"tst-{n:03d}-{len(DECK_CARDS):03d}"  # numbers up to the set's total: none overnumbered
         if card["classification"]["type"] in ("Battlefield",):
             card["orientation"] = "landscape"
         cards.append(card)

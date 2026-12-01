@@ -80,3 +80,14 @@ def one_per_name(found: list[browse.CatalogCard], catalog: DeckCatalog) -> list[
             chosen[deck_card.name] = c
     keep = {c.card.id for c in chosen.values()}
     return [c for c in found if c.card.id in keep]  # in the original order
+
+
+def basic_runes(catalog_db: Path) -> dict[str, str]:
+    """{domain: card id} of each domain's basic rune, the printing the Cards page shows (the
+    newest ordinary one), for "Split runes evenly"."""
+    found = browse.find_cards(catalog_db, browse.CatalogFilters(type="Rune"))
+    runes: dict[str, str] = {}
+    for c in found:
+        if c.section == browse.SECTIONS[2] and len(c.card.domains) == 1:  # the merged basic runes
+            runes.setdefault(c.card.domains[0], c.card.id)
+    return runes
