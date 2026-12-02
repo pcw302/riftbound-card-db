@@ -10,7 +10,7 @@ from riftbound_card_db.catalog.prices import card_prices, finish_for
 from riftbound_card_db.collection import bulk, db
 from riftbound_card_db.errors import NotFound, PipelineError
 from riftbound_card_db.web import importing
-from riftbound_card_db.web.deps import Database, SignedIn, State, page
+from riftbound_card_db.web.deps import Database, SameOrigin, SignedIn, State, page
 
 router = APIRouter()
 
@@ -20,7 +20,7 @@ def add_page(request: Request, st: State, user: SignedIn) -> Response:
     return page(request, "add.html", user, active="scan", sets=all_sets(st.paths.catalog_db))
 
 
-@router.post("/add")
+@router.post("/add", dependencies=[SameOrigin])
 async def add_list(request: Request, st: State, user: SignedIn, con: Database) -> Response:
     """Read and match the list, keep it for review, and show the preview (Post/Redirect/Get)."""
     owner = user.id  # your own collection, as with scanning
@@ -59,7 +59,7 @@ def preview_page(request: Request, token: str, st: State, user: SignedIn, nothin
                 nothing=nothing, EXACT=bulk.EXACT, CHECK=bulk.CHECK, NOT_FOUND=bulk.NOT_FOUND)
 
 
-@router.post("/imports/{token}")
+@router.post("/imports/{token}", dependencies=[SameOrigin])
 async def preview_submit(request: Request, token: str, st: State, user: SignedIn, con: Database) -> Response:
     """One form, like the scan review: a "Search" button per line, and "Add to collection".
     Every line's choices are saved first, so a search never loses them."""
@@ -133,7 +133,7 @@ def add_set_page(request: Request, set_id: str, st: State, user: SignedIn, con: 
     return set_page(request, st, user, con, set_id)
 
 
-@router.post("/add/set/{set_id}")
+@router.post("/add/set/{set_id}", dependencies=[SameOrigin])
 async def add_set(request: Request, set_id: str, st: State, user: SignedIn, con: Database) -> Response:
     paths = st.paths
     cards = cards_in_set(paths.catalog_db, set_id)
@@ -171,7 +171,7 @@ async def add_set(request: Request, set_id: str, st: State, user: SignedIn, con:
 # --- Undo (listed on Settings) --------------------------------------------------------------
 
 
-@router.post("/undo-import/{import_id}")
+@router.post("/undo-import/{import_id}", dependencies=[SameOrigin])
 def undo(import_id: int, user: SignedIn, con: Database) -> Response:
     removed = db.undo_import(con, user.id, import_id)  # checks it's yours (or shared for editing) and recent
     return RedirectResponse(f"/settings?undone={removed}", status_code=303)

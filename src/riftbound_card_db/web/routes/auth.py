@@ -6,7 +6,7 @@ from fastapi.responses import RedirectResponse, Response
 from riftbound_card_db.collection import db
 from riftbound_card_db.errors import PermissionDenied
 from riftbound_card_db.web.auth import LoginFailed
-from riftbound_card_db.web.deps import Database, SignedIn, State, page
+from riftbound_card_db.web.deps import Database, SameOrigin, SignedIn, State, page
 
 router = APIRouter()
 
@@ -55,7 +55,7 @@ async def auth_google(request: Request, st: State, con: Database) -> Response:
     return RedirectResponse(next_path, status_code=303)
 
 
-@router.post("/logout")
+@router.post("/logout", dependencies=[SameOrigin])
 def logout(request: Request) -> Response:
     request.session.clear()
     return RedirectResponse("/login", status_code=303)

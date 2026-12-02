@@ -58,7 +58,7 @@ def change_name(request: Request, st: State, user: SignedIn, con: Database, name
     return RedirectResponse("/settings?renamed=1#name", status_code=303)
 
 
-@router.post("/share")
+@router.post("/share", dependencies=[SameOrigin])
 def share(request: Request, st: State, user: SignedIn, con: Database, viewer: Annotated[str, Form()],
           level: Annotated[str, Form()] = "view", remove: Annotated[str, Form()] = "") -> Response:
     """Share my collection with `viewer` ('view' or 'edit'), or stop sharing (`remove`)."""
@@ -77,7 +77,7 @@ def share(request: Request, st: State, user: SignedIn, con: Database, viewer: An
     return RedirectResponse("/settings", status_code=303)
 
 
-@router.post("/test-user")
+@router.post("/test-user", dependencies=[SameOrigin])
 def switch_test_user(request: Request, st: State, user: SignedIn, con: Database,
                      name: Annotated[str, Form()]) -> Response:
     """Test mode only: act as another existing user, to try sharing on one computer."""

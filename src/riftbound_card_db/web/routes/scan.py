@@ -12,7 +12,7 @@ from riftbound_card_db.collection import db
 from riftbound_card_db.collection.scan import decode_photo, store_photo
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.web import scanning
-from riftbound_card_db.web.deps import Database, SignedIn, State, page
+from riftbound_card_db.web.deps import Database, SameOrigin, SignedIn, State, page
 from riftbound_card_db.web.uploads import keep_upload
 
 router = APIRouter()
@@ -29,7 +29,7 @@ def scan_page(request: Request, user: SignedIn, con: Database) -> Response:
 
 # A plain `def`: FastAPI runs it on a worker thread, so a scan taking a few seconds
 # doesn't stop other pages from loading meanwhile.
-@router.post("/scan")
+@router.post("/scan", dependencies=[SameOrigin])
 def scan_upload(photo: UploadFile, st: State, user: SignedIn, con: Database) -> Response:
     paths = st.paths
     owner = user.id  # your own collection (scanning into a shared one comes with sharing)
@@ -72,7 +72,7 @@ def review_crop(token: str, number: int, st: State, user: SignedIn) -> Response:
     return FileResponse(scanning.crop_path(st.paths.pending_scans, review, number), media_type="image/jpeg")
 
 
-@router.post("/scans/{token}")
+@router.post("/scans/{token}", dependencies=[SameOrigin])
 async def review_submit(request: Request, token: str, st: State, user: SignedIn, con: Database) -> Response:
     """One form, two buttons: "Search" (for one card) or "Add to collection".
     The radio choices are saved first either way, so a search never loses them."""

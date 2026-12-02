@@ -187,3 +187,18 @@ def test_change_name_is_not_in_test_mode(tmp_path: Path, con: sqlite3.Connection
     client = TestClient(create_app(no_login_config("me", tmp_path)), base_url=LOCAL)
     assert 'action="/settings/name"' not in client.get("/settings").text
     assert client.post("/settings/name", data={"name": "newname"}).status_code == 404
+
+
+def test_a_share_sent_from_another_site_is_refused(alex: TestClient) -> None:
+    """Every form that changes something checks where it was sent from (deps.same_origin),
+    so another site can't make a signed-in player share their collection."""
+    response = alex.post("/share", data={"viewer": "sam", "level": "edit"}, headers={"Origin": "https://evil.example"})
+    assert response.status_code == 403
+    assert "another site" in response.text
+
+
+def test_pages_carry_the_security_headers(alex: TestClient) -> None:
+    response = alex.get("/settings")
+    assert response.headers["X-Frame-Options"] == "DENY"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.headers["Referrer-Policy"] == "same-origin"

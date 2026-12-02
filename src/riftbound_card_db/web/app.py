@@ -12,10 +12,11 @@ This module only puts the app together; the pages live in routes/, what they sha
 deps.py, and the error pages in error_pages.py.
 """
 
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 from starlette.middleware.gzip import GZipMiddleware
@@ -30,6 +31,19 @@ from riftbound_card_db.web.sessions import ClockSafeSessionMiddleware
 
 HERE = Path(__file__).parent
 SESSION_DAYS = 30
+
+# Sent with every response (added 2026-12-02 after a security review):
+# - X-Frame-Options DENY: no other site may show these pages inside a frame, where a
+#   hidden page could trick someone into pressing a button ("clickjacking").
+# - X-Content-Type-Options nosniff: a browser treats a file only as the type we say,
+#   never guesses (an uploaded photo can't be run as a script).
+# - Referrer-Policy same-origin: other sites (such as Riot's picture CDN) aren't told which
+#   page of this app someone was on; the app's own pages still see it.
+SECURITY_HEADERS = {
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
 
 
 class KeptFiles(StaticFiles):
@@ -65,6 +79,12 @@ def create_app(config: WebConfig, login: LoginProvider | None = None, scanner: s
     # (Compression can leak a secret repeated in a page next to text an attacker controls,
     # "BREACH"; these pages hold no such secret: forms are checked by origin, not tokens.)
     app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        response = await call_next(request)
+        response.headers.update(SECURITY_HEADERS)
+        return response
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     # Card pictures downloaded by `update` (data/images/). They are public catalog
     # pictures, not user data, so they need no sign-in. check_dir=False: the app still

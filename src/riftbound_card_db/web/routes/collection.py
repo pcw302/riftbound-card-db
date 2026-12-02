@@ -18,6 +18,7 @@ from riftbound_card_db.web.deps import (
     SHARE_FIX,
     CollectionFilters,
     Database,
+    SameOrigin,
     SignedIn,
     State,
     User,
@@ -131,7 +132,7 @@ def card_page(request: Request, owner_name: str, card_id: str, st: State, user: 
                          back_label="My collection" if mine else f"{owner_name}'s collection")
 
 
-@router.post("/u/{owner_name}/cards/{card_id}")
+@router.post("/u/{owner_name}/cards/{card_id}", dependencies=[SameOrigin])
 def change_copies(owner_name: str, card_id: str, st: State, user: SignedIn, con: Database,
                   change: Annotated[str, Form()], finish: Annotated[str, Form()] = "normal") -> Response:
     owner, level = owner_access(con, user, owner_name)
