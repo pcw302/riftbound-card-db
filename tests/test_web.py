@@ -340,7 +340,7 @@ def test_invite_only_lets_in_only_linked_accounts(tmp_path: Path, google: FakeGo
     client = TestClient(create_app(replace(make_config(tmp_path), open_signup=False), login=google))
     r = client.get("/login/google")
     assert r.status_code == 403 and "alex@example.com hasn&#39;t been invited" in r.text
-    assert "user email NAME alex@example.com" in r.text
+    assert "Ask the app&#39;s admin to invite you" in r.text
     con = db.connect(tmp_path / "collection.db")
     assert db.user_names(con) == ["me"]
     assert client.get("/collection", follow_redirects=False).headers["location"] == "/login"

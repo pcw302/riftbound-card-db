@@ -537,8 +537,7 @@ def user_for_google_account(con: sqlite3.Connection, subject: str, email: str, e
         if not create_new:
             raise PermissionDenied(
                 f"{email} hasn't been invited to this app.",
-                f"Ask the app's admin to run `uv run riftbound-card-db user add NAME` and "
-                f"`uv run riftbound-card-db user email NAME {email}`, then sign in again.",
+                "Ask the app's admin to invite you, then sign in again.",
             )
         # The email is stored only if verified, and only if no other user has it already.
         taken = con.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone()
@@ -704,7 +703,7 @@ def check_card_ids(catalog_db: Path, card_ids: list[str]) -> None:
     if unknown:
         raise PipelineError(
             f"{len(unknown)} card id(s) are not in the card catalog: {', '.join(unknown)}.",
-            "Choose cards from the catalog (scan, or search by name). If the catalog changed, run `update`.",
+            "Choose cards from the card catalog (scan, or search by name).",
         )
 
 
@@ -809,8 +808,8 @@ def remove_card(
         "SELECT quantity FROM collection_entries WHERE user_id = ? AND card_id = ? AND finish = ?", key
     ).fetchone()
     if row is None:
-        raise PipelineError(f"Card {card_id} ({finish}) is not in this collection.",
-                            "Check the card id and finish with `collection` (foil copies need `--foil`).")
+        raise PipelineError(f"There are no {finish} copies of card {card_id} in this collection.",
+                            "Check the card, and whether the copies are normal or foil.")
     left = max(0, int(row[0]) - count)
     with con:
         if left == 0:

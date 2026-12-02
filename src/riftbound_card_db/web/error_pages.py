@@ -68,4 +68,4 @@ def install_error_handlers(app: FastAPI) -> None:
     async def crashed(request: Request, exc: Exception) -> Response:
         # Uvicorn still prints the full traceback in the terminal for debugging.
         return error_page(request, 500, "Something went wrong in the app.",
-                          "Try again. If it keeps happening, the terminal running `web` shows what failed.")
+                          "Try again. If it keeps happening, tell the app's admin.")

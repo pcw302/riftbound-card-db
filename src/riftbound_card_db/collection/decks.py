@@ -70,7 +70,7 @@ def check_cards(cards: DeckList, catalog: DeckCatalog) -> None:
             card = catalog.cards.get(card_id)
             if card is None:
                 raise PipelineError(f"The card {card_id!r} is not in the card catalog.",
-                                    "Choose cards from the deck builder's search. If the catalog changed, run `update`.")
+                                    "Choose cards from the deck builder's search.")
             if card.type not in SECTION_TYPES[section]:
                 raise PipelineError(f"{card.name} is a {card.type}; it can't go in the {SECTION_LABELS[section].lower()}.",
                                     _where_it_goes(card.type))

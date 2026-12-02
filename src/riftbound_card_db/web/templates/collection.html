@@ -19,7 +19,7 @@
     <div class="stat"><b>{{ total_unique }}</b><span>unique</span></div>
   </div>
   <p class="small muted value-note">
-    {% if not prices_from %}No prices yet: run <code>uv run riftbound-card-db prices</code>.
+    {% if not prices_from %}No prices yet.
     {% else %}
       {%- if shown_value %}Cards shown: <b>{{ shown_value.total|money }}</b>. {% endif -%}
       {%- if value.unpriced_copies %}{{ value.unpriced_copies }} card{{ "s" if value.unpriced_copies != 1 }} without a TCGplayer price. {% endif -%}
@@ -27,7 +27,7 @@
     {% endif %}
   </p>
   {% if prices_from and prices_from.is_stale() %}
-  <div class="banner" role="status"><span class="small">These prices are {{ prices_from.age_days()|int }} days old. Refresh them with <code>uv run riftbound-card-db prices</code>.</span></div>
+  <div class="banner" role="status"><span class="small">These prices are {{ prices_from.age_days()|int }} days old.</span></div>
   {% endif %}
   {% endif %}
 
@@ -70,7 +70,7 @@
   <div class="banner" role="status">
     <span class="small">{{ missing|length }} card{{ "s" if missing|length != 1 }} in this collection
       {{ "are" if missing|length != 1 else "is" }} no longer in the catalog ({{ missing|join(", ") }}).
-      Run <code>uv run riftbound-card-db update</code>, or remove {{ "them" if missing|length != 1 else "it" }} with <code>remove</code>.</span>
+      Their pictures and prices can't be shown.</span>
   </div>
   {% endif %}
 

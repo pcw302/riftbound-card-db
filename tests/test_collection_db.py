@@ -45,7 +45,7 @@ def test_quantities_add_up_and_go_down(con: sqlite3.Connection, small_catalog_db
     assert db.remove_card(con, me, me, "c1") == 1
     assert db.remove_card(con, me, me, "c2") == 0
     assert db.collection(con, me, me) == {"c1": 1}
-    with pytest.raises(PipelineError, match="not in this collection"):
+    with pytest.raises(PipelineError, match="no normal copies of card c2 in this collection"):
         db.remove_card(con, me, me, "c2")
 
 
@@ -252,7 +252,7 @@ def test_normal_and_foil_copies_are_counted_apart(con: sqlite3.Connection, small
     assert db.collection_finishes(con, me, me) == {"c1": {"foil": 1, "normal": 2}, "c2": {"foil": 1}}
     assert db.remove_card(con, me, me, "c1", finish="foil") == 0
     assert db.collection_finishes(con, me, me) == {"c1": {"normal": 2}, "c2": {"foil": 1}}
-    with pytest.raises(PipelineError, match=r"c2 \(normal\) is not in this collection"):
+    with pytest.raises(PipelineError, match="no normal copies of card c2"):
         db.remove_card(con, me, me, "c2")  # the only copy is foil
     with pytest.raises(PipelineError, match="Unknown finish 'etched'"):
         db.add_cards(con, me, me, ["c1"], small_catalog_db, finish="etched")

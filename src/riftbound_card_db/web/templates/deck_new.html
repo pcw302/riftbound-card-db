@@ -41,7 +41,7 @@
           <span class="meta"><span class="name">{{ card.name }}</span><span class="code">{{ card.domains|join(" · ") }}</span></span>
         </button>
         {% else %}
-        <div class="empty" style="grid-column:1/-1">The catalog has no Legends. Run <code>uv run riftbound-card-db update</code>.</div>
+        <div class="empty" style="grid-column:1/-1">No Legends found. Try again later.</div>
         {% endfor %}
       </div>
     </form>

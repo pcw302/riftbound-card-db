@@ -112,7 +112,7 @@ def test_settings_lists_changes_and_removes_shares(alex: TestClient, sam: TestCl
 
 @pytest.mark.parametrize(
     ("viewer", "message"),
-    [("nobody", "There is no user called &#39;nobody&#39;."), ("alex", "can&#39;t share a collection with its owner")],
+    [("nobody", "User not found."), ("alex", "can&#39;t share a collection with its owner")],
 )
 def test_sharing_mistakes_are_shown_on_the_form(alex: TestClient, viewer: str, message: str) -> None:
     response = alex.post("/share", data={"viewer": viewer, "level": "view"})
@@ -143,7 +143,7 @@ def test_card_page_prices_and_a_stepper_per_finish(alex: TestClient, tmp_path: P
     # fake_tcgcsv: c1 normal $0.25 and foil $3.50; c2 foil only, $120
 
     page = alex.get("/u/alex/cards/c1").text
-    assert "No prices downloaded yet" in page
+    assert "No prices yet" in page
 
     build_prices(fetch_prices(tmp_path / "raw_prices", fake_tcgcsv()), tmp_path / "prices.db")
     alex.post("/u/alex/cards/c1", data={"change": "add", "finish": "foil"})

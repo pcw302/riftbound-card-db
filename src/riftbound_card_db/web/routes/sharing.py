@@ -48,7 +48,7 @@ def change_name(request: Request, st: State, user: SignedIn, con: Database, name
     """Choose your own user name instead of the one made from your email (names.py has the rules)."""
     if st.config.no_login_user is not None:
         # Test mode finds its user by name (--user, Switch user), so a rename would lose it.
-        raise NotFound("Changing your name isn't available in test mode.", "Use `web` with Google sign-in.")
+        raise NotFound("Changing your name isn't available in test mode.", "Sign in with Google to change your name.")
     try:
         db.rename_user(con, user.id, name)
     except PipelineError as e:
@@ -64,7 +64,9 @@ def share(request: Request, st: State, user: SignedIn, con: Database, viewer: An
     """Share my collection with `viewer` ('view' or 'edit'), or stop sharing (`remove`)."""
     viewer = viewer.strip()
     try:
-        viewer_id = db.user_id(con, viewer)
+        viewer_id = db.find_user_id(con, viewer)
+        if viewer_id is None:  # not db.user_id: its fix is a CLI command, meant for the app's operator
+            raise PipelineError("User not found.", "Check the spelling of their player name (shown in their Settings).")
         if remove:
             db.unshare(con, user.id, viewer_id)
         else:
@@ -80,7 +82,7 @@ def switch_test_user(request: Request, st: State, user: SignedIn, con: Database,
                      name: Annotated[str, Form()]) -> Response:
     """Test mode only: act as another existing user, to try sharing on one computer."""
     if st.config.no_login_user is None:
-        raise NotFound("Switching user only exists in test mode.", "Start the app with `web --no-login`.")
+        raise NotFound("There is no page at this address.", "Use the menu to get back to the app.")
     db.user_id(con, name)  # an unknown name is refused with a suggested fix
     request.session["test_user"] = name
     return RedirectResponse("/settings", status_code=303)

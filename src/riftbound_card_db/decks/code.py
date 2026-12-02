@@ -149,7 +149,7 @@ def card_code(reader: Reader, flagged: bool, set_number: int, variant: int) -> s
     variants = {number: suffix for suffix, number in VARIANTS.items()}
     if set_number not in sets:
         raise CodeDamaged(f"The deck code has a set this app doesn't know (number {set_number}), "
-                          "so it was read up to there. Run `update` if a new set is out.")
+                          "so it was read up to there. It may be from a set the app doesn't have yet.")
     if variant not in variants:
         raise CodeDamaged(f"The deck code has a card version this app doesn't know (number {variant}), "
                           "so it was read up to there.")
@@ -266,7 +266,7 @@ def deck_from_code(code: str, matcher: CardMatcher, catalog: DeckCatalog) -> Rea
         ids = [i for i in catalog_ids(card, matcher) if i in catalog.cards]
         if not ids:
             read.problems.append(ImportProblem(section, f"{copies} {card}",
-                                               f"{card} isn't in our card list (a new set? run `update`). "
+                                               f"{card} isn't in our card list (it may be from a new set). "
                                                "Type the card's name instead."))
             continue
         card_id = ids[0]  # several = normal and promo printings of one code: the first is the best guess
@@ -277,7 +277,7 @@ def deck_from_code(code: str, matcher: CardMatcher, catalog: DeckCatalog) -> Rea
     if not read.cards:
         described = "; ".join(p.line or p.message for p in read.problems[:10])
         raise PipelineError(f"None of the deck code's cards are in our card list: {described}.",
-                            "If they're from a new set, run `update`; otherwise paste the decklist as text instead.")
+                            "They may be from a set the app doesn't have yet; otherwise paste the decklist as text instead.")
     return read
 
 
