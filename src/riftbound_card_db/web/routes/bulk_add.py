@@ -53,7 +53,7 @@ def preview_page(request: Request, token: str, st: State, user: SignedIn, nothin
     paths = st.paths
     pending = importing.load_import(paths.pending_imports, token, user.id)
     chosen = [row.choice for row in pending.rows if row.choice]
-    preview = importing.preview(pending, paths.catalog_db, paths.images,
+    preview = importing.preview(pending, paths.catalog_db, st.config.pictures,
                                 card_prices(paths.prices_db, paths.catalog_db, chosen))
     return page(request, "import_review.html", user, active="scan", pending=pending, preview=preview,
                 nothing=nothing, EXACT=bulk.EXACT, CHECK=bulk.CHECK, NOT_FOUND=bulk.NOT_FOUND)

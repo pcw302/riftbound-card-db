@@ -19,7 +19,6 @@ from typing import Protocol
 
 from PIL import Image
 
-from riftbound_card_db.catalog.images import image_file_name
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
 from riftbound_card_db.catalog.prices import CardPrice, finish_for
 from riftbound_card_db.collection.scan import ScannedCard, scan_photo
@@ -27,6 +26,7 @@ from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.files import read_json_object
 from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.web.pending import PendingFolders
+from riftbound_card_db.web.pictures import Pictures
 
 CROP_QUALITY = 85
 
@@ -188,10 +188,10 @@ class ReviewCard:
     number: int  # 1 = first card found in the photo
     pending: PendingCard
     options: list[Option]
-    best_image: str | None  # the best guess's picture in data/images/, if downloaded
+    best_picture: str | None  # the best guess's picture address (pictures.py), if there is one
 
 
-def review_cards(scan: PendingScan, catalog_db: Path, images_dir: Path) -> list[ReviewCard]:
+def review_cards(scan: PendingScan, catalog_db: Path, pictures: Pictures) -> list[ReviewCard]:
     """What the review page shows for each card: the choices with their catalog details."""
     details = card_details(catalog_db, [card_id for card in scan.cards for card_id in card.options])
     shown = []
@@ -207,9 +207,7 @@ def review_cards(scan: PendingScan, catalog_db: Path, images_dir: Path) -> list[
             if card.show_scores and card_id in card.scores:
                 note = ", ".join(filter(None, [note, f"score {card.scores[card_id]:.2f}"]))
             options.append(Option(info, note))
-        image = image_file_name(best.image_url) if best else None
-        best_image = image if image and (images_dir / image).is_file() else None
-        shown.append(ReviewCard(number, card, options, best_image))
+        shown.append(ReviewCard(number, card, options, pictures.full(best) if best else None))
     return shown
 
 

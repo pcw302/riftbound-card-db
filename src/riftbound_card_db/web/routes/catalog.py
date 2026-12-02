@@ -37,11 +37,10 @@ def catalog(request: Request, st: State, user: SignedIn, con: Database) -> Respo
         # A merged rune shows the copies of all its printings (CatalogCard.printings).
         tiles = []
         for c in page_cards:
-            image = view.image_if_downloaded(c.card, paths.images)
-            tiles.append(view.Tile(c.card, sum(sum(owned.get(i, {}).values()) for i in c.ids), image,
+            tiles.append(view.Tile(c.card, sum(sum(owned.get(i, {}).values()) for i in c.ids),
+                                   st.config.pictures.grid(c.card),
                                    foil=sum(owned.get(i, {}).get("foil", 0) for i in c.ids),
-                                   price=browse.price_of(prices.get(c.card.id)),
-                                   thumb=view.thumb_if_made(image, paths.thumbs)))
+                                   price=browse.price_of(prices.get(c.card.id))))
         return tiles
 
     sets = all_sets(paths.catalog_db)
@@ -70,7 +69,7 @@ def back_to_list(back: str) -> str:
 @router.get("/cards/{card_id}")
 def catalog_card(request: Request, card_id: str, st: State, user: SignedIn, con: Database,
                  back: str = "") -> Response:
-    return card_page_for(request, st.paths, user, con, user.id, user.name, "edit", card_id,
+    return card_page_for(request, st.paths, st.config.pictures, user, con, user.id, user.name, "edit", card_id,
                          active="cards", back=back_to_list(back), back_label="All cards")
 
 

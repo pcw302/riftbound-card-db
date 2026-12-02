@@ -50,7 +50,7 @@ def deck_list(request: Request, st: State, user: SignedIn, con: Database) -> Res
     text = query.get("q", "").strip()[:100]
     legal_only = query.get("legal") == "1"
     found = decks.my_decks(con, user.id) if tab == "mine" else decks.community_decks(con, user.id)
-    listings = deck_view.deck_listings(st.paths, con, user.id, found)
+    listings = deck_view.deck_listings(st.paths, st.config.pictures, con, user.id, found)
     if text:  # a deck's name, its Legend's name or its owner's name
         wanted = text.casefold()
         listings = [li for li in listings if wanted in li.deck.name.casefold() or wanted in li.deck.owner_name.casefold()
@@ -71,7 +71,7 @@ def render_new(request: Request, st: AppState, user: User, *, error: str | None 
     catalog = load_deck_catalog(st.paths.catalog_db)
     found = one_per_name(browse.find_cards(st.paths.catalog_db, browse.CatalogFilters(type="Legend")), catalog)
     found.sort(key=lambda c: catalog.cards[c.card.id].name.casefold())
-    legends = [(c.card, deck_view.picture_url(st.paths, c.card)) for c in found]
+    legends = [(c.card, st.config.pictures.grid(c.card)) for c in found]
     return page(request, "deck_new.html", user, status_code=status_code, active="decks", legends=legends,
                 error=error, text=text, name=name, show_import=show_import or bool(text or error))
 
@@ -124,7 +124,7 @@ def deck_import(request: Request, st: State, user: SignedIn, con: Database,
 @router.get("/{deck_id}")
 def deck_show(request: Request, deck_id: int, st: State, user: SignedIn, con: Database) -> Response:
     deck = decks.get_deck(con, user.id, deck_id)
-    dp = deck_view.deck_page(st.paths, con, user.id, deck)
+    dp = deck_view.deck_page(st.paths, st.config.pictures, con, user.id, deck)
     try:
         code, code_error = deck_code(deck.cards, dp.catalog), None
     except PipelineError as exc:  # a card no deck code can hold, or an empty deck
@@ -181,7 +181,7 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
     if deck.owner_id != user.id:
         return RedirectResponse(f"/decks/{deck_id}", status_code=303)  # someone else's: view and copy only
     paths = st.paths
-    dp = deck_view.deck_page(paths, con, user.id, deck)
+    dp = deck_view.deck_page(paths, st.config.pictures, con, user.id, deck)
     catalog = dp.catalog
     query = request.query_params
     card_type = query.get("type", "") if query.get("type", "") in BUILDER_TYPES else ""
@@ -211,7 +211,7 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
     for c in shown.cards:
         deck_card = catalog.cards[c.card.id]
         results.append({
-            "card": c.card, "deck_card": deck_card, "picture": deck_view.picture_url(paths, c.card),
+            "card": c.card, "deck_card": deck_card, "picture": st.config.pictures.grid(c.card),
             "owned": owned_names.get(deck_card.name, 0), "section": default_section(deck_card),
             "fits": not legend or fits_domains(deck_card, identity),
             "can_champion": bool(legend) and deck_card.type == "Unit" and deck_card.supertype == "Champion"
@@ -237,7 +237,7 @@ def after_change(request: Request, st: AppState, user: User, con: sqlite3.Connec
     """The builder's script gets the deck panel alone; a plain form post goes back to the builder."""
     if request.headers.get("x-deck-panel") == "1":
         deck = decks.get_deck(con, user.id, deck_id)
-        dp = deck_view.deck_page(st.paths, con, user.id, deck)
+        dp = deck_view.deck_page(st.paths, st.config.pictures, con, user.id, deck)
         return templates.TemplateResponse(request, "deck_panel.html", {"dp": dp, "back": builder_back(back),
                                                                      "error": error, "user": user},
                                           status_code=400 if error else 200)

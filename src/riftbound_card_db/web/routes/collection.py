@@ -24,16 +24,17 @@ from riftbound_card_db.web.deps import (
     owner_access,
     page,
 )
+from riftbound_card_db.web.pictures import Pictures
 
 router = APIRouter()
 
 
-def collection_page(request: Request, paths: DataPaths, user: User, con: sqlite3.Connection, owner: int,
+def collection_page(request: Request, paths: DataPaths, pictures: Pictures, user: User, con: sqlite3.Connection, owner: int,
                     owner_name: str, level: str, filters: view.Filters, added: int | None,
                     imported: int | None = None) -> Response:
     """My collection and someone else's share one page; `level` decides the edit controls."""
     owned = load_owned(con, user.id, owner, paths.catalog_db, paths.prices_db)
-    tiles = view.make_tiles(owned.quantities, owned.details, paths.images, owned.finishes, owned.prices, paths.thumbs)
+    tiles = view.make_tiles(owned.quantities, owned.details, pictures, owned.finishes, owned.prices)
     # The whole catalog's order is read only when it's used (about as slow as the Cards page),
     # and not for an empty collection, which doesn't need the catalog at all.
     set_order = browse.set_order(paths.catalog_db) if filters.sort == "set" and tiles else None
@@ -63,7 +64,7 @@ def collection(
     added: int | None = None,  # set by the review page after a scan is saved
     imported: int | None = None,  # set by the bulk-add preview: copies added from a list
 ) -> Response:
-    return collection_page(request, st.paths, user, con, user.id, user.name, "edit", filters, added, imported)
+    return collection_page(request, st.paths, st.config.pictures, user, con, user.id, user.name, "edit", filters, added, imported)
 
 
 @router.get("/u/{owner_name}")
@@ -73,13 +74,13 @@ def someones_collection(request: Request, owner_name: str, st: State, user: Sign
         query = f"?{request.url.query}" if request.url.query else ""
         return RedirectResponse(f"/collection{query}", status_code=303)
     owner, level = owner_access(con, user, owner_name)
-    return collection_page(request, st.paths, user, con, owner, owner_name, level, filters, None)
+    return collection_page(request, st.paths, st.config.pictures, user, con, owner, owner_name, level, filters, None)
 
 
 # --- One card, with the copies stepper ----------------------------------------------
 
 
-def card_page_for(request: Request, paths: DataPaths, user: User, con: sqlite3.Connection, owner: int,
+def card_page_for(request: Request, paths: DataPaths, pictures: Pictures, user: User, con: sqlite3.Connection, owner: int,
                   owner_name: str, level: str, card_id: str, active: str, back: str, back_label: str) -> Response:
     """One card with the copies `owner` has of it, per finish. Shared by the collection's card
     page (/u/{owner}/cards/{id}) and the catalog's (/cards/{id}, always your own copies).
@@ -89,7 +90,7 @@ def card_page_for(request: Request, paths: DataPaths, user: User, con: sqlite3.C
     if card is None or facts is None:
         raise NotFound(f"There is no card {card_id!r} in the catalog.", "Open the card from the Cards page.")
     owned = db.collection_finishes(con, user.id, owner).get(card_id, {})
-    tile = view.make_tiles({card_id: sum(owned.values())}, {card_id: card}, paths.images)[0]
+    tile = view.make_tiles({card_id: sum(owned.values())}, {card_id: card}, pictures, grid=False)[0]
     price = card_prices(paths.prices_db, paths.catalog_db, [card_id]).get(card_id)
     # A basic rune is one entry on the Cards page for all its printings, so its page also
     # gives the copies of all of them (the steppers below change only this printing).
@@ -124,7 +125,7 @@ def change_copies_of(con: sqlite3.Connection, paths: DataPaths, user: User, owne
 def card_page(request: Request, owner_name: str, card_id: str, st: State, user: SignedIn, con: Database) -> Response:
     owner, level = owner_access(con, user, owner_name)
     mine = owner == user.id
-    return card_page_for(request, st.paths, user, con, owner, owner_name, level, card_id,
+    return card_page_for(request, st.paths, st.config.pictures, user, con, owner, owner_name, level, card_id,
                          active="collection" if mine else "shared",
                          back="/collection" if mine else f"/u/{owner_name}",
                          back_label="My collection" if mine else f"{owner_name}'s collection")

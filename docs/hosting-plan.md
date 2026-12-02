@@ -143,6 +143,7 @@ Still to do:
 - [x] Google sign-in keys in `.env` with `PUBLIC_URL=https://riftdex.tailfeaf7c.ts.net` (setup step 4; done 2026-11-30, and `me` is linked to the owner's Gmail).
 - [x] **Open sign-up** (2026-11-30, the user's choice): `OPEN_SIGNUP=true`, so any Google account gets a new, empty user named after its email. For Google to let strangers in, the consent screen must also be **published** (Audience → Publish app), not in Testing.
 - [ ] Invite your partner: `user add NAME`, then `user email NAME their@gmail.com`. Link your own Gmail: `user email me <your gmail>`.
+- [x] **Card pictures from Riot's CDN** (2026-12-02, `IMAGES_FROM_RIOT=true`, the default; `web/pictures.py`): browsers load card pictures, already resized, from Riot's image CDN, so the home upload line no longer sends them (only RiftHunt's 21). `IMAGES_FROM_RIOT=false` in `.env` and a restart serves them from this PC again.
 - [x] Copy a backup off the computer: daily at 03:00 to OneDrive by cron (2026-11-30, see Keeping it running).
 
 Fine to leave for a class project: no rate limits (one scan runs at a time, and only invited people get in), uploads over 25 MB are refused only after they arrive, no access log, and the site is up only while Windows is awake.

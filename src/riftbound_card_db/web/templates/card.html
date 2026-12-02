@@ -7,7 +7,7 @@
 <main class="container">
   <p class="small"><a href="{{ back }}">← {{ back_label }}</a></p>
   <div class="panel detail" style="{{ cards.domain_style(tile.card.domains) }}">
-    {% if tile.image %}<img src="/images/{{ tile.image }}" alt="{{ tile.card.name }}">{% endif %}
+    {% if tile.picture %}<img src="{{ tile.picture }}" alt="{{ tile.card.name }}">{% endif %}
     <div>
       <h1 style="font-size:var(--fs-xl)">{{ tile.card.name }}</h1>
       <p class="chips" style="overflow:visible;flex-wrap:wrap">

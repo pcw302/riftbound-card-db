@@ -12,12 +12,12 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from riftbound_card_db.catalog.images import image_file_name
 from riftbound_card_db.catalog.lookup import CardInfo, card_details
 from riftbound_card_db.catalog.prices import CardPrice
 from riftbound_card_db.collection.bulk import CHECK, EXACT, NOT_FOUND, Match
 from riftbound_card_db.files import read_json_object
 from riftbound_card_db.web.pending import PendingFolders
+from riftbound_card_db.web.pictures import Pictures
 
 # Up to this many exact matches are shown open; more are folded away behind "Show all",
 # so a 300-line list opens on the few lines that need a look.
@@ -105,7 +105,7 @@ class PreviewRow:
     number: int  # position in the list, 1 = first line; the form's field names use it
     pending: PendingRow
     options: list[CardInfo]
-    image: str | None  # the chosen card's picture in data/images/, if downloaded
+    picture: str | None  # the chosen card's picture address (pictures.py), if there is one
 
 
 @dataclass(frozen=True)
@@ -121,18 +121,17 @@ class Preview:
         return len(self.exact) > SHOW_EXACT_UP_TO
 
 
-def preview(pending: PendingImport, catalog_db: Path, images_dir: Path, prices: dict[str, CardPrice]) -> Preview:
+def preview(pending: PendingImport, catalog_db: Path, pictures: Pictures, prices: dict[str, CardPrice]) -> Preview:
     """What the preview page shows: every line with its choices, problems first."""
     details = card_details(catalog_db, [card_id for row in pending.rows for card_id in row.options])
     problems: list[PreviewRow] = []
     exact: list[PreviewRow] = []
     for number, row in enumerate(pending.rows, start=1):
         chosen = details.get(row.choice) if row.choice else None
-        image = image_file_name(chosen.image_url) if chosen else None
         shown = PreviewRow(
             number, row,
             [details[card_id] for card_id in row.options if card_id in details],  # skips cards removed since
-            image if image and (images_dir / image).is_file() else None,
+            pictures.grid(chosen) if chosen else None,
         )
         (exact if row.status == EXACT else problems).append(shown)
     counts = {status: sum(1 for row in pending.rows if row.status == status) for status in (EXACT, CHECK, NOT_FOUND)}

@@ -6,7 +6,7 @@
 {% set p = r.pending %}
 <section class="panel import-row{% if p.status != EXACT %} unsure{% endif %}" id="row-{{ n }}">
   <div class="import-thumb">
-    {% if r.image %}<img src="/images/{{ r.image }}" alt="" loading="lazy">{% else %}<div class="empty small">?</div>{% endif %}
+    {% if r.picture %}<img src="{{ r.picture }}" alt="" loading="lazy">{% else %}<div class="empty small">?</div>{% endif %}
   </div>
   <div class="import-body">
     <header>

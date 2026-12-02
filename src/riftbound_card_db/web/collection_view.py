@@ -6,11 +6,10 @@ which keeps a filtered view bookmarkable.
 """
 
 from dataclasses import dataclass
-from pathlib import Path
 
-from riftbound_card_db.catalog.images import image_file_name, thumb_folder
 from riftbound_card_db.catalog.lookup import CardInfo
 from riftbound_card_db.catalog.prices import CardPrice
+from riftbound_card_db.web.pictures import Pictures
 
 # Same order as the mockup's chips. The names match catalog/models.py ALLOWED_DOMAINS.
 DOMAINS = ["Fury", "Calm", "Mind", "Body", "Chaos", "Order", "Colorless"]
@@ -26,12 +25,9 @@ RARITY_ORDER = ["Common", "Uncommon", "Rare", "Epic", "Showcase", "Promo"]
 class Tile:
     card: CardInfo  # card.domains gives the strip colours and the domain filter
     quantity: int
-    image: str | None  # file name in data/images/, or None if it isn't downloaded
+    picture: str | None  # the picture's address (pictures.py), or None: the tile shows the name
     foil: int = 0  # how many of the copies are foil
     price: float | None = None  # market price of one copy (the dearest finish owned); None = no price
-    # The small copy for grids (catalog/images.py make_thumbnails), or None to show the image
-    # itself (the card page, or a data folder where `update` hasn't made thumbnails yet).
-    thumb: str | None = None
 
     @property
     def code(self) -> str:
@@ -61,31 +57,17 @@ class Filters:
         return bool(self.text or self.domains or self.type)
 
 
-def image_if_downloaded(card: CardInfo, images_dir: Path) -> str | None:
-    """The card's file name in data/images/, or None if it isn't downloaded (the tile shows the name)."""
-    image = image_file_name(card.image_url)
-    return image if (images_dir / image).is_file() else None
-
-
-def thumb_if_made(image: str | None, thumbs_dir: Path | None) -> str | None:
-    """The thumbnail's address under /thumbs/ (e.g. "260/abc.jpg"), or None if it isn't made."""
-    if image is None or thumbs_dir is None:
-        return None
-    folder = thumb_folder(thumbs_dir)
-    return f"{folder.name}/{image}" if (folder / image).is_file() else None
-
-
 def make_tiles(
     quantities: dict[str, int],
     details: dict[str, CardInfo],
-    images_dir: Path,
+    pictures: Pictures,
     finishes: dict[str, dict[str, int]] | None = None,
     prices: dict[str, CardPrice] | None = None,
-    thumbs_dir: Path | None = None,
+    grid: bool = True,
 ) -> list[Tile]:
     """One tile per owned card that is still in the catalog (OwnedCollection.missing lists the rest).
     finishes / prices (optional): {card_id: {finish: quantity}} and the cards' prices.
-    thumbs_dir: for grids, to show thumbnails; None shows the full images."""
+    grid: small pictures for a grid; False gives the big one (the card page)."""
     tiles = []
     for card_id, quantity in quantities.items():
         card = details.get(card_id)
@@ -94,9 +76,8 @@ def make_tiles(
         owned = (finishes or {}).get(card_id, {"normal": quantity})
         price = (prices or {}).get(card_id)
         each = [p for p in (price.for_finish(f) for f in owned) if p is not None] if price else []
-        image = image_if_downloaded(card, images_dir)
-        tiles.append(Tile(card, quantity, image, foil=owned.get("foil", 0), price=max(each) if each else None,
-                          thumb=thumb_if_made(image, thumbs_dir)))
+        picture = pictures.grid(card) if grid else pictures.full(card)
+        tiles.append(Tile(card, quantity, picture, foil=owned.get("foil", 0), price=max(each) if each else None))
     return tiles
 
 

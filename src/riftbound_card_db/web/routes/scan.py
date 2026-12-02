@@ -61,7 +61,7 @@ def scan_upload(photo: UploadFile, st: State, user: SignedIn, con: Database) -> 
 @router.get("/scans/{token}")
 def review_page(request: Request, token: str, st: State, user: SignedIn, nothing: int | None = None) -> Response:
     review = scanning.load_review(st.paths.pending_scans, token, user.id)
-    cards = scanning.review_cards(review, st.paths.catalog_db, st.paths.images)
+    cards = scanning.review_cards(review, st.paths.catalog_db, st.config.pictures)
     return page(request, "review.html", user, active="scan", review=review, cards=cards,
                 confident=sum(1 for card in review.cards if card.confident), nothing=nothing)
 

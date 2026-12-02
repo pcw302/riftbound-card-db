@@ -18,7 +18,7 @@
       <div class="compare">
         <figure><img src="/scans/{{ review.token }}/card-{{ n }}.jpg" alt="Card {{ n }} as photographed"><figcaption>Your photo</figcaption></figure>
         <figure>
-          {% if c.best_image %}<img src="/images/{{ c.best_image }}" alt="{{ c.options[0].card.name if c.options else 'Best match' }}">
+          {% if c.best_picture %}<img src="{{ c.best_picture }}" alt="{{ c.options[0].card.name if c.options else 'Best match' }}">
           {% else %}<div class="empty small">No picture</div>{% endif %}
           <figcaption>Best match</figcaption>
         </figure>

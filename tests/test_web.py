@@ -423,3 +423,21 @@ def test_test_mode_refuses_requests_through_a_tunnel(tmp_path: Path) -> None:
         assert r.status_code == 403, header
     # Also every page that acts as the user, e.g. the admin actions and switching user.
     assert funnel.post("/test-user", data={"name": "me"}).status_code == 403
+
+
+@pytest.mark.parametrize("line, expected", [("", True), ("IMAGES_FROM_RIOT=false\n", False), ("IMAGES_FROM_RIOT=true\n", True)])
+def test_images_from_riot_setting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, line: str, expected: bool) -> None:
+    """On unless .env turns it off (the other yes/no settings are off unless turned on)."""
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PUBLIC_URL", "IMAGES_FROM_RIOT"):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".env").write_text(f"GOOGLE_CLIENT_ID={CLIENT_ID}\nGOOGLE_CLIENT_SECRET=s\n{line}")
+    assert load_config(tmp_path / ".env", tmp_path).images_from_riot is expected
+
+
+def test_a_misspelt_images_from_riot_says_its_default_is_true(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PUBLIC_URL", "IMAGES_FROM_RIOT"):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".env").write_text(f"GOOGLE_CLIENT_ID={CLIENT_ID}\nGOOGLE_CLIENT_SECRET=s\nIMAGES_FROM_RIOT=1\n")
+    with pytest.raises(PipelineError, match="only be true or false") as error:
+        load_config(tmp_path / ".env", tmp_path)
+    assert "IMAGES_FROM_RIOT=true (card pictures from Riot's CDN, the default)" in error.value.fix

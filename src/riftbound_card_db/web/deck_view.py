@@ -18,18 +18,10 @@ from riftbound_card_db.decks.rules import (
 )
 from riftbound_card_db.decks.summary import DeckStats, DeckSummary, NameRow, cheapest_prices, deck_stats, summarise
 from riftbound_card_db.paths import DataPaths
-from riftbound_card_db.web import collection_view as view
+from riftbound_card_db.web.pictures import Pictures
 
 # What each section's counter shows: "38/40". The main deck counts the Chosen Champion too.
 TARGETS = {"extra_legend": EXTRA_LEGEND_COUNT, "main": MAIN_DECK_SIZE, "battlefield": BATTLEFIELD_COUNT, "rune": RUNE_COUNT, "sideboard": MAX_SIDEBOARD}
-
-
-def picture_url(paths: DataPaths, card: CardInfo) -> str | None:
-    """Where the card's picture is served: the small copy if made, else the image; None if
-    `update` hasn't downloaded it (the page shows the name instead)."""
-    image = view.image_if_downloaded(card, paths.images)
-    thumb = view.thumb_if_made(image, paths.thumbs)
-    return f"/thumbs/{thumb}" if thumb else f"/images/{image}" if image else None
 
 
 @dataclass(frozen=True)
@@ -40,7 +32,7 @@ class DeckRow:
     quantity: int
     owned: NameRow  # owned / missing for the card's name, over the whole deck
     banned: bool
-    picture: str | None  # picture_url()
+    picture: str | None  # Pictures.grid()
 
 
 @dataclass(frozen=True)
@@ -77,7 +69,7 @@ class DeckPage:
         return next((s for s in self.sections if s.key == key), None)
 
 
-def deck_page(paths: DataPaths, con: sqlite3.Connection, viewer_id: int, deck: SavedDeck,
+def deck_page(paths: DataPaths, pictures: Pictures, con: sqlite3.Connection, viewer_id: int, deck: SavedDeck,
               ban_list: BanList | None = None, catalog: DeckCatalog | None = None) -> DeckPage:
     """Everything a deck page shows; ownership is the viewer's own collection."""
     catalog = catalog or load_deck_catalog(paths.catalog_db)
@@ -99,7 +91,7 @@ def deck_page(paths: DataPaths, con: sqlite3.Connection, viewer_id: int, deck: S
             if info is None or deck_card is None:
                 continue  # removed from the catalog: check_deck reports it
             rows.append(DeckRow(info, deck_card, quantity, summary.rows[deck_card.name],
-                                is_banned(deck_card, ban_list.names), picture_url(paths, info)))
+                                is_banned(deck_card, ban_list.names), pictures.grid(info)))
         rows.sort(key=lambda r: (r.deck_card.energy if r.deck_card.energy is not None else 99, r.card.name.casefold()))
         shown = count(deck.cards, "main", "champion") if key == "main" else count(deck.cards, key)
         sections.append(DeckSection(key, SECTION_LABELS[key], rows, shown, TARGETS.get(key),
@@ -114,12 +106,12 @@ class DeckListing:
     """A line in the deck list: the deck, its Legend's picture, legality and your cost."""
     deck: SavedDeck
     legend: CardInfo | None
-    legend_picture: str | None  # picture_url()
+    legend_picture: str | None  # Pictures.grid()
     legal: bool
     summary: DeckSummary
 
 
-def deck_listings(paths: DataPaths, con: sqlite3.Connection, viewer_id: int, decks: list[SavedDeck]) -> list[DeckListing]:
+def deck_listings(paths: DataPaths, pictures: Pictures, con: sqlite3.Connection, viewer_id: int, decks: list[SavedDeck]) -> list[DeckListing]:
     """Listings for many decks with one catalog, ban list, collection and price read."""
     if not decks:
         return []
@@ -136,6 +128,6 @@ def deck_listings(paths: DataPaths, con: sqlite3.Connection, viewer_id: int, dec
         legend_id = next(iter(deck.cards.get("legend", {})), None)
         legend = infos.get(legend_id) if legend_id else None
         legal = not check_deck(deck.cards, catalog.cards, catalog.champion_names, ban_list.names)
-        listings.append(DeckListing(deck, legend, picture_url(paths, legend) if legend else None, legal,
+        listings.append(DeckListing(deck, legend, pictures.grid(legend) if legend else None, legal,
                                     summarise(deck.cards, catalog, owned, cheapest)))
     return listings

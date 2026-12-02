@@ -13,6 +13,7 @@ from dotenv import dotenv_values
 
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.paths import DATA_DIR, PROJECT_ROOT, DataPaths
+from riftbound_card_db.web.pictures import Pictures
 
 ENV_FILE = PROJECT_ROOT / ".env"
 REQUIRED = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")
@@ -44,10 +45,17 @@ class WebConfig:
     # what the scanner found, for training later (web/uploads.py). Only for testers who
     # know; False (the default) keeps only the photos of saved scans, as before.
     keep_uploads: bool = False
+    # IMAGES_FROM_RIOT in .env. True (the default): card pictures load from Riot's image CDN
+    # where they come from there (web/pictures.py). False: every picture from data/, as before.
+    images_from_riot: bool = True
 
     @property
     def paths(self) -> DataPaths:
         return DataPaths(self.data_dir)
+
+    @property
+    def pictures(self) -> Pictures:
+        return Pictures(self.paths.images, self.paths.thumbs, self.images_from_riot)
 
     @property
     def https(self) -> bool:
@@ -87,6 +95,7 @@ def load_config(env_file: Path = ENV_FILE, data_dir: Path = DATA_DIR) -> WebConf
     check_google_keys(values["GOOGLE_CLIENT_ID"], values["GOOGLE_CLIENT_SECRET"])
     open_signup = true_or_false(values, "OPEN_SIGNUP", "invite-only")
     keep_uploads = true_or_false(values, "KEEP_UPLOADS", "keep only the photos of saved scans")
+    images_from_riot = true_or_false(values, "IMAGES_FROM_RIOT", "card pictures from Riot's CDN", default=True)
     return WebConfig(
         google_client_id=values["GOOGLE_CLIENT_ID"],
         google_client_secret=values["GOOGLE_CLIENT_SECRET"],
@@ -95,16 +104,18 @@ def load_config(env_file: Path = ENV_FILE, data_dir: Path = DATA_DIR) -> WebConf
         data_dir=data_dir,
         open_signup=open_signup,
         keep_uploads=keep_uploads,
+        images_from_riot=images_from_riot,
     )
 
 
-def true_or_false(values: dict[str, str], key: str, false_means: str) -> bool:
-    """A yes/no setting from .env, false when missing. Anything but true/false is refused,
-    so a typo like `ture` never quietly means false."""
-    value = values.get(key, "false").strip().lower()
+def true_or_false(values: dict[str, str], key: str, means: str, default: bool = False) -> bool:
+    """A yes/no setting from .env, `default` when missing. Anything but true/false is refused,
+    so a typo like `ture` never quietly means false. `means`: what the default does."""
+    value = values.get(key, str(default)).strip().lower()
     if value not in ("true", "false"):
         raise PipelineError(f"{key} is {value!r}, but it can only be true or false.",
-                            f"In .env, set {key}=false ({false_means}, the default) or {key}=true.")
+                            f"In .env, set {key}={str(default).lower()} ({means}, the default) "
+                            f"or {key}={str(not default).lower()}.")
     return value == "true"
 
 
