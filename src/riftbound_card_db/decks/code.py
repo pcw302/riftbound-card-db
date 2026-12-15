@@ -270,7 +270,7 @@ def deck_from_code(code: str, matcher: CardMatcher, catalog: DeckCatalog) -> Rea
                                                "Type the card's name instead."))
             continue
         card_id = ids[0]  # several = normal and promo printings of one code: the first is the best guess
-        read.add(section or default_section(catalog.cards[card_id]), card_id, copies)
+        read.add(section or default_section(catalog.cards[card_id]), catalog.ordinary_printing(card_id), copies)
     if coded.damage:
         read.problems.append(ImportProblem(None, "", f"{coded.damage} Paste the whole code again to get the rest, "
                                                      "or type the missing cards here."))

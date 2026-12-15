@@ -100,3 +100,8 @@ def test_stats_and_rune_split(catalog: DeckCatalog, deck_catalog_db: Path) -> No
     assert split_runes(("Chaos", "Fury"), runes) == {"d11": 6, "d10": 6}
     assert split_runes(("Fury",), runes) == {"d10": 12}
     assert split_runes(("Order",), runes) == {}
+
+
+def test_a_special_printing_is_imported_as_the_ordinary_one(catalog: DeckCatalog, deck_catalog_db: Path) -> None:
+    deck = import_text("Main Deck:\n2 Jinx - Rebel (Metal)\n1 Jinx - Rebel\n", CardMatcher(deck_catalog_db), catalog).cards
+    assert deck == {"main": {"d2": 3}}  # d3 is the Metal printing

@@ -183,7 +183,7 @@ def read_lines(lines: list[tuple[str | None, str, int]], matcher: CardMatcher, c
             target = default_section(card)
         if target == "extra_legend" and card.type != "Legend":
             target = default_section(card)
-        read.add(target, card_id, line.quantity)
+        read.add(target, catalog.ordinary_printing(card_id), line.quantity)
     read.problems = [problem for _, problem in sorted(problems, key=lambda p: p[0])]
     return read
 

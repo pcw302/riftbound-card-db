@@ -57,6 +57,38 @@ def change(client: TestClient, deck_id: int, card_id: str, section: str, how: st
     return response.text
 
 
+def shown(client: TestClient, deck_id: int, query: str) -> set[str]:
+    """The card ids in the builder's search results."""
+    return set(re.findall(r'data-card="([^"]+)"', client.get(f"/decks/{deck_id}/edit?{query}").text))
+
+
+def test_builder_filters(alex: TestClient, tmp_path: Path) -> None:
+    con = sqlite3.connect(tmp_path / "catalog.db")
+    with con:
+        con.execute("UPDATE cards SET energy = 2, power = 1")
+        con.execute("UPDATE cards SET energy = 5, power = 3 WHERE id = 'd7'")
+        con.execute("INSERT INTO card_tags (card_id, tag) VALUES ('d3', 'Sentinel')")  # only the Metal Jinx - Rebel
+        con.execute("UPDATE cards SET energy = NULL, power = NULL WHERE type IN ('Rune', 'Battlefield', 'Legend')")
+    con.close()
+    deck_id = new_deck(alex)
+    everything = shown(alex, deck_id, "")
+    assert {"d7", "d10", "d13"} <= everything
+    # Untouched sliders send their ends: nothing may be filtered out, not even runes.
+    assert shown(alex, deck_id, "energy_min=0&energy_max=12&power_min=1&power_max=4") == everything
+    assert shown(alex, deck_id, "energy_min=4&energy_max=12") == {"d7"}
+    assert shown(alex, deck_id, "energy_min=6&energy_max=4") == {"d7"}  # handles swapped (no JavaScript)
+    assert shown(alex, deck_id, "power_min=3&power_max=3") == {"d7"}
+    assert "d7" not in shown(alex, deck_id, "energy_min=0&energy_max=3")
+    assert shown(alex, deck_id, "tag=Zaun") == {"d2"}
+    assert shown(alex, deck_id, "tag=Sentinel") == {"d2"}  # still shown as the ordinary printing
+
+    page = alex.get(f"/decks/{deck_id}/edit?q=jinx&tag=Zaun&energy_min=2&energy_max=5").text
+    assert '<span class="filter-count">2</span>' in page and "<output>2–5</output>" in page
+    assert f'href="/decks/{deck_id}/edit?q=jinx"' in page  # Clear keeps the search text
+    assert "tag=Zaun&amp;energy_min=2" in page  # adding a card returns to the same search
+    assert "filter-count" not in alex.get(f"/decks/{deck_id}/edit").text
+
+
 def test_build_a_deck(alex: TestClient) -> None:
     assert "Jinx - Loose Cannon" in alex.get("/decks/new").text
     deck_id = new_deck(alex)

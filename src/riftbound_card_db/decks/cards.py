@@ -5,7 +5,7 @@ catalog.db changes, like the Cards page's list (browse._ALL_CARDS): the builder 
 up on every + / −, and dictionary lookups are much quicker than a query each time.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from riftbound_card_db.catalog import browse
@@ -20,6 +20,12 @@ class DeckCatalog:
     cards: dict[str, DeckCard]  # {card id: DeckCard}, every card in the catalog
     champion_names: frozenset[str]  # champion_part() of every Champion unit (rules.check_deck)
     riftbound_ids: dict[str, str] = field(default_factory=dict)  # {card id: "ven-084a-166"}, for deck codes
+    ordinary: dict[str, str] = field(default_factory=dict)  # {card id: the printing one_per_name shows for its name}
+
+    def ordinary_printing(self, card_id: str) -> str:
+        """The printing the builder shows for this card's name. Imports save this one, so a
+        promo or alternate art in a pasted deck becomes the card the builder would have added."""
+        return self.ordinary.get(card_id, card_id)
 
 
 # {(path, modification time, size): DeckCatalog}; only the newest is kept.
@@ -64,7 +70,11 @@ def _read(catalog_db: Path) -> DeckCatalog:
     }
     champions = frozenset(champion_part(c.name) for c in cards.values()
                           if c.type == "Unit" and c.supertype == "Champion")
-    return DeckCatalog(cards, champions, riftbound_ids)
+    catalog = DeckCatalog(cards, champions, riftbound_ids)
+    shown = {cards[c.card.id].name: c.card.id
+             for c in one_per_name(browse.find_cards(catalog_db, browse.CatalogFilters()), catalog)}
+    ordinary = {card_id: shown[card.name] for card_id, card in cards.items() if card.name in shown}
+    return replace(catalog, ordinary=ordinary)
 
 
 def one_per_name(found: list[browse.CatalogCard], catalog: DeckCatalog) -> list[browse.CatalogCard]:
@@ -81,6 +91,15 @@ def one_per_name(found: list[browse.CatalogCard], catalog: DeckCatalog) -> list[
             chosen[deck_card.name] = c
     keep = {c.card.id for c in chosen.values()}
     return [c for c in found if c.card.id in keep]  # in the original order
+
+
+def search(catalog_db: Path, catalog: DeckCatalog, filters: browse.CatalogFilters) -> list[browse.CatalogCard]:
+    """The builder's search: every name with a printing that matches, shown as its ordinary
+    printing. Printings of one card can have different tags (only the overnumbered Vayne -
+    Hunter is tagged Sentinel), so the match alone could show a special printing."""
+    matched = {catalog.cards[c.card.id].name for c in browse.find_cards(catalog_db, filters) if c.card.id in catalog.cards}
+    everything = one_per_name(browse.find_cards(catalog_db, browse.CatalogFilters()), catalog)
+    return [c for c in everything if catalog.cards[c.card.id].name in matched]
 
 
 def printing_rank(c: browse.CatalogCard) -> int:

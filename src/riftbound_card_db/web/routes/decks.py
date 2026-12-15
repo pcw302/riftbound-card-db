@@ -10,6 +10,7 @@ Endpoint names start with `deck_` because `url_for` looks them up across every r
 """
 
 import sqlite3
+from dataclasses import dataclass, replace
 from typing import Annotated
 from urllib.parse import parse_qsl, urlencode
 
@@ -20,7 +21,7 @@ from riftbound_card_db.catalog import browse
 from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.catalog.prices import card_prices
 from riftbound_card_db.collection import db, decks
-from riftbound_card_db.decks.cards import basic_runes, load_deck_catalog, one_per_name
+from riftbound_card_db.decks.cards import basic_runes, load_deck_catalog, one_per_name, search
 from riftbound_card_db.decks.rules import DECK_CARD_TYPES, champion_tags, default_section, fits_domains, has_tag, is_banned
 from riftbound_card_db.decks.summary import owned_by_name, split_runes
 from riftbound_card_db.decks import links
@@ -36,6 +37,9 @@ router = APIRouter(prefix="/decks")
 SEARCH_PAGE_SIZE = 48  # cards per page of the builder's search (rows of 2, 3, 4 and 6)
 BUILDER_TYPES = ["Unit", "Spell", "Gear", "Battlefield", "Rune", "Legend"]  # the search's type menu
 BUILDER_SORTS = {"energy": "Energy", "name": "Name", "set": "Set, newest first", "price": "Price"}
+# The filter panel's sliders: {stat: (lowest, highest)}, the numbers printed on cards (2026-12).
+# A handle at its end means "no limit", so a new set's 13-energy card is still found.
+SLIDERS = {"energy": (0, 12), "power": (1, 4)}
 CHANGES = ("add", "remove", "playset")  # playset: make it 3 copies (the right-click menu)
 PLAYSET = 3
 
@@ -175,6 +179,37 @@ def builder_back(back: str) -> str:
     return urlencode(parse_qsl(back))
 
 
+@dataclass(frozen=True)
+class Slider:
+    """One two-handled slider of the filter panel, with where its handles stand."""
+    stat: str
+    lowest: int
+    highest: int
+    low: int
+    high: int
+
+
+def without_slider_ends(ranges: dict[str, browse.Range]) -> dict[str, browse.Range]:
+    """The ranges the sliders really ask for. An untouched slider still sends its two ends, and
+    as a filter that would hide every card without the number (runes, battlefields)."""
+    asked = {}
+    for stat, (lowest, highest) in SLIDERS.items():
+        low, high = ranges.get(stat, (None, None))
+        low = None if low is None or low <= lowest else min(low, highest)
+        high = None if high is None or high >= highest else max(high, lowest)
+        if low is not None or high is not None:
+            asked[stat] = (low, high)
+    return asked
+
+
+def sliders(filters: browse.CatalogFilters) -> list[Slider]:
+    found = []
+    for stat, (lowest, highest) in SLIDERS.items():
+        low, high = filters.bound(stat, 0), filters.bound(stat, 1)
+        found.append(Slider(stat, lowest, highest, lowest if low is None else low, highest if high is None else high))
+    return found
+
+
 def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Connection, deck_id: int,
                    *, error: str | None = None, status_code: int = 200) -> Response:
     deck = decks.get_deck(con, user.id, deck_id)
@@ -187,11 +222,14 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
     card_type = query.get("type", "") if query.get("type", "") in BUILDER_TYPES else ""
     show_all = query.get("all") == "1"  # also cards the Legend's domains don't allow
     sort = query.get("sort", "energy") if query.get("sort", "energy") in BUILDER_SORTS else "energy"
-    filters = browse.CatalogFilters.from_query({key: query.getlist(key) for key in ("q", "domain")})
+    panel_keys = ["tag", *(f"{stat}_{end}" for stat in SLIDERS for end in ("min", "max"))]
+    filters = browse.CatalogFilters.from_query({key: query.getlist(key) for key in ["q", "domain", *panel_keys]})
+    filters = replace(filters, ranges=without_slider_ends(filters.ranges))
 
     # The search always looks in rules text as well as names (asked for by the user, 2026-12-01).
-    found = one_per_name(browse.find_cards(paths.catalog_db, browse.CatalogFilters(
-        text=filters.text, in_text=True, domains=filters.domains, type=card_type)), catalog)
+    found = search(paths.catalog_db, catalog, browse.CatalogFilters(
+        text=filters.text, in_text=True, domains=filters.domains, type=card_type,
+        tag=filters.tag, ranges=filters.ranges))
     legend = dp.legend.deck_card if dp.legend else None
     identity = frozenset(legend.domains) if legend else frozenset()
     tags = champion_tags(legend, catalog.champion_names) if legend else frozenset()
@@ -220,9 +258,12 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
             "banned": is_banned(deck_card, dp.ban_list.names),
         })
     kept = [(k, v) for k, v in query.multi_items() if k not in ("page", "saved", "fixed")]
+    unfiltered = [(k, v) for k, v in kept if k not in panel_keys]  # the Clear link
     return page(request, "deck_edit.html", user, status_code=status_code, active="decks", dp=dp, results=results,
                 page_info=shown, total=len(found), filters=filters, card_type=card_type, types=BUILDER_TYPES,
                 show_all=show_all, sort=sort, sorts=BUILDER_SORTS, back=urlencode(kept), error=error,
+                tags=browse.all_tags(paths.catalog_db), sliders=sliders(filters),
+                filter_count=bool(filters.tag) + len(filters.ranges), clear=urlencode(unfiltered),
                 saved=query.get("saved") == "1", fixed=browse.number(query.get("fixed", "")),
                 import_problems=decks.deck_problems(con, user.id, deck_id))
 

@@ -60,6 +60,33 @@
         </div>
         {% if dp.legend %}<label class="check"><input type="checkbox" name="all" value="1"{% if show_all %} checked{% endif %}> Also show cards outside {{ dp.legend.card.domains|join(" and ") }}</label>{% endif %}
         <button class="btn apply" type="submit">Search</button>
+
+        {# The same folding panel as the Cards page. A slider handle at its end means "no limit"
+           (routes/decks.py without_slider_ends), so untouched sliders filter nothing. #}
+        <details class="filter-panel"{% if filter_count %} open{% endif %}>
+          <summary class="btn">Filters{% if filter_count %} <span class="filter-count">{{ filter_count }}</span>{% endif %}</summary>
+          <div class="filter-selects">
+            <label>Tag
+              <select name="tag"><option value="">Any tag</option>
+                {% for t in tags %}<option{% if filters.tag == t %} selected{% endif %}>{{ t }}</option>{% endfor %}
+              </select>
+            </label>
+          </div>
+          {% for s in sliders %}
+          <div class="slider" role="group" aria-label="{{ s.stat|capitalize }}"
+               style="--from:{{ (s.low - s.lowest) / (s.highest - s.lowest) }};--to:{{ (s.high - s.lowest) / (s.highest - s.lowest) }}">
+            <span class="slider-name">{{ s.stat|capitalize }} <output>{% if s.low == s.lowest and s.high == s.highest %}any{% elif s.low == s.high %}{{ s.low }}{% else %}{{ s.low }}–{{ s.high }}{% endif %}</output></span>
+            <div class="slider-track">
+              <input type="range" name="{{ s.stat }}_min" min="{{ s.lowest }}" max="{{ s.highest }}" value="{{ s.low }}" aria-label="Lowest {{ s.stat }}">
+              <input type="range" name="{{ s.stat }}_max" min="{{ s.lowest }}" max="{{ s.highest }}" value="{{ s.high }}" aria-label="Highest {{ s.stat }}">
+            </div>
+          </div>
+          {% endfor %}
+          <div class="filter-actions">
+            <button class="btn primary" type="submit">Search</button>
+            {% if filter_count %}<a class="btn" href="/decks/{{ dp.deck.id }}/edit{{ "?" ~ clear if clear }}">Clear filters</a>{% endif %}
+          </div>
+        </details>
       </form>
 
       <p class="summary small muted">{{ "{:,}".format(total) }} card{{ "s" if total != 1 }}{% if dp.legend and not show_all and card_type != "Legend" %} your Legend allows{% endif %} · click a card to add it · right-click (or press and hold) for more · own = copies in your collection</p>
@@ -120,8 +147,29 @@
 <script>
   // Search: a changed menu or tick box searches straight away (the button is for no-JS).
   const filters = document.getElementById("builder-filters");
-  filters.addEventListener("change", (e) => { if (e.target.type !== "search") filters.requestSubmit(); });
+  // The filter panel waits for its own Search button, so several filters can be set at once.
+  filters.addEventListener("change", (e) => {
+    if (e.target.type !== "search" && !e.target.closest(".filter-panel")) filters.requestSubmit();
+  });
   filters.querySelector(".apply").hidden = true;
+
+  // Sliders: keep the low handle at or below the high one, and show the chosen range.
+  for (const slider of filters.querySelectorAll(".slider")) {
+    const [low, high] = slider.querySelectorAll("input");
+    const lowest = Number(low.min), highest = Number(low.max);
+    const show = () => {
+      const from = Number(low.value), to = Number(high.value);
+      slider.style.setProperty("--from", (from - lowest) / (highest - lowest));
+      slider.style.setProperty("--to", (to - lowest) / (highest - lowest));
+      slider.querySelector("output").textContent =
+        from === lowest && to === highest ? "any" : from === to ? from : `${from}–${to}`;
+      // Both handles at the right end: the low one must be on top, or neither could be moved.
+      low.style.zIndex = from === highest ? 2 : "";
+    };
+    low.addEventListener("input", () => { if (Number(low.value) > Number(high.value)) low.value = high.value; show(); });
+    high.addEventListener("input", () => { if (Number(high.value) < Number(low.value)) high.value = low.value; show(); });
+    show();
+  }
 
   // Send a change in the background and swap in the updated deck panel, so the search keeps
   // its place. The server answers X-Deck-Panel requests with the panel alone
