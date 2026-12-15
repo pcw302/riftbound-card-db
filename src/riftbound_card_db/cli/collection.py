@@ -239,7 +239,7 @@ def cmd_remove(args: argparse.Namespace, paths: DataPaths) -> None:
     if not matches:
         raise PipelineError(
             f"No card matching {args.card!r} is in the collection of {owner_name!r}.",
-            "Check the spelling, or list the collection with `uv run riftbound-card-db collection`.",
+            f"Check the spelling, or list the collection with `uv run riftbound-card-db collection --user {args.user} --owner {owner_name}`.",
         )
     if len(matches) > 1:
         choices = "\n".join(f"  {card_id}  {details[card_id].label()}" for card_id in matches)
@@ -304,8 +304,8 @@ def cmd_demo_users(args: argparse.Namespace, paths: DataPaths) -> None:
         theirs = f"shares {user.shares_with_you} with you" if user.shares_with_you else "shares nothing with you (403)"
         yours = f", you share {user.you_share}" if user.you_share else ""
         print(f"  {user.name:<10} {user.unique_cards:>2} different cards, {theirs}{yours}")
-    print("Try it: `uv run riftbound-card-db web --no-login`, then Shared, or Settings → Switch user.")
-    print("Remove them with `uv run riftbound-card-db demo-users --remove`.")
+    print(f"Try it: `uv run riftbound-card-db web --no-login --user {args.user}`, then Shared, or Settings → Switch user.")
+    print(f"Remove them with `uv run riftbound-card-db demo-users --remove --user {args.user}`.")
 
 
 def cmd_backup(args: argparse.Namespace, paths: DataPaths) -> None:

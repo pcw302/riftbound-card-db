@@ -74,7 +74,7 @@ def add_demo_users(con: sqlite3.Connection, you: str, catalog_db: Path, prices_d
     if existing:
         raise PipelineError(
             f"Demo users already exist: {', '.join(existing)}.",
-            "Remove them first with `uv run riftbound-card-db demo-users --remove`, then run this again.",
+            f"Remove them first with `uv run riftbound-card-db demo-users --remove --user {you}`, then run this again.",
         )
     card_ids = all_card_ids(catalog_db)
     if not card_ids:

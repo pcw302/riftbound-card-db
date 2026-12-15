@@ -72,7 +72,7 @@
         <tbody>{% for week, cards, share in scans.by_week %}<tr><td>{{ week }}</td><td>{{ cards }}</td><td>{{ pct(share) }}</td></tr>{% endfor %}</tbody>
       </table>
       <p class="small muted">Scan labels are what people confirmed; a wrong guess accepted without checking counts as right.</p>
-      {% else %}{{ not_run("uv run riftbound-card-db scan PHOTO") }}{% endif %}
+      {% else %}{{ not_run("uv run riftbound-card-db scan PHOTO --user NAME") }}{% endif %}
     </section>
 
     <section class="panel admin-box" aria-label="Real photos">

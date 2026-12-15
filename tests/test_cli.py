@@ -230,7 +230,9 @@ def test_import_missing_file(data_dir: Path, tmp_path: Path, capsys: pytest.Capt
 
 def test_demo_users_cover_every_sharing_case(data_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert run(data_dir, "demo-users", "--user", "me") == 0
-    assert "demo-cleo" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "demo-cleo" in out
+    assert "web --no-login --user me" in out and "demo-users --remove --user me" in out  # the hints work as printed
     con = db.connect(data_dir / "collection.db")
     me, ana, ben, cleo, dev = (db.user_id(con, n) for n in ["me", "demo-ana", "demo-ben", "demo-cleo", "demo-dev"])
     assert (db.permission(con, me, ana), db.permission(con, me, ben), db.permission(con, me, cleo)) == ("view", "edit", None)
