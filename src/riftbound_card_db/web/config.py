@@ -34,7 +34,7 @@ class WebConfig:
     # Signs the session cookie, so nobody can edit it to pretend to be another user.
     session_secret: str
     data_dir: Path
-    # TEMPORARY test mode (`web --no-login`): nobody signs in and every visitor is this
+    # Test mode (`web --no-login`): nobody signs in and every visitor is this
     # user. Only for trying the app on this computer before Google sign-in is set up.
     no_login_user: str | None = None
     # OPEN_SIGNUP in .env. False (the default): invite-only, a Google account only gets in

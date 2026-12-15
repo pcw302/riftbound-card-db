@@ -94,7 +94,7 @@ erDiagram
 ```
 
 - **`sets`:** one row per set (8 as of 2026-10).
-- **`cards`:** one row per printing (1,320). The normal, "(Metal)", "(Signature)" and alternate-art versions of a card are separate rows.
+- **`cards`:** one row per printing (1,555 on 2026-12-15). The normal, "(Metal)", "(Signature)" and alternate-art versions of a card are separate rows.
 - **`card_domains`, `card_tags`:** a card can have several domains and tags, so each value gets its own row. That makes "all Fury cards" a simple query.
 - **`build_info`:** a single row recording which download built this database. The search index stores the same `raw_sha256`, so it can tell when it's out of date.
 

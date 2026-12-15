@@ -72,7 +72,7 @@ Problems are either `error` (stop) or `warning` (print and continue).
 - **Tables:** `sets`, `cards`, `card_domains`, `card_tags`, and `build_info` (which download built this database). See `docs/database-schema.md`.
 
 ### `images.py`: card pictures
-- Downloads each **distinct** image once: 1,320 cards share 1,172 pictures, for example a card and its "(Metal)" version.
+- Downloads each **distinct** image once: 1,555 cards share 1,406 pictures (2026-12-15), for example a card and its "(Metal)" version.
 - Shrinks each to at most 520 px as a JPEG (about 40 KB instead of 780 KB).
 - **Resumable:** files that already exist are skipped, and each file only gets its final name once it's complete.
 - Downloads 8 images at a time, because the time is mostly spent waiting on the network.
@@ -117,7 +117,7 @@ Radiance isn't in the Riftcodex API, so it comes from RiftHunt's free bulk downl
 - **`ImageEmbedder`** is a *Protocol*: "anything with an `embed()` method". Tests pass a tiny fake, so they never load the real model.
 
 ### `index.py`: the searchable fingerprint of every card
-- **`embeddings.npy`:** one row of 512 numbers per official image (1,171 rows).
+- **`embeddings.npy`:** one row of 512 numbers per official image (1,406 rows on 2026-12-15).
 - **`entries.json`:** which image each row is, which card ids use it, and whether it's landscape.
 - **`manifest.json`:** the model name, **which catalog it was built from**, and a checksum.
 - **`load_index` refuses** an index that's missing, damaged, built with another model, or built for a different catalog. It says "run `update`" instead of quietly matching against an outdated card list.
@@ -144,7 +144,7 @@ Radiance isn't in the Riftcodex API, so it comes from RiftHunt's free bulk downl
 - **Why:** CLIP was never trained on cards. On blurry or foil cards, it drifts toward a few "average-looking" cards.
 - **What:** a 512×512 matrix W applied to CLIP's numbers. It starts as the identity matrix ("change nothing"), and CLIP itself stays frozen.
 - **Data:** simulated photos of every card (normal, plus "tough" ones with foil shine and tiny blurry cards), each paired with its official picture. No hand-labelling is needed.
-- **Loss:** for each photo, "which of all 1,171 official pictures is yours?" That's cross-entropy over similarities, plus a small penalty for moving far from "change nothing".
+- **Loss:** for each photo, "which of all the official pictures (1,171 when it was trained) is yours?" That's cross-entropy over similarities, plus a small penalty for moving far from "change nothing".
 - **Honest test:** 15% of cards are never trained on. On them, top-1 goes from 78.6% to 90.0% (foil/tiny photos: 60.6% to 82.9%), so it should also work for new sets.
 
 ### `detect.py`: the classic (non-AI) card finder, plus shared pieces
@@ -193,6 +193,7 @@ Radiance isn't in the Riftcodex API, so it comes from RiftHunt's free bulk downl
 
 ### `telemetry.py`
 - Turns off the anonymous usage statistics the Ultralytics library sends by default, both the saved setting and the switch inside the running program. It runs before any YOLO use.
+- Stops the library from installing packages while the program runs. It used to install `pi-heif` whenever a photo couldn't be opened; HEIC photos are already read with `pillow-heif`.
 
 ---
 
@@ -241,7 +242,7 @@ The steps are separate functions so the CLI (now) and the web app (next) can sha
 
 - **`rules.py`:** `check_deck(deck, cards, champion_names, banned) -> list[Problem]`, the constructed rules (Core Rules 103, Tournament Rules 402/601) as plain checks on `{section: {card id: copies}}`. Cards are compared by decklist name (`key_cards.deck_names`), because copies and bans count names, not printings. A Legend's champion tag is its tag that names a champion (`champion_tags`: the Kennen Legend is also tagged Yordle).
 - **`banned.py` + `banned.json`:** the ban list, a committed file with dates and its source; `load_banned` refuses a damaged one, `check_names` (CLI `deck bans`) a name no card has.
-- **`cards.py`:** the whole catalog as `DeckCard`s, read once and kept until `catalog.db` changes; `one_per_name` (one search result per name); `basic_runes`.
+- **`cards.py`:** the whole catalog as `DeckCard`s, read once and kept until `catalog.db` changes; `one_per_name` (one search result per name: the ordinary printing, not a promo or special one, so the price shown is the usual one); `basic_runes`.
 - **`text.py`:** decklist text. Export writes Riot's sectioned format; import reads it (headers optional) with bulk add's line reader and matcher, and refuses the whole list if any line isn't exactly one card, naming every such line. A list without a `Champion:` header gets its Chosen Champion picked out of the main deck. Tabletop Simulator lines (`OGN-265-1 …`) are read too.
 - **`code.py`:** deck codes, the strings most deck sites share (Piltover Archive's open format, re-written in Python from its library). Decoding: base32 → bytes → cards grouped by copy count, set and variant. A code has no sections, so cards are sorted by type and the Chosen Champion's copy is taken out of the main list. Encoding does the reverse (the deck page's "Deck code"). See [deck-import-plan.md](deck-import-plan.md).
 - **`links.py`:** a Piltover Archive deck link → its deck code (one page download, from an address rebuilt from the deck's id). Other sites' links get a message saying to copy their code.

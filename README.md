@@ -2,30 +2,46 @@
 
 Photograph your Riftbound cards and the app identifies each one and adds it to your personal collection.
 
-**Status (2026-12-01):** steps 1–6 of 8 are done, and the web app is live at https://riftdex.tailfeaf7c.ts.net (Google sign-in, open to anyone, hosted from our own computer with Tailscale Funnel: [docs/hosting-plan.md](docs/hosting-plan.md)), plus card prices, bulk add, trading and the admin dashboard (`/admin`: validation statistics, figures, background jobs and retraining with a no-loss install check). `update` downloads every official card from the [Riftcodex API](https://api.riftcodex.com/docs), validates the data, builds a local SQLite catalog, downloads the card images, builds the image-search index used to recognise cards, and fetches TCGplayer prices. `scan` (or the **web app**, on a phone) finds every card in a photo, identifies it (from its printed code, its printed name, or its picture), lets you confirm each one, and adds them to your personal collection. You can also add a list, a CSV or a whole set at once, browse and filter every card in the catalog (seeing how many of each you own), share your collection with other users, trade cards with the people who share with you, and **build decks**: the deck builder checks the official constructed rules and ban list, shows how many of each card you own, which you're missing and what the missing cards cost, and keeps your decks (private or public) in a deck catalog ([docs/deck-builder-plan.md](docs/deck-builder-plan.md)). `evaluate` measures how accurately it works. Next: recommending top tournament decks from the cards you own, and more real-photo testing (see [Roadmap](#roadmap)). The newest set, Radiance (2026-10-23), isn't in the Riftcodex API yet, so `update` takes it from [RiftHunt](https://rifthunt.com/api/) instead (`docs/radiance-plan.md`); `update --source supplement` does that without asking Riftcodex, for when Riftcodex can't be reached.
+**Live site:** https://riftdex.tailfeaf7c.ts.net (sign in with Google). It runs on our own computer, so it is only up while that computer is on ([docs/hosting-plan.md](docs/hosting-plan.md)).
+
+![The whole pipeline: build the card catalog, then scan photos into a collection](docs/diagrams/1-overview.png)
+
+## What it does
+
+- **Scan:** take one photo of several cards. Each card is found, identified from its printed code, its printed name or its picture, and shown to you to confirm before it's saved.
+- **Collection:** browse and filter your cards, with Normal and Foil copies and what they're worth (TCGplayer prices). You can also add a list, a CSV or a whole set at once.
+- **Cards:** search every card in the catalog (1,555 printings in 9 sets on 2026-12-15) and see how many of each you own.
+- **Share and trade:** let another player view or edit your collection, and trade cards with the people who share with you.
+- **Decks:** build a deck, check it against the official constructed rules and ban list, and see which cards you're missing and what they cost.
+- **Admin dashboard** (`/admin`, admins only): accuracy statistics and figures, background jobs, and retraining with a check that a new model isn't worse before it can be installed.
+
+**What is automated:** one command (`update`) downloads every official card, validates the data, rebuilds the catalog, downloads the card pictures, updates the image-search index and fetches prices. Run it again whenever a set is released. After that, a person only takes the photo and confirms the matches.
+
+**Status (2026-12-15):** finished and live. Two ideas were not built or are still small; see [Limits and future work](#limits-and-future-work).
 
 ## Quickstart
 
-Requirements: [uv](https://docs.astral.sh/uv/getting-started/installation/) (it installs the correct Python for you).
+Requirements: [uv](https://docs.astral.sh/uv/getting-started/installation/) (it installs the correct Python for you). We run it on Linux (WSL).
 
 ```bash
 git clone https://github.com/pcw302/riftbound-card-db.git
 cd riftbound-card-db
 uv sync                                   # create the virtual environment
-uv run riftbound-card-db update           # catalog + card images + search index
+uv run riftbound-card-db update           # catalog + card images + search index + prices
+uv run riftbound-card-db web --no-login --user me   # the web app, on http://localhost:8000
 ```
 
-The first run takes about 1–2 minutes. It downloads about 1,170 card images (75 MB) and the CLIP model (about 580 MB, cached in `~/.cache/huggingface`). Later runs only process new cards and take about 15 s.
+No API key or Google account is needed: `--no-login` runs the web app for this computer only, signed in as `me`. Signing in with Google needs a one-time setup ([docs/google-login.md](docs/google-login.md)).
 
-No API key is needed. If the API is down or you're offline, use the copy of the data committed in `data/snapshot/`:
+The first `update` downloads about 1,400 card images (90 MB) and the CLIP model (about 580 MB, cached in `~/.cache/huggingface`). On a new copy with CLIP already cached it took 100 s (2026-12-15). Later runs only process new cards.
+
+**To try it without any cards,** add four made-up players with collections, then look at the Shared tab:
 
 ```bash
-uv run riftbound-card-db update --source snapshot --catalog-only
+uv run riftbound-card-db demo-users --user me
 ```
 
-`--catalog-only` skips the image and model downloads, which need the internet.
-
-Scan a photo and see your collection:
+**Or scan from the command line:**
 
 ```bash
 uv run riftbound-card-db scan /mnt/c/Users/<you>/Downloads/cards.jpg --user me   # a photo from Windows, seen from WSL
@@ -34,7 +50,29 @@ uv run riftbound-card-db collection --user me
 
 Commands that use a collection always need `--user NAME`, so they never act on the wrong person's cards by accident. A new database starts with one user, `me`; `user list` shows the names.
 
-Run the tests with `uv run pytest` (no network or model download needed), and check type hints with `uv run mypy`.
+**If the card API can't be reached,** `update` stops with a message and changes nothing. Use the copy of the data committed in `data/snapshot/` instead (from 2026-10-10: 1,315 cards in 8 sets, without Radiance):
+
+```bash
+uv run riftbound-card-db update --source snapshot                  # still downloads the card images
+uv run riftbound-card-db update --source snapshot --catalog-only   # fully offline: catalog only, no scanning
+```
+
+Run the tests with `uv run pytest` (688 tests; no network or model download needed), and check type hints with `uv run mypy`.
+
+## Did it meet its goals?
+
+Measured on 2026-12-15 with the commands shown, on a desktop PC without a GPU. Details are in [Accuracy](#accuracy).
+
+| Goal | Target | Result | How to check |
+|---|---|---|---|
+| Right printing ranked first (simulated photos) | ≥ 90% | **98.7%** | `evaluate` |
+| Right printing in the top 3 (simulated photos) | ≥ 98% | **100%** | `evaluate` |
+| Cards found in a photo of several (simulated) | ≥ 95% | **100%** | `evaluate` |
+| Time to identify one card | ≤ 1 s | **0.08 s** | `evaluate` |
+| Time to find the cards in a photo | ≤ 5 s | **0.48 s** | `evaluate` |
+| Names right on real photos | — | **22 of 22** (2 photos) | `evaluate-real` (needs your own labelled photos) |
+| Bad or missing data stops the run with a suggested fix | always | tested | `pytest` |
+| The same data gives the same catalog | always | tested | `pytest` |
 
 ## Commands
 
@@ -54,7 +92,7 @@ Run the tests with `uv run pytest` (no network or model download needed), and ch
 | `user list` / `user add NAME` / `user email NAME EMAIL` | Lists users, adds one, or lets the Google account with that email sign in to the web app as `NAME` (e.g. `user email me you@gmail.com` keeps your existing collection). |
 | `prices` | Downloads today's TCGplayer market prices (from tcgcsv.com, about 1 s) into `data/prices.db`. `update` also runs it (`--no-prices` skips it). The web app and `collection` then show what each card and the whole collection is worth. When the card catalog has no TCGplayer id for a card, `prices` finds it from the card's set and printed number, and lists any card it can't match. |
 | `backup [--to DIR]` | Copies `data/collection.db` (everyone's collections, never rebuilt) to `data/backups/collection-<UTC time>.db`, safely even while the web app runs. With `--to DIR` (a folder off this computer), it also copies the new scan photos (`data/scans/`, and `data/uploads/` while `KEEP_UPLOADS=true`) into `DIR/scans` and `DIR/uploads`. |
-| `web [--port N] [--no-login --user U]` | Starts the web app at <http://localhost:8000>. People sign in with Google; set it up once with [docs/google-login.md](docs/google-login.md). `--no-login` is a temporary test mode for this computer only: no sign-in, everyone starts as `--user` (required with `--no-login`), and Settings can switch to another user to try sharing. |
+| `web [--port N] [--no-login --user U]` | Starts the web app at <http://localhost:8000>. People sign in with Google; set it up once with [docs/google-login.md](docs/google-login.md). `--no-login` is for trying the app on this computer only, without Google keys: no sign-in, everyone starts as `--user` (required with `--no-login`), and Settings can switch to another user to try sharing. |
 | `share VIEWER [--level view\|edit\|none] --user OWNER` | Lets another user see or edit your collection; `none` removes access. |
 | `key-cards --user U [--owner O] [--min-price N]` | Lists the expensive cards in a collection: card names whose cheapest printing and finish costs $10 or more. Top decks are built around these, so a later feature will recommend decks from them. Any printing counts. |
 | `deck list\|show ID\|import FILE\|export ID\|code ID\|bans --user U [--name N]` | Saved decks (the web app's **Decks** tab is the main way in): list your decks with whether they're legal and what finishing them costs you, show one (cards, owned/missing, rule problems), import a decklist file, a deck code or a Piltover Archive link as a new deck, print a deck as a decklist or as a deck code, or check the ban list (`src/riftbound_card_db/decks/banned.json`) against the catalog. |
@@ -121,14 +159,14 @@ Each card found in the photo is identified from three sources of evidence, tried
 
 ### The identification layer
 CLIP was trained on general internet images, and on blurry or foil cards its numbers drift toward a few "average-looking" cards. The layer is a 512 × 512 matrix applied to CLIP's numbers. CLIP itself is unchanged.
-- **Starting point:** the layer starts as "change nothing", then is trained (`train-identifier`, about 7 minutes) so that a simulated photo of a card lands next to that card's official picture, among all 1,171.
+- **Starting point:** the layer starts as "change nothing", then is trained (`train-identifier`, about 7 minutes) so that a simulated photo of a card lands next to that card's official picture, among all 1,171 (the catalog when it was trained, 2026-10).
 - **Training photos:** normal, foil-shine and tiny, blurry ones, so the layer learns from the kinds of photo where CLIP struggled.
 - **Held-out cards:** 15% of cards are never trained on, to check that the layer also works on cards it hasn't seen, as with a new set. On those cards, the right picture ranked first goes from **78.6% to 90.0%**, and on foil or tiny photos from **60.6% to 82.9%**.
 - **The file:** `models/identify_head.npy` (1 MB), applied with NumPy, so using it doesn't need PyTorch. Without the file, plain CLIP is used.
 
 ## Accuracy
 
-We don't have labelled photos of real cards yet, so `evaluate` creates them. Each official image is distorted the way a phone photo would be:
+We only have a few labelled photos of real cards, so `evaluate` creates more. Each official image is distorted the way a phone photo would be:
 - perspective, as if the phone isn't held flat;
 - slightly wrong corners, as a card detector would produce;
 - upside-down cards, and battlefields turned on their side;
@@ -140,27 +178,26 @@ All randomness comes from one seed, so the same seed gives identical images and 
 
 Result for `uv run riftbound-card-db evaluate` (300 photos, seed 0):
 
-| Measure | Result | Target |
-|---|---|---|
-| Right printing ranked 1st | 96.3% → **98.0%** | ≥ 90% ✅ |
-| Right printing in the top 3 | 98.7% → **100%** | ≥ 98% ✅ |
-| Right card name ranked 1st | 98.3% → **99.7%** | — |
-| Time per card (CPU) | 0.15 s | ≤ 1 s ✅ |
-| Wrong-name matches flagged for confirmation | 100% | — |
+| Measure | Plain CLIP (2026-10) | With our layer (2026-10) | Now (2026-12-15) | Target |
+|---|---|---|---|---|
+| Right printing ranked 1st | 96.3% | 98.0% | **98.7%** | ≥ 90% ✅ |
+| Right printing in the top 3 | 98.7% | 100% | **100%** | ≥ 98% ✅ |
+| Right card name ranked 1st | 98.3% | 99.7% | **100%** | — |
+| Time per card (CPU) | — | 0.15 s | **0.08 s** | ≤ 1 s ✅ |
 
-(Before → after the identification layer. These simulated crops are judged on the picture alone; the printed code and name are only read in whole-photo scans.)
+The October columns used the catalog of that time (8 sets, before Radiance), so compare them with each other; "Now" uses today's 9 sets and a faster computer. These simulated crops are judged on the picture alone; the printed code and name are only read in whole-photo scans.
 
 Most mistakes pick the right card but the wrong printing, such as Signature vs Overnumbered, which share the same artwork.
 
-**Whole photos** (detection + identification): 40 realistic simulated photos (seed 0) with 192 cards on playmats, wood or light tables, including touching cards and clutter. A card only counts as found if the detected outline overlaps the real card by at least 70% (IoU ≥ 0.7):
+**Whole photos** (detection + identification): 40 realistic simulated photos (seed 0) with 191 cards on playmats, wood or light tables, including touching cards and clutter. A card only counts as found if the detected outline overlaps the real card by at least 70% (IoU ≥ 0.7):
 
 | Measure | Classic (outlines) | AI detector | Target |
 |---|---|---|---|
-| Cards found | 25.5% | 100% | ≥ 95% |
-| Cards touching another card that were found | 3.6% | 100% | — |
-| False detections | 19 | 0 | — |
-| Cards found and identified as the exact printing | 25.0% | 99.0% | — |
-| Time per photo (CPU) | 0.34 s | 0.66 s | ≤ 5 s |
+| Cards found | 26.7% | 100% | ≥ 95% |
+| Cards touching another card that were found | 5.7% | 100% | — |
+| False detections | 26 | 0 | — |
+| Cards found and identified as the exact printing | 25.1% | 97.4% | — |
+| Time per photo (CPU) | 0.36 s | 0.48 s | ≤ 5 s |
 
 **How to read this:**
 - **The AI numbers are optimistic:** these photos come from the same simulator the AI detector was trained on, just with a different seed.
@@ -178,17 +215,19 @@ Most mistakes pick the right card but the wrong printing, such as Signature vs O
 | + identification layer, picture only | 23/23 | 20/22 (91%) |
 | **Code → name → picture with the layer (the default)** | **23/23** | **22/22 (100%)** |
 
-**On the phone photo, every card was identified from its printed code.** Twenty-two cards in two photos is still a small test, and the online image helped shape the foil and tiny-card training, so it flatters the result somewhat. Step 7 adds more real photos.
+**On the phone photo, every card was identified from its printed code.** Twenty-two cards in two photos is still a small test, and the online image helped shape the foil and tiny-card training, so it flatters the result somewhat. The last row was measured again on 2026-12-15 with the same result.
+
+**Saved scans:** `evaluate-real` also scores cards from photos people scanned and confirmed, using a share of them that is never trained on. On 2026-12-15, 9 of 10 were right from the picture alone.
 
 **Confirmation threshold:** a picture match below the threshold is flagged "please check". The layer changes the scale of the scores, so there are two values:
-- with the layer: **0.50**, which flags every wrong-name match in the benchmark and 4% of correct ones;
+- with the layer: **0.50**. It was chosen in October, when it flagged every wrong-name match in the benchmark and 4% of correct ones. On 2026-12-15 no wrong names were left to flag, and it flagged 3% of correct matches;
 - plain CLIP: 0.80.
 
 A card identified from its code is always confident. A card identified from its name is confident when the name was read well (similarity ≥ 0.9). The full threshold table is printed by `evaluate`.
 
 ## Your collection
 
-`data/collection.db` holds users, their collections, sharing permissions and a history of every scan. It is separate from the card catalog, so `update` can never erase anyone's cards. See [docs/database-schema.md](docs/database-schema.md) for a map of both databases.
+`data/collection.db` holds users, their collections, sharing permissions and a history of every scan. It is separate from the card catalog, so `update` can never erase anyone's cards. See [docs/database-schema.md](docs/database-schema.md) for a map of the databases.
 
 - **Reviewing a scan:** for each card, press Enter to accept the best guess, type a number to pick another guess or printing, `s` to skip, or part of a name to search the catalog.
 - **Nothing is saved until the review is finished,** and Ctrl+C cancels the whole scan.
@@ -210,14 +249,17 @@ The ban list is a committed file, `src/riftbound_card_db/decks/banned.json` (ban
 
 Raw downloads are never modified, and `build` reads only from them. Building twice from the same folder gives identical tables (this is tested). `build_info` in the database records which download built it.
 
-## Roadmap
+## Limits and future work
 
-1. ~~Card catalog pipeline~~
-2. ~~Download card images and build an image-embedding index (CLIP)~~
-3. ~~Identify a single cropped card photo, plus an automated accuracy benchmark~~
-4. ~~Find several cards in one photo (first OpenCV, now an AI detector, YOLO11n-OBB)~~
-5. ~~Personal collection database and a `scan` command~~
-6. ~~Web app (FastAPI + Jinja2, sign in with Google): take a photo, confirm the matches, browse and share your collection; see [docs/web-design-plan.md](docs/web-design-plan.md)~~. Also done: TCGplayer prices with Normal/Foil copies ([docs/price-plan.md](docs/price-plan.md)) and bulk add with undo ([docs/bulk-add-plan.md](docs/bulk-add-plan.md)). Google sign-in is set up ([docs/google-login.md](docs/google-login.md)); still to do: remove the temporary `--no-login` test mode.
-7. Benchmark on real photos. The admin dashboard (`/admin`: validation statistics, figures, retraining on new data) is built ([docs/admin-dashboard-plan.md](docs/admin-dashboard-plan.md)); more real photos are still to come
-   Also done (2026-12-01): the deck builder ([docs/deck-builder-plan.md](docs/deck-builder-plan.md)).
-8. Recommend top tournament decks built around the expensive cards you own (planned: [docs/top-decks-plan.md](docs/top-decks-plan.md))
+- **Few real test photos.** Accuracy is mostly measured on simulated photos. The real test set is 2 photos, plus the 10 cards of saved scans that were kept out of training.
+- **Lookalike printings.** The same art printed as Signature and Overnumbered, or as Normal and "(Metal)", can't be told apart from the picture alone, so the app asks you to choose.
+- **Radiance comes from a second source.** The newest set (2026-10-23) still isn't in the Riftcodex API, so `update` takes it from [RiftHunt](https://rifthunt.com/api/). When Riftcodex adds it, the ids of collected Radiance cards must be renamed before updating ([docs/radiance-plan.md](docs/radiance-plan.md)).
+- **One scan at a time,** 2–4 s for a photo of a few cards. That suits a group of friends, not a large public site.
+- **Not built: recommending top tournament decks** from the expensive cards you own. It is designed in [docs/top-decks-plan.md](docs/top-decks-plan.md); `key-cards` is its first piece.
+
+## More documentation
+
+- [docs/code-guide.md](docs/code-guide.md): every module and how the AI models work. [docs/code-walkthrough.md](docs/code-walkthrough.md): what happens, step by step, for each command.
+- [docs/database-schema.md](docs/database-schema.md): the three SQLite databases.
+- [docs/diagrams/](docs/diagrams/): the pipelines as slides. [docs/sources.txt](docs/sources.txt): where the data comes from.
+- Design decisions: [web app](docs/web-design-plan.md), [prices](docs/price-plan.md), [bulk add](docs/bulk-add-plan.md), [deck builder](docs/deck-builder-plan.md), [deck import](docs/deck-import-plan.md), [admin dashboard](docs/admin-dashboard-plan.md), [hosting](docs/hosting-plan.md).

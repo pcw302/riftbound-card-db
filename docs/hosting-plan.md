@@ -153,4 +153,4 @@ Fine to leave for a class project: no rate limits (one scan runs at a time, and 
 - **No code changes are needed for the tunnel** (checked 2026-11-28 through the real Funnel). Tailscale forwards `Host`, `X-Forwarded-Proto: https` and `X-Forwarded-For`. Uvicorn (0.54) trusts forwarded headers from `127.0.0.1,::1` by default, and that's where Funnel connects from. So the app sees `https://riftdex.tailfeaf7c.ts.net`, and `url_for` links (stylesheets, trade forms) come out `https://`. The Google return address and the cross-site check use `PUBLIC_URL` anyway.
 - **Backups of `data/collection.db`:** it is never rebuilt and holds everyone's collections. Run `uv run riftbound-card-db backup --to <folder off this machine>` now and then.
 - **Prices:** run `uv run riftbound-card-db prices` (or `update`) every few days to keep TCGplayer prices current.
-- **Remove `--no-login` test mode** once hosted sign-in works (CLAUDE.md already says so).
+- **`--no-login` stays** (2026-12-15): the README's Quickstart uses it so anyone can try the app without Google keys. It only answers on this computer (see above).

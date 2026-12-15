@@ -158,7 +158,7 @@ There are no passwords yet: `--user` says who you are, until the web app adds lo
 | Same photos, old classic detector | 25.5% found |
 | Time per photo on CPU | about 0.7 s once the models are loaded |
 
-The simulated numbers flatter both trained models, because they learned from the same simulator. The real-photo set is still small (22 cards), and the online image helped shape the foil and tiny-card training. Step 7 adds more real photos for a fairer number.
+The simulated numbers flatter both trained models, because they learned from the same simulator. The real-photo set is still small (22 cards), and the online image helped shape the foil and tiny-card training. More real photos would give a fairer number.
 
 ---
 
