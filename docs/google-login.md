@@ -96,7 +96,7 @@ These steps follow the current layout (checked October 2026).
      To invite someone, choose their name and link their Gmail:
      `uv run riftbound-card-db user add sam`, then `uv run riftbound-card-db user email sam sam@gmail.com`.
      This also keeps emails private: other players only see the name you chose.
-   - `true`: a new user is created, named after the part of the email before the `@` (e.g. `pw192764`).
+   - `true`: a new user is created, named after the part of the email before the `@` (e.g. `alex` for `alex@gmail.com`).
      Other players see that name when sharing and trading.
 
    The name is what `--user` and sharing use on the command line.

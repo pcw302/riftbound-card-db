@@ -1,7 +1,7 @@
 # Deck builder: more search filters, and ordinary printings only
 
-Date: 2026-12-03. Status: **waiting for approval**. Size: a small change.
-Built so far (2026-12-15): only the `one_per_name` part of goal 2, which fixes the price sort.
+Date: 2026-12-03. Status: **approved and built 2026-12-15**. Size: a small change.
+One addition while building: a search matches any printing of a name but shows the ordinary one (`decks/cards.py::search`), because a few printings have tags the ordinary one lacks.
 
 ## Why
 

@@ -30,9 +30,9 @@ There are 430 tests, and `mypy` checks every type hint.
 3. **Run:**
    ```bash
    cd ~/projects/riftbound-card-db
-   uv run riftbound-card-db identify /mnt/c/Users/pw192/Downloads/IMG_1234.jpg
+   uv run riftbound-card-db identify /mnt/c/Users/<you>/Downloads/IMG_1234.jpg
    ```
-   Your Windows `C:` drive is `/mnt/c/` inside WSL. Use `ls /mnt/c/Users/pw192/Downloads/` to find the file name.
+   Your Windows `C:` drive is `/mnt/c/` inside WSL. Use `ls /mnt/c/Users/<you>/Downloads/` to find the file name.
 4. **Read the result.** For each card found, it lists the top 3 guesses with scores, says if it's *not sure*, and says **how** it was identified: "read the printed code 'UNL·125/219'", "read the printed name 'Lunar Boon'", or "matched by its picture". It also saves the photo with numbered outlines (green = confident, orange = not sure). Open it with:
    ```bash
    explorer.exe "$(wslpath -w data/identify_result.jpg)"
