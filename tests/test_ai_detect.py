@@ -1,14 +1,16 @@
 """AI detector: realistic training scenes, the dataset format, and the trained model."""
 
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image, UnidentifiedImageError
 
 from conftest import card_like_fake, fake_card, rectangle
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.ai_detect import AIDetector
-from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry
+from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry, stop_ultralytics_installs
 from riftbound_card_db.vision.evaluate import matching_truth, touching
 from riftbound_card_db.vision.synthetic import overlap_share, simulate_realistic_scene
 from riftbound_card_db.vision.train_detector import DETECTOR_PATH, label_line, write_dataset
@@ -99,6 +101,21 @@ def test_telemetry_is_switched_off() -> None:
     disable_ultralytics_telemetry()
     assert events.enabled is False
     assert SETTINGS["sync"] is False
+
+
+def test_a_bad_photo_never_installs_a_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ultralytics replaces Image.open with a version that installs pi-heif when a file won't open."""
+    from ultralytics.utils import checks, patches
+
+    installs: list[str] = []
+    monkeypatch.setattr(checks, "check_requirements", lambda package: installs.append(package))
+    monkeypatch.setattr(checks, "AUTOINSTALL", True)  # pretend a fresh start
+    monkeypatch.setattr(patches, "_pil_plugins_registered", False)
+    stop_ultralytics_installs()
+    assert checks.AUTOINSTALL is False
+    with pytest.raises(UnidentifiedImageError):
+        Image.open(BytesIO(b"not a photo"))
+    assert installs == []
 
 
 def test_install_detector_replaces_the_model_in_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

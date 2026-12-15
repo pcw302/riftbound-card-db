@@ -27,7 +27,7 @@ from riftbound_card_db.admin.compare import DETECTOR_PATH, install_detector
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.paths import MODELS_DIR
 from riftbound_card_db.vision.synthetic import simulate_realistic_scene
-from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry
+from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry, stop_ultralytics_installs
 
 BASE_MODEL = MODELS_DIR / "yolo11n-obb.pt"  # pretrained starting point, downloaded once (not committed)
 IMAGE_SIZE = 640  # YOLO shrinks every photo to this size; cards are still ~100 px tall
@@ -92,6 +92,7 @@ def train(data_yaml: Path, run_dir: Path, epochs: int, seed: int) -> Path:
     from ultralytics import YOLO  # imported here: it's slow to import and only needed for training
 
     disable_ultralytics_telemetry()
+    stop_ultralytics_installs()
     BASE_MODEL.parent.mkdir(parents=True, exist_ok=True)
     model = YOLO(str(BASE_MODEL))  # downloads the pretrained weights on first use
     model.train(

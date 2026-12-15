@@ -18,7 +18,7 @@ from ultralytics.engine.results import Results
 
 from riftbound_card_db.errors import PipelineError
 from riftbound_card_db.vision.detect import Detection, flatten, order_corners, reading_order
-from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry
+from riftbound_card_db.vision.telemetry import disable_ultralytics_telemetry, stop_ultralytics_installs
 from riftbound_card_db.vision.train_detector import DETECTOR_PATH, IMAGE_SIZE
 
 MIN_CONFIDENCE = 0.5  # the model's own certainty (0-1) needed to count something as a card
@@ -37,6 +37,7 @@ class AIDetector:
                 "or use `--detector classic`.",
             )
         disable_ultralytics_telemetry()  # before the model is used, so no usage events are sent
+        stop_ultralytics_installs()
         self.model = YOLO(str(weights), task="obb")
 
     def detect(self, photo: Image.Image) -> list[Detection]:
