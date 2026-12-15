@@ -10,6 +10,7 @@ from pathlib import Path
 
 from riftbound_card_db.catalog import browse
 from riftbound_card_db.catalog.lookup import open_catalog
+from riftbound_card_db.catalog.match import PROMO_PREFIXES
 from riftbound_card_db.collection.key_cards import deck_names
 from riftbound_card_db.decks.rules import DeckCard, champion_part
 
@@ -68,20 +69,27 @@ def _read(catalog_db: Path) -> DeckCatalog:
 
 def one_per_name(found: list[browse.CatalogCard], catalog: DeckCatalog) -> list[browse.CatalogCard]:
     """One entry per decklist name, for the builder's search and the Legend picker: a deck
-    needs "3 Jinx, Rebel", not a choice of five printings. The entry kept is the first
-    printing in the Cards page's order (newest set first) that isn't a special printing
-    (alternate art, Metal …), else the first one."""
-    special = browse.SECTIONS[1]
+    needs "3 Jinx, Rebel", not a choice of five printings. The entry kept is the most
+    ordinary printing (printing_rank), and the newest of those (the Cards page's order)."""
     chosen: dict[str, browse.CatalogCard] = {}
     for c in found:
         deck_card = catalog.cards.get(c.card.id)
         if deck_card is None:
             continue
         current = chosen.get(deck_card.name)
-        if current is None or (current.section == special and c.section != special):
+        if current is None or printing_rank(c) < printing_rank(current):
             chosen[deck_card.name] = c
     keep = {c.card.id for c in chosen.values()}
     return [c for c in found if c.card.id in keep]  # in the original order
+
+
+def printing_rank(c: browse.CatalogCard) -> int:
+    """0 for an ordinary printing, 1 for one from a promo set, 2 for a special printing
+    (alternate art, Metal …). Promos look like the ordinary card but can cost far more: the
+    judge promo of Heimerdinger - Inventor is $388, the ordinary card $0.27."""
+    if c.section == browse.SECTIONS[1]:
+        return 2
+    return 1 if c.card.set_id.lower() in PROMO_PREFIXES else 0
 
 
 def basic_runes(catalog_db: Path) -> dict[str, str]:

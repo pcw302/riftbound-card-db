@@ -5,8 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from riftbound_card_db.catalog import browse
+from riftbound_card_db.catalog.lookup import CardInfo
 from riftbound_card_db.collection import db, decks
-from riftbound_card_db.decks.cards import DeckCatalog, load_deck_catalog
+from riftbound_card_db.decks.cards import DeckCatalog, load_deck_catalog, one_per_name
+from riftbound_card_db.decks.rules import DeckCard
 from riftbound_card_db.errors import NotFound, PermissionDenied, PipelineError
 
 
@@ -31,6 +34,24 @@ def test_catalog_read_uses_deck_names(catalog: DeckCatalog) -> None:
     assert catalog.cards["d1"].type == "Legend" and catalog.cards["d1"].domains == ("Chaos", "Fury")
     assert catalog.cards["d2"].tags == ("Jinx", "Zaun")
     assert catalog.champion_names == frozenset({"jinx", "vi", "neeko"})
+
+
+def printing(card_id: str, set_id: str, section: str = browse.SECTIONS[0]) -> browse.CatalogCard:
+    info = CardInfo(card_id, "Heimerdinger - Inventor", set_id, 111, "Rare", "Unit", "", ("Mind",))
+    return browse.CatalogCard(info, energy=3, might=3, power=None, section=section)
+
+
+@pytest.mark.parametrize("found, wanted", [
+    # A judge promo is listed first (its set is newer) but costs $388, the ordinary card $0.27.
+    ([printing("judge", "JDG"), printing("alt", "OGN", browse.SECTIONS[1]), printing("ordinary", "OGN")], "ordinary"),
+    ([printing("alt", "OGN", browse.SECTIONS[1]), printing("promo", "OPP")], "promo"),  # no ordinary printing
+    ([printing("alt", "OGN", browse.SECTIONS[1])], "alt"),
+    ([printing("newer", "VEN"), printing("older", "OGN")], "newer"),
+])
+def test_one_per_name_prefers_the_ordinary_printing(found: list[browse.CatalogCard], wanted: str) -> None:
+    cards = {c.card.id: DeckCard(c.card.id, c.card.name, "Unit", None, ("Mind",), (), 3) for c in found}
+    kept = one_per_name(found, DeckCatalog(cards, frozenset()))
+    assert [c.card.id for c in kept] == [wanted]
 
 
 def test_create_change_and_read(con: sqlite3.Connection, catalog: DeckCatalog) -> None:
