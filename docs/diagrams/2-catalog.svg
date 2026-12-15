@@ -11,7 +11,7 @@
 <text x="124" y="314" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Riftcodex API</text>
 <text x="124" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">100 cards a page,</text>
 <text x="124" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">in a fixed order</text>
-<text x="124" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0"></text>
+<text x="124" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">and RiftHunt (RAD)</text>
 <text x="124" y="442" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="start" letter-spacing="0">offline:</text>
 <text x="124" y="474" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="start" letter-spacing="0">data/snapshot/</text>
 <path d="M250.0,554 L250.0,606" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
@@ -40,7 +40,7 @@
 <text x="834" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">scratch in a .tmp</text>
 <text x="834" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">file, then swapped</text>
 <text x="834" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">in when complete</text>
-<text x="834" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">1,320 cards, 8 sets</text>
+<text x="834" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">1,555 cards, 9 sets</text>
 <path d="M960.0,554 L960.0,606" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <rect x="810" y="612" width="300" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
 <text x="960.0" y="645" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">data/catalog.db</text>
@@ -53,7 +53,7 @@
 <text x="1189" y="346" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Shrunk to 520 px</text>
 <text x="1189" y="378" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Resumes if</text>
 <text x="1189" y="410" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">interrupted</text>
-<text x="1189" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">1,172 pictures</text>
+<text x="1189" y="442" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">1,406 pictures</text>
 <path d="M1315.0,554 L1315.0,606" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <rect x="1165" y="612" width="300" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
 <text x="1315.0" y="645" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">data/images/</text>
@@ -87,7 +87,7 @@
 <text x="479" y="888" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">shrunk list → stop</text>
 <rect x="810" y="802" width="300" height="50" rx="10" fill="#1e2330" stroke="#2b3243" stroke-width="2"/>
 <text x="960.0" y="835" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="22" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">data/prices.db</text>
-<text x="960" y="884" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="20" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">1,197 of 1,320 cards priced</text>
+<text x="960" y="884" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="20" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">1,529 of 1,555 cards priced</text>
 <path d="M404,827.0 L449,827.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M759,827.0 L804,827.0" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <text x="1165" y="732" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="19" font-weight="bold" fill="#4ade80" text-anchor="start" letter-spacing="2.5">SAFETY RULES</text>

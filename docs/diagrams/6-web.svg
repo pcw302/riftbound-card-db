@@ -19,7 +19,8 @@
 <text x="564" y="304" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Collection &amp; card pages</text>
 <text x="564" y="336" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Scan a photo</text>
 <text x="564" y="368" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Add a list or a whole set</text>
-<text x="564" y="400" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Sharing settings</text>
+<text x="564" y="400" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Decks: rules, cost, import</text>
+<text x="564" y="432" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Sharing and trading</text>
 <rect x="540" y="590" width="440" height="170" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
 <rect x="540" y="590" width="440" height="8" rx="4" fill="#f59a3d"/>
 <text x="564" y="649" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Google sign-in</text>
@@ -44,8 +45,8 @@
 <path d="M1570,252 L1570,448 A125.0,22 0 0 0 1820,448 L1820,252" fill="#161a23" stroke="#4fc38a" stroke-width="3"/>
 <ellipse cx="1695.0" cy="252" rx="125.0" ry="22" fill="#1e2330" stroke="#4fc38a" stroke-width="3"/>
 <text x="1695.0" y="316" font-family="'Ubuntu Sans Mono', Consolas, 'Courier New', monospace" font-size="28" font-weight="normal" fill="#c9c2ff" text-anchor="middle" letter-spacing="0">collection</text>
-<text x="1695.0" y="356" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">users, cards,</text>
-<text x="1695.0" y="386" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">shares, scans</text>
+<text x="1695.0" y="356" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">users, cards, scans,</text>
+<text x="1695.0" y="386" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">shares, trades, decks</text>
 <text x="1695" y="500" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="21" font-weight="normal" fill="#9aa3b5" text-anchor="middle" letter-spacing="0">collection.db</text>
 <path d="M1464,350 L1564,350" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M1570,582 L1570,778 A125.0,22 0 0 0 1820,778 L1820,582" fill="#161a23" stroke="#9aa3b5" stroke-width="3"/>

@@ -184,10 +184,10 @@ def overview() -> Diagram:
 
     lane_label(d, 100, 228, "① Build the catalog · when a new set comes out")
     top, h = 248, 200
-    box(d, cols[0], top, w, h, "Riftcodex API", ["Every official card", "and set, as JSON"], BLUE)
+    box(d, cols[0], top, w, h, "Card sources", ["Riftcodex API, and", "RiftHunt for the", "newest set"], BLUE)
     box(d, cols[1], top, w, h, "Fetch & check", ["Saved untouched,", "checksummed,", "validated"], PURPLE)
-    store(d, cols[2], top, w, h, "catalog.db", ["1,320 cards", "8 sets"], GREEN)
-    box(d, cols[3], top, w, h, "Card pictures", ["1,172 official", "images, 520 px"], ORANGE)
+    store(d, cols[2], top, w, h, "catalog.db", ["1,555 cards", "9 sets"], GREEN)
+    box(d, cols[3], top, w, h, "Card pictures", ["1,406 official", "images, 520 px"], ORANGE)
     box(d, cols[4], top, w, h, "CLIP index", ["512 numbers that", "describe each picture"], GOLD)
     for a, b in zip(cols, cols[1:]):
         arrow(d, [(a + w + 4, top + h / 2), (b - 6, top + h / 2)])
@@ -198,7 +198,7 @@ def overview() -> Diagram:
     box(d, cols[1], bot, w, h, "Find the cards", ["AI detector draws", "a box around each"], PURPLE)
     box(d, cols[2], bot, w, h, "Identify", ["Printed code →", "printed name →", "picture"], ACCENT)
     box(d, cols[3], bot, w, h, "Review", ["You confirm, or", "pick the printing"], ORANGE)
-    store(d, cols[4], bot, w, h, "collection.db", ["Your cards,", "per user"], GREEN)
+    store(d, cols[4], bot, w, h, "collection.db", ["Your cards, decks", "and trades"], GREEN)
     for a, b in zip(cols, cols[1:]):
         arrow(d, [(a + w + 4, bot + h / 2), (b - 6, bot + h / 2)])
 
@@ -208,7 +208,7 @@ def overview() -> Diagram:
           "picture numbers", (cols[4] - 40, 568), accent=True)
 
     footer(d, 928, "Used from a phone web app (Google sign-in) or the command line  ·  "
-                   "collections can be shared with view or edit permission")
+                   "share collections, trade cards, build decks")
     return d
 
 
@@ -219,10 +219,10 @@ def catalog() -> Diagram:
     cols = [100, 455, 810, 1165, 1520]
     w, top, h = 300, 210, 340
     steps = [
-        ("Fetch", ["Riftcodex API", "100 cards a page,", "in a fixed order", "", "$offline:", "$data/snapshot/"], BLUE, "data/raw/<time>/"),
+        ("Fetch", ["Riftcodex API", "100 cards a page,", "in a fixed order", "and RiftHunt (RAD)", "$offline:", "$data/snapshot/"], BLUE, "data/raw/<time>/"),
         ("Validate", ["Checksums match", "Fields & values OK", "Count = API total", "Ids unique", "Drops 131 stale", "duplicates"], PURPLE, "every problem + fix"),
-        ("Build", ["Rebuilt from", "scratch in a .tmp", "file, then swapped", "in when complete", "+1,320 cards, 8 sets"], GREEN, "data/catalog.db"),
-        ("Pictures", ["Each image once", "Shrunk to 520 px", "Resumes if", "interrupted", "+1,172 pictures"], ORANGE, "data/images/"),
+        ("Build", ["Rebuilt from", "scratch in a .tmp", "file, then swapped", "in when complete", "+1,555 cards, 9 sets"], GREEN, "data/catalog.db"),
+        ("Pictures", ["Each image once", "Shrunk to 520 px", "Resumes if", "interrupted", "+1,406 pictures"], ORANGE, "data/images/"),
         ("Index", ["CLIP ViT-B-32:", "512 numbers per", "picture", "Reuses old ones", "Tied to its catalog"], GOLD, "data/index/"),
     ]
     for i, (x, (title, lines, colour, output)) in enumerate(zip(cols, steps)):
@@ -237,7 +237,7 @@ def catalog() -> Diagram:
     box(d, 100, py, 300, ph, "tcgcsv.com", ["TCGplayer market", "prices, each set"], BLUE)
     box(d, 455, py, 300, ph, "Check & build", ["Unknown finish or", "shrunk list → stop"], PURPLE)
     chip(d, 810, py + 50, 300, "data/prices.db")
-    text(d, 960, py + 132, "1,197 of 1,320 cards priced", 20, MUTED, anchor="middle")
+    text(d, 960, py + 132, "1,529 of 1,555 cards priced", 20, MUTED, anchor="middle")
     arrow(d, [(404, py + ph / 2), (449, py + ph / 2)])
     arrow(d, [(759, py + ph / 2), (804, py + ph / 2)])
 
@@ -326,7 +326,7 @@ def training() -> Diagram:
     d = Diagram("5-training")
     heading(d, "Training and measuring the AI",
             "Real labelled photos are scarce, so both models learn from simulated phone photos")
-    box(d, 100, 420, 300, 210, "Official images", ["1,172 card pictures", "from the catalog"], ORANGE)
+    box(d, 100, 420, 300, 210, "Official images", ["Every card picture", "in the catalog"], ORANGE)
     box(d, 470, 330, 380, 390, "Photo simulator",
         ["Perspective, glare, foil", "Blur, noise, dim light", "Playmats, clutter,", "overlapping cards",
          "", "+Seeded: same seed,", "+same photos"], PURPLE)
@@ -343,8 +343,8 @@ def training() -> Diagram:
     arrow(d, [(854, 580), (897, 580), (897, 710), (tx - 6, 710)])
 
     box(d, 1470, 280, 350, 480, "Measure",
-        ["Simulated photos", "+98.0% right first try", "+100% in the top 3", "",
-         "Held-out new cards", "+78.6% → 90.0%", "", "Real phone photos", "+9 / 9 cards"], SUCCESS)
+        ["Simulated photos", "+98.7% right first try", "+100% in the top 3", "",
+         "Held-out new cards", "+78.6% → 90.0%", "", "Real photos", "+22 / 22 names"], SUCCESS)
     arrow(d, [(tx + tw + 4, 340), (1464, 340)])
     arrow(d, [(tx + tw + 4, 710), (1464, 710)])
 
@@ -360,7 +360,7 @@ def web() -> Diagram:
     box(d, 100, 600, 320, 200, "Command line", ["$--user me", "$--owner ana"], BLUE)
 
     box(d, 540, 200, 440, 300, "FastAPI web app",
-        ["Collection & card pages", "Scan a photo", "Add a list or a whole set", "Sharing settings"], ACCENT)
+        ["Collection & card pages", "Scan a photo", "Add a list or a whole set", "Decks: rules, cost, import", "Sharing and trading"], ACCENT)
     box(d, 540, 590, 440, 170, "Google sign-in", ["OAuth2 / OpenID Connect", "Cookie holds only user_id"], ORANGE)
     arrow(d, [(424, 330), (534, 330)])
     arrow(d, [(760, 504), (760, 584)], dashed=True)
@@ -372,7 +372,7 @@ def web() -> Diagram:
     arrow(d, [(984, 350), (1094, 350)])
     arrow(d, [(424, 700), (500, 700), (500, 830), (1280, 830), (1280, 646)])
 
-    store(d, 1570, 230, 250, 240, "collection", ["users, cards,", "shares, scans"], GREEN)
+    store(d, 1570, 230, 250, 240, "collection", ["users, cards, scans,", "shares, trades, decks"], GREEN)
     text(d, 1695, 500, "collection.db", 21, MUTED, anchor="middle")
     arrow(d, [(1464, 350), (1564, 350)])
     store(d, 1570, 560, 250, 240, "catalog", ["cards + prices", "read-only"], MUTED)

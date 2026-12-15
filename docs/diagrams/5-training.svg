@@ -6,8 +6,8 @@
 <rect x="100" y="420" width="300" height="210" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
 <rect x="100" y="420" width="300" height="8" rx="4" fill="#f59a3d"/>
 <text x="124" y="479" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Official images</text>
-<text x="124" y="524" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">1,172 card pictures</text>
-<text x="124" y="556" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">from the catalog</text>
+<text x="124" y="524" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Every card picture</text>
+<text x="124" y="556" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">in the catalog</text>
 <rect x="470" y="330" width="380" height="390" rx="16" fill="#161a23" stroke="#2b3243" stroke-width="2"/>
 <rect x="470" y="330" width="380" height="8" rx="4" fill="#b36bf0"/>
 <text x="494" y="389" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Photo simulator</text>
@@ -41,14 +41,14 @@
 <rect x="1470" y="280" width="350" height="8" rx="4" fill="#4ade80"/>
 <text x="1494" y="339" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="29" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">Measure</text>
 <text x="1494" y="384" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Simulated photos</text>
-<text x="1494" y="416" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">98.0% right first try</text>
+<text x="1494" y="416" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">98.7% right first try</text>
 <text x="1494" y="448" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">100% in the top 3</text>
 <text x="1494" y="480" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0"></text>
 <text x="1494" y="512" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Held-out new cards</text>
 <text x="1494" y="544" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">78.6% → 90.0%</text>
 <text x="1494" y="576" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0"></text>
-<text x="1494" y="608" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Real phone photos</text>
-<text x="1494" y="640" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">9 / 9 cards</text>
+<text x="1494" y="608" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="normal" fill="#9aa3b5" text-anchor="start" letter-spacing="0">Real photos</text>
+<text x="1494" y="640" font-family="Lato, 'Segoe UI', Arial, sans-serif" font-size="22" font-weight="bold" fill="#e8ebf2" text-anchor="start" letter-spacing="0">22 / 22 names</text>
 <path d="M1384,340 L1464,340" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path d="M1384,710 L1464,710" fill="none" stroke="#9aa3b5" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <rect x="100" y="930" width="1720" height="74" rx="16" fill="#1e2330"/>
