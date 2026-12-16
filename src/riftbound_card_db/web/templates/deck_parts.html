@@ -25,8 +25,8 @@
 {%- else %}<span class="own missing" title="You own {{ o.owned }} of the {{ o.needed }} this deck uses">Own {{ o.owned }}/{{ o.needed }} · need {{ o.missing }}{% if o.missing_cost is not none %} · {{ o.missing_cost|money }}{% endif %}</span>{% endif %}
 {%- endmacro %}
 
-{% macro panel(dp, editable=false, back="", error=none) %}
-<div class="deck-panel" id="deck-panel">
+{% macro panel(dp, editable=false, back="", error=none, move_on=false) %}
+<div class="deck-panel" id="deck-panel"{% if move_on %} data-move-on="1"{% endif %}>
   {% if error %}<div class="panel error-box" role="alert">{{ error }}</div>{% endif %}
 
   <div class="deck-status">
@@ -51,7 +51,7 @@
     <h3 id="section-{{ sec.key }}">{{ sec.label }} <span class="counter{% if not sec.complete %} off{% endif %}">{{ sec.counter }}</span></h3>
     {% for p in sec.problems %}<p class="problem">{{ p.message }}</p>{% endfor %}
     <ul class="deck-rows">
-      {% for r in sec.rows %}
+      {% for r in sec.rows + (dp.spare_runes if editable and sec.key == "rune" else []) %}
       {# data-*: the builder's script reads them to show each card's count under its picture. #}
       <li class="deck-row{% if r.banned %} banned{% endif %}" data-card="{{ r.card.id }}" data-section="{{ sec.key }}" data-copies="{{ r.quantity }}" style="{{ domain_style(r.card.domains) }}">
         {% if r.picture %}<img src="{{ r.picture }}" alt="" loading="lazy" class="deck-thumb{% if r.deck_card.type == 'Battlefield' %} wide{% endif %}">{% else %}<span class="deck-thumb"></span>{% endif %}
@@ -65,7 +65,7 @@
         </div>
         {% if editable %}
         <div class="deck-row-buttons">
-          {{ change_form(dp.deck.id, r.card.id, sec.key, "remove", "−", "Remove one " ~ r.card.name, back) }}
+          {% if r.quantity %}{{ change_form(dp.deck.id, r.card.id, sec.key, "remove", "−", "Remove one " ~ r.card.name, back) }}{% endif %}
           {% if sec.key not in ("legend", "extra_legend", "champion") %}{{ change_form(dp.deck.id, r.card.id, sec.key, "add", "+", "Add one " ~ r.card.name, back) }}{% endif %}
         </div>
         {% endif %}

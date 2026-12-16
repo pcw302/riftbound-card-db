@@ -45,9 +45,15 @@
 
   <div class="builder-layout">
     <section class="builder-search" aria-label="Add cards">
+      <nav class="tabs" id="card-tabs" aria-label="What to add">
+        <a href="/decks/{{ dp.deck.id }}/edit#card-tabs"{% if tab == "cards" %} class="active" aria-current="page"{% endif %}>Cards</a>
+        <a href="/decks/{{ dp.deck.id }}/edit?tab=battlefields#card-tabs"{% if tab == "battlefields" %} class="active" aria-current="page"{% endif %}>Battlefields</a>
+      </nav>
       {# A GET form: the search is in the address, so a click on a card (which sends `back`) returns to it. #}
       <form method="get" action="/decks/{{ dp.deck.id }}/edit" class="builder-filters" id="builder-filters">
-        <input type="search" name="q" value="{{ filters.text }}" placeholder="Search card names and text…" aria-label="Search cards">
+        <input type="search" name="q" value="{{ filters.text }}" placeholder="Search {{ "battlefield" if tab == "battlefields" else "card" }} names and text…" aria-label="Search {{ tab }}">
+        {% if tab == "battlefields" %}<input type="hidden" name="tab" value="battlefields">{% endif %}
+        {% if tab == "cards" %}
         <div class="toolbar-row">
           <select name="type" aria-label="Type">
             <option value="">All deck cards</option>
@@ -58,8 +64,10 @@
           </select>
         </div>
         {% if dp.legend %}<label class="check"><input type="checkbox" name="all" value="1"{% if show_all %} checked{% endif %}> Show all domains</label>{% endif %}
+        {% endif %}
         <button class="btn apply" type="submit">Search</button>
 
+        {% if tab == "cards" %}
         {# The same folding panel as the Cards page. A slider handle at its end means "no limit"
            (routes/decks.py without_slider_ends), so untouched sliders filter nothing. #}
         <details class="filter-panel"{% if filter_count %} open{% endif %}>
@@ -86,11 +94,12 @@
             {% if filter_count %}<a class="btn" href="/decks/{{ dp.deck.id }}/edit{{ "?" ~ clear if clear }}">Clear filters</a>{% endif %}
           </div>
         </details>
+        {% endif %}
       </form>
 
-      <p class="summary small muted">{{ "{:,}".format(total) }} card{{ "s" if total != 1 }}</p>
+      <p class="summary small muted">{{ "{:,}".format(total) }} {{ "battlefield" if tab == "battlefields" else "card" }}{{ "s" if total != 1 }}</p>
 
-      <div class="grid builder-grid" id="builder-grid">
+      <div class="grid builder-grid{% if tab == "battlefields" %} battlefield-grid{% endif %}" id="builder-grid">
         {% for r in results %}
         {# The whole card is a form: a click adds one copy where its type goes (main deck, runes,
            battlefields; a Legend becomes the Legend). The data-* say which menu choices it has. #}
@@ -122,7 +131,7 @@
           </div>
         </form>
         {% else %}
-        <div class="empty" style="grid-column:1/-1">No cards match.</div>
+        <div class="empty" style="grid-column:1/-1">No {{ tab }} match.</div>
         {% endfor %}
       </div>
       {% if page_info.pages > 1 %}
@@ -194,6 +203,8 @@
       if (!fresh) throw new Error("no deck panel in the answer");
       document.getElementById("deck-panel").replaceWith(fresh);
       showCopies(document.querySelectorAll(".builder-tile"));
+      // The main deck is full now and battlefields are missing (routes/decks.py moves_on).
+      if (fresh.dataset.moveOn) location.assign("/decks/{{ dp.deck.id }}/edit?tab=battlefields#card-tabs");
     } catch (error) {
       // The ordinary post: the whole builder page comes back. A form of its own, because
       // form.submit() would leave out which button was pressed.

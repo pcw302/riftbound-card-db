@@ -495,6 +495,10 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .builder-filters { display: grid; gap: var(--space-2); margin-bottom: var(--space-2); }
 .builder-grid { --tile-min: 112px; }
 @media (min-width: 600px) { .builder-grid { --tile-min: 132px; } }
+.battlefield-grid { --tile-min: 160px; }
+@media (min-width: 600px) { .battlefield-grid { --tile-min: 220px; } }
+.battlefield-grid .art { aspect-ratio: 7 / 5; } /* battlefields are printed sideways */
+#card-tabs { scroll-margin-top: 72px; }
 .builder-tile { margin: 0; -webkit-touch-callout: none; user-select: none; } /* press and hold opens our menu, not the phone's */
 .builder-tile .art { display: grid; }
 /* The picture is the "add" button: no button look of its own. */

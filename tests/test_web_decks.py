@@ -72,8 +72,8 @@ def test_builder_filters(alex: TestClient, tmp_path: Path) -> None:
     con.close()
     deck_id = new_deck(alex)
     everything = shown(alex, deck_id, "")
-    assert {"d7", "d10", "d13"} <= everything
-    # Untouched sliders send their ends: nothing may be filtered out, not even runes.
+    assert {"d7", "d8"} <= everything
+    # Untouched sliders send their ends: nothing may be filtered out.
     assert shown(alex, deck_id, "energy_min=0&energy_max=12&power_min=1&power_max=4") == everything
     assert shown(alex, deck_id, "energy_min=4&energy_max=12") == {"d7"}
     assert shown(alex, deck_id, "energy_min=6&energy_max=4") == {"d7"}  # handles swapped (no JavaScript)
@@ -298,7 +298,6 @@ def test_a_card_in_the_deck_has_plus_and_minus_under_its_picture(alex: TestClien
     panel = change(alex, deck_id, "d7", "main", "playset", panel=True)
     assert 'data-card="d7" data-section="main" data-copies="3"' in panel  # what the script reads
     assert "hidden>" not in stepper("d7") and "<output>3</output>" in stepper("d7")
-    assert "<output>6</output>" in stepper("d10")  # a rune: counted in the rune deck
 
 
 def sections_of(client: TestClient, deck_id: int) -> dict[str, int]:
@@ -336,6 +335,39 @@ def test_making_one_of_three_copies_the_champion_moves_it(alex: TestClient) -> N
     assert sections_of(alex, deck_id) == {"champion": 1, "main": 2}
     change(alex, deck_id, "d2", "champion")  # again: nothing more to move
     assert sections_of(alex, deck_id) == {"champion": 1, "main": 2}
+
+
+def test_battlefields_have_their_own_tab_and_runes_only_the_panel(alex: TestClient) -> None:
+    deck_id = new_deck(alex)
+    battlefields, runes = {"d13", "d14", "d15", "d16"}, {"d10", "d11", "d12"}
+    assert not shown(alex, deck_id, "all=1") & (battlefields | runes)
+    assert shown(alex, deck_id, "tab=battlefields") == battlefields
+    assert shown(alex, deck_id, "tab=battlefields&q=two") == {"d14"}
+    assert shown(alex, deck_id, "tab=battlefields&energy_min=5&tag=Zaun&type=Unit") == battlefields  # no filters here
+    tab = alex.get(f"/decks/{deck_id}/edit?tab=battlefields").text
+    assert 'class="filter-panel"' not in tab and 'name="sort"' not in tab and 'name="q"' in tab
+
+    for _ in range(6):
+        change(alex, deck_id, "d10", "rune", "remove")
+    panel = change(alex, deck_id, "d8", "main", panel=True)
+    assert 'data-card="d10" data-section="rune" data-copies="0"' in panel  # still there, to add again
+    assert 'data-card="d10"' not in alex.get(f"/decks/{deck_id}").text  # not on the deck's own page
+
+
+def test_a_full_main_deck_moves_on_to_battlefields(alex: TestClient, con: sqlite3.Connection) -> None:
+    deck_id = new_deck(alex)
+    with con:  # 38 cards: quicker than 38 different test cards
+        con.execute("INSERT INTO saved_deck_cards (deck_id, section, card_id, quantity) VALUES (?, 'main', 'd7', 38)", (deck_id,))
+    assert "data-move-on" in change(alex, deck_id, "d8", "main", panel=True)
+    assert "data-move-on" not in change(alex, deck_id, "d8", "main", panel=True)  # only when it fills up
+    for _ in range(2):
+        change(alex, deck_id, "d8", "main", "remove")
+    plain = alex.post(f"/decks/{deck_id}/cards", data={"card_id": "d8", "section": "main", "change": "add"}, follow_redirects=False)
+    assert plain.headers["location"] == f"/decks/{deck_id}/edit?tab=battlefields#card-tabs"
+    for card_id in ("d13", "d14", "d15"):
+        change(alex, deck_id, card_id, "battlefield")
+    change(alex, deck_id, "d8", "main", "remove")
+    assert "data-move-on" not in change(alex, deck_id, "d8", "main", panel=True)  # it has its battlefields
 
 
 def test_the_search_pages_have_what_infinite_scroll_needs(alex: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

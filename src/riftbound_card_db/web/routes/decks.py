@@ -23,7 +23,8 @@ from riftbound_card_db.catalog.prices import card_prices
 from riftbound_card_db.collection import db, decks
 from riftbound_card_db.decks.cards import DeckCatalog, basic_runes, load_deck_catalog, one_per_name, search
 from riftbound_card_db.decks.rules import (
-    DECK_CARD_TYPES, LIMITED_SECTIONS, MAX_COPIES, champion_tags, copies_of, default_section, fits_domains, has_tag, is_banned,
+    DECK_CARD_TYPES, LIMITED_SECTIONS, MAIN_DECK_SIZE, MAX_COPIES, champion_tags, copies_of, count, default_section,
+    fits_domains, has_tag, is_banned,
 )
 from riftbound_card_db.decks.summary import owned_by_name, runes_by_power, split_runes
 from riftbound_card_db.decks import links
@@ -37,7 +38,9 @@ from riftbound_card_db.web.deps import AppState, Database, SameOrigin, SignedIn,
 router = APIRouter(prefix="/decks")
 
 SEARCH_PAGE_SIZE = 48  # cards per page of the builder's search (rows of 2, 3, 4 and 6)
-BUILDER_TYPES = ["Unit", "Spell", "Gear", "Battlefield", "Rune", "Legend"]  # the search's type menu
+# The search has two tabs: cards (with this type menu) and battlefields. Runes are only changed
+# in the deck panel, which always lists the Legend's runes (asked for by the user, 2026-12-15).
+BUILDER_TYPES = ["Unit", "Spell", "Gear", "Legend"]
 BUILDER_SORTS = {"set": "Set", "energy": "Energy", "name": "Name", "price": "Price"}  # the first is the default
 # The filter panel's sliders: {stat: (lowest, highest)}, the numbers printed on cards (2026-12).
 # A handle at its end means "no limit", so a new set's 13-energy card is still found.
@@ -223,12 +226,15 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
     dp = deck_view.deck_page(paths, st.config.pictures, con, user.id, deck)
     catalog = dp.catalog
     query = request.query_params
+    tab = "battlefields" if query.get("tab") == "battlefields" else "cards"
     card_type = query.get("type", "") if query.get("type", "") in BUILDER_TYPES else ""
     show_all = query.get("all") == "1"  # also cards the Legend's domains don't allow
     sort = query.get("sort", "") if query.get("sort", "") in BUILDER_SORTS else "set"
     panel_keys = ["tag", *(f"{stat}_{end}" for stat in SLIDERS for end in ("min", "max"))]
     filters = browse.CatalogFilters.from_query({key: query.getlist(key) for key in ["q", "domain", *panel_keys]})
     filters = replace(filters, ranges=without_slider_ends(filters.ranges))
+    if tab == "battlefields":  # only the search box: always set order, no filters
+        card_type, sort, filters = "Battlefield", "set", browse.CatalogFilters(text=filters.text)
 
     # The search always looks in rules text as well as names (asked for by the user, 2026-12-01).
     found = search(paths.catalog_db, catalog, browse.CatalogFilters(
@@ -237,8 +243,9 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
     legend = dp.legend.deck_card if dp.legend else None
     identity = frozenset(legend.domains) if legend else frozenset()
     tags = champion_tags(legend, catalog.champion_names) if legend else frozenset()
+    if card_type == "":  # "All deck cards": a Legend has its own menu choice, battlefields their tab
+        found = [c for c in found if catalog.cards[c.card.id].type in DECK_CARD_TYPES]
     if card_type != "Legend":
-        found = [c for c in found if catalog.cards[c.card.id].type != "Legend"]  # the Legend has its own menu choice
         if legend and not show_all:
             found = [c for c in found if fits_domains(catalog.cards[c.card.id], identity)]
     prices = card_prices(paths.prices_db, paths.catalog_db, [c.card.id for c in found]) if sort == "price" else {}
@@ -250,7 +257,7 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
 
     owned_names = owned_by_name(db.collection(con, user.id, user.id), catalog)  # your own collection
     # The number under a card: copies where a click adds it, and for a unit also the Chosen Champion.
-    copies_in = {"main": ("main", "champion"), "battlefield": ("battlefield",), "rune": ("rune",), "legend": ("legend",)}
+    copies_in = {"main": ("main", "champion"), "battlefield": ("battlefield",), "legend": ("legend",)}
     results = []
     for c in shown.cards:
         deck_card = catalog.cards[c.card.id]
@@ -266,7 +273,7 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
         })
     kept = [(k, v) for k, v in query.multi_items() if k not in ("page", "saved", "fixed")]
     unfiltered = [(k, v) for k, v in kept if k not in panel_keys]  # the Clear link
-    return page(request, "deck_edit.html", user, status_code=status_code, active="decks", dp=dp, results=results,
+    return page(request, "deck_edit.html", user, status_code=status_code, active="decks", dp=dp, tab=tab, results=results,
                 page_info=shown, total=len(found), filters=filters, card_type=card_type, types=BUILDER_TYPES,
                 show_all=show_all, sort=sort, sorts=BUILDER_SORTS, back=urlencode(kept), error=error,
                 tags=browse.all_tags(paths.catalog_db), sliders=sliders(filters),
@@ -280,18 +287,32 @@ def deck_edit(request: Request, deck_id: int, st: State, user: SignedIn, con: Da
     return render_builder(request, st, user, con, deck_id)
 
 
+def moves_on(dp: deck_view.DeckPage, main_was_full: bool) -> bool:
+    """Did this change fill the main deck, with battlefields still to choose?"""
+    battlefields = dp.section("battlefield")
+    return dp.main_full and not main_was_full and battlefields is not None and not battlefields.complete
+
+
 def after_change(request: Request, st: AppState, user: User, con: sqlite3.Connection, deck_id: int,
-                 back: str, error: str | None = None) -> Response:
-    """The builder's script gets the deck panel alone; a plain form post goes back to the builder."""
+                 back: str, error: str | None = None, main_was_full: bool = True) -> Response:
+    """The builder's script gets the deck panel alone; a plain form post goes back to the builder.
+
+    A change that fills the main deck moves on to the Battlefields tab, unless the deck has its
+    battlefields already (asked for by the user, 2026-12-15)."""
     if request.headers.get("x-deck-panel") == "1":
         deck = decks.get_deck(con, user.id, deck_id)
         dp = deck_view.deck_page(st.paths, st.config.pictures, con, user.id, deck)
         return templates.TemplateResponse(request, "deck_panel.html", {"dp": dp, "back": builder_back(back),
+                                                                     "move_on": moves_on(dp, main_was_full),
                                                                      "error": error, "user": user},
                                           status_code=400 if error else 200)
     if error:
         return render_builder(request, st, user, con, deck_id, error=error, status_code=400)
     query = builder_back(back)
+    if not main_was_full:
+        dp = deck_view.deck_page(st.paths, st.config.pictures, con, user.id, decks.get_deck(con, user.id, deck_id))
+        if moves_on(dp, main_was_full):
+            return RedirectResponse(f"/decks/{deck_id}/edit?tab=battlefields#card-tabs", status_code=303)
     return RedirectResponse(f"/decks/{deck_id}/edit" + (f"?{query}" if query else "") + "#deck-panel", status_code=303)
 
 
@@ -319,6 +340,7 @@ def deck_change_card(request: Request, deck_id: int, st: State, user: SignedIn, 
             raise PipelineError("Unknown change.", "Reload the page and try again.")
         catalog = load_deck_catalog(st.paths.catalog_db)
         deck = decks.get_deck(con, user.id, deck_id).cards
+        main_was_full = count(deck, "main") >= MAIN_DECK_SIZE - 1  # 39 and the Chosen Champion
         card = catalog.cards.get(card_id)
         delta = -1 if change == "remove" else 1
         if change == "remove" and section == "main" and card_id in deck.get("champion", {}) and card_id not in deck.get("main", {}):
@@ -344,7 +366,7 @@ def deck_change_card(request: Request, deck_id: int, st: State, user: SignedIn, 
         raise
     except PipelineError as exc:
         return after_change(request, st, user, con, deck_id, back, error=f"{exc.message} {exc.fix}")
-    return after_change(request, st, user, con, deck_id, back)
+    return after_change(request, st, user, con, deck_id, back, main_was_full=main_was_full)
 
 
 @router.post("/{deck_id}/fix", dependencies=[SameOrigin])

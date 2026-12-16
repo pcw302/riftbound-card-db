@@ -11,7 +11,7 @@ from riftbound_card_db.catalog.lookup import CardInfo, card_details
 from riftbound_card_db.collection import db
 from riftbound_card_db.collection.decks import SavedDeck
 from riftbound_card_db.decks.banned import BanList, load_banned
-from riftbound_card_db.decks.cards import DeckCatalog, load_deck_catalog
+from riftbound_card_db.decks.cards import DeckCatalog, basic_runes, load_deck_catalog
 from riftbound_card_db.decks.rules import (
     BATTLEFIELD_COUNT, EXTRA_LEGEND_COUNT, MAIN_DECK_SIZE, MAX_SIDEBOARD, RUNE_COUNT, SECTION_LABELS, SECTIONS,
     DeckCard, Problem, check_deck, count, has_neeko, is_banned,
@@ -66,11 +66,17 @@ class DeckPage:
     stats: DeckStats
     legend: DeckRow | None
     ban_list: BanList
+    spare_runes: list[DeckRow]  # the Legend's runes the deck has none of: the builder lists them at 0, with a +
     neeko: bool  # Neeko, Blending In is in the deck: it needs extra Legends
 
     @property
     def legal(self) -> bool:
         return not self.problems
+
+    @property
+    def main_full(self) -> bool:
+        main = self.section("main")
+        return main is not None and main.count >= main.target
 
     def section(self, key: str) -> DeckSection | None:
         return next((s for s in self.sections if s.key == key), None)
@@ -103,8 +109,13 @@ def deck_page(paths: DataPaths, pictures: Pictures, con: sqlite3.Connection, vie
         sections.append(DeckSection(key, SECTION_LABELS[key], rows, count(deck.cards, key), TARGETS[key],
                                     [p for p in problems if p.section == key and not p.counted]))
     legend_rows = sections[0].rows
+    wanted = [rune for domain, rune in basic_runes(paths.catalog_db).items()
+              if len(legend_rows) == 1 and domain in legend_rows[0].deck_card.domains
+              and not any(domain in catalog.cards[i].domains for i in deck.cards.get("rune", {}) if i in catalog.cards)]
+    rune_infos = card_details(paths.catalog_db, wanted) if wanted else {}
+    spare_runes = [DeckRow(info, catalog.cards[i], 0, None, False, pictures.grid(info)) for i, info in rune_infos.items()]
     return DeckPage(deck, catalog, sections, problems, summary, deck_stats(deck.cards, catalog),
-                    legend_rows[0] if len(legend_rows) == 1 else None, ban_list, neeko)
+                    legend_rows[0] if len(legend_rows) == 1 else None, ban_list, spare_runes, neeko)
 
 
 @dataclass(frozen=True)
