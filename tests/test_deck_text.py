@@ -1,12 +1,13 @@
 """Decklist text (decks/text.py) and what a deck costs to finish (decks/summary.py)."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.decks.cards import DeckCatalog, basic_runes, load_deck_catalog
-from riftbound_card_db.decks.summary import deck_stats, split_runes, summarise
+from riftbound_card_db.decks.summary import deck_stats, runes_by_power, split_runes, summarise
 from riftbound_card_db.decks.text import export_text, import_text
 from riftbound_card_db.errors import PipelineError
 
@@ -81,12 +82,12 @@ def test_summary_by_name_with_an_unpriced_card(catalog: DeckCatalog) -> None:
     rebel = summary.rows["Jinx - Rebel"]
     assert (rebel.needed, rebel.owned, rebel.missing, rebel.missing_cost) == (3, 2, 1, 4.0)
     assert summary.rows["Fury Brawler"].missing == 0  # 9 owned, 3 needed
-    assert summary.needed == 1 + 3 + 6 + 3 + 12 + 2
-    # Missing: 1 Rebel ($4), 3 Chaos Trick ($1.50), 1 Fury Rune ($0.10), and unpriced:
-    # Legend 1, Chaos Rune 6, battlefields 3, Demolitionist 2.
-    assert summary.missing_cost == 5.6
-    assert summary.unpriced_missing == 1 + 6 + 3 + 2
-    assert summary.missing == 1 + 3 + 1 + 12
+    assert "Fury Rune" not in summary.rows  # runes are never counted
+    assert summary.needed == 1 + 3 + 6 + 3 + 2
+    # Missing: 1 Rebel ($4), 3 Chaos Trick ($1.50), and unpriced: Legend 1, battlefields 3, Demolitionist 2.
+    assert summary.missing_cost == 5.5
+    assert summary.unpriced_missing == 1 + 3 + 2
+    assert summary.missing == 1 + 3 + 6
     assert summary.have == summary.needed - summary.missing
 
 
@@ -100,6 +101,24 @@ def test_stats_and_rune_split(catalog: DeckCatalog, deck_catalog_db: Path) -> No
     assert split_runes(("Chaos", "Fury"), runes) == {"d11": 6, "d10": 6}
     assert split_runes(("Fury",), runes) == {"d10": 12}
     assert split_runes(("Order",), runes) == {}
+
+
+@pytest.mark.parametrize(("fury", "chaos", "both", "expected"), [
+    (4, 1, 0, (10, 2)),  # 80% Fury: 9.6 runes, rounded up
+    (1, 4, 0, (2, 10)),
+    (3, 3, 0, (6, 6)),
+    (30, 1, 0, (11, 1)),  # 97% would round up to all 12, but Chaos has a cost to pay
+    (2, 0, 0, (12, 0)),
+    (2, 0, 2, (9, 3)),  # a two-domain card counts half for each
+    (0, 0, 0, (6, 6)),  # no power costs: even
+])
+def test_runes_follow_the_power_costs(catalog: DeckCatalog, fury: int, chaos: int, both: int, expected: tuple[int, int]) -> None:
+    cards = dict(catalog.cards)
+    for card_id, power in (("d7", fury), ("d8", chaos), ("d6", both)):  # Fury, Chaos, Chaos + Fury
+        cards[card_id] = replace(cards[card_id], power=power)
+    deck = {"main": {"d7": 1, "d8": 1, "d6": 1}, "sideboard": {"d7": 3}}  # the sideboard doesn't count
+    runes = runes_by_power(deck, replace(catalog, cards=cards), ("Chaos", "Fury"), {"Fury": "d10", "Chaos": "d11"})
+    assert (runes.get("d10", 0), runes.get("d11", 0)) == expected
 
 
 def test_a_special_printing_is_imported_as_the_ordinary_one(catalog: DeckCatalog, deck_catalog_db: Path) -> None:

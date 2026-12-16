@@ -8,11 +8,14 @@ Decisions (docs/deck-builder-plan.md, section 3):
 - **Cheapest way to finish:** each missing copy is priced at the cheapest market price over
   every printing and finish of its name (key_cards.cheapest_by_name). Missing copies with no
   price are counted separately, never added as $0.
+- **Runes aren't counted** (asked for by the user, 2026-12-15): most players don't add their
+  basic runes to their collection, so a deck never waits for them.
 
 The energy curve and the type and domain counts are here too: everything the deck panel
 shows besides the cards themselves.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,7 +68,9 @@ def owned_by_name(owned: Mapping[str, int], catalog: DeckCatalog) -> dict[str, i
 
 def needed_by_name(deck: DeckList, catalog: DeckCatalog) -> dict[str, int]:
     needed: dict[str, int] = {}
-    for rows in deck.values():
+    for section, rows in deck.items():
+        if section == "rune":
+            continue  # most players never scan their basic runes, so they'd always look missing
         for card_id, copies in rows.items():
             card = catalog.cards.get(card_id)
             if card is not None:
@@ -130,3 +135,40 @@ def split_runes(domains: tuple[str, ...], rune_ids: Mapping[str, str]) -> dict[s
         return {}
     share, extra = divmod(RUNE_COUNT, len(usable))
     return {rune_ids[d]: share + (1 if n < extra else 0) for n, d in enumerate(usable)}
+
+
+def power_by_domain(deck: DeckList, catalog: DeckCatalog) -> dict[str, float]:
+    """The power cost of the main deck and Chosen Champion, per domain. The catalog doesn't say
+    which domain a two-domain card's power is, so it counts half for each."""
+    power: dict[str, float] = {}
+    for section in ("champion", "main"):
+        for card_id, copies in deck.get(section, {}).items():
+            card = catalog.cards.get(card_id)
+            if card is None or not card.power:
+                continue
+            for domain in card.domains:
+                power[domain] = power.get(domain, 0.0) + copies * card.power / len(card.domains)
+    return power
+
+
+def runes_by_power(deck: DeckList, catalog: DeckCatalog, domains: tuple[str, ...], rune_ids: Mapping[str, str]) -> dict[str, int]:
+    """A rune deck that follows the deck's power costs: with 80% of the power in Fury, Fury gets
+    80% of the 12 runes, rounded up (10), and the other domain gets the rest (2).
+
+    A domain with any power cost keeps at least 1 rune, or its cards could never be played.
+    A deck without power costs gets the even split."""
+    power = power_by_domain(deck, catalog)
+    usable = sorted((d for d in domains if d in rune_ids), key=lambda d: -power.get(d, 0.0))  # most power first
+    total = sum(power.get(d, 0.0) for d in usable)
+    if total == 0:
+        return split_runes(domains, rune_ids)
+    runes: dict[str, int] = {}
+    left = RUNE_COUNT
+    for n, domain in enumerate(usable):
+        still_needed = sum(1 for d in usable[n + 1:] if power.get(d, 0.0) > 0)  # 1 for each domain after this one
+        share = math.ceil(RUNE_COUNT * power.get(domain, 0.0) / total)
+        copies = min(share, left - still_needed)
+        if copies > 0:
+            runes[rune_ids[domain]] = copies
+            left -= copies
+    return runes

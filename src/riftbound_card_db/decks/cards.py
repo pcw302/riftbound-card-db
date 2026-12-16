@@ -53,7 +53,7 @@ def _read(catalog_db: Path) -> DeckCatalog:
     names = deck_names(catalog_db)
     con = open_catalog(catalog_db)
     try:
-        rows = con.execute("SELECT id, type, supertype, energy FROM cards").fetchall()
+        rows = con.execute("SELECT id, type, supertype, energy, power FROM cards").fetchall()
         riftbound_ids = dict(con.execute("SELECT id, riftbound_id FROM cards"))
         domains: dict[str, list[str]] = {}
         for card_id, domain in con.execute("SELECT card_id, domain FROM card_domains ORDER BY card_id, domain"):
@@ -65,8 +65,8 @@ def _read(catalog_db: Path) -> DeckCatalog:
         con.close()
     cards = {
         card_id: DeckCard(card_id, names[card_id], card_type, supertype,
-                          tuple(domains.get(card_id, ())), tuple(tags.get(card_id, ())), energy)
-        for card_id, card_type, supertype, energy in rows
+                          tuple(domains.get(card_id, ())), tuple(tags.get(card_id, ())), energy, power)
+        for card_id, card_type, supertype, energy, power in rows
     }
     champions = frozenset(champion_part(c.name) for c in cards.values()
                           if c.type == "Unit" and c.supertype == "Champion")
@@ -113,7 +113,7 @@ def printing_rank(c: browse.CatalogCard) -> int:
 
 def basic_runes(catalog_db: Path) -> dict[str, str]:
     """{domain: card id} of each domain's basic rune, the printing the Cards page shows (the
-    newest ordinary one), for "Split runes evenly"."""
+    newest ordinary one), for the rune deck (summary.split_runes, runes_by_power)."""
     found = browse.find_cards(catalog_db, browse.CatalogFilters(type="Rune"))
     runes: dict[str, str] = {}
     for c in found:

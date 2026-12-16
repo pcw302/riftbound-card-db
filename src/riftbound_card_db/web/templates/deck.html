@@ -35,7 +35,6 @@
   <section class="panel">
     <h2>Deck code</h2>
     {% if code %}
-    <p class="small muted">Most Riftbound deck sites read this code (Piltover Archive's format). Paste it into their deck builder, or into Decks → New deck here.</p>
     <div class="deck-code">
       <input type="text" readonly value="{{ code }}" aria-label="Deck code" id="deck-code" onclick="this.select()">
       <button class="btn" type="button" id="copy-code" hidden>Copy</button>
@@ -47,7 +46,6 @@
 
   <section class="panel">
     <h2>Decklist</h2>
-    <p class="small muted">Copy it into another site or app, or paste it into Decks → New deck → Import a deck.</p>
     <textarea class="decklist" readonly rows="12" aria-label="Decklist as text" onclick="this.select()">{{ export }}</textarea>
   </section>
 

@@ -105,7 +105,10 @@ def cmd_deck(args: argparse.Namespace, paths: DataPaths) -> None:
             if card is None:
                 print(f"  {copies} {card_id} (no longer in the catalog)")
                 continue
-            row = s.rows[card.name]
+            row = s.rows.get(card.name)
+            if row is None:  # a rune: not counted as owned or missing
+                print(f"  {copies} {card.name}")
+                continue
             note = "owned" if row.missing == 0 else f"need {row.missing} more, {money(row.missing_cost)}"
             print(f"  {copies} {card.name}  [own {row.owned}/{row.needed}: {note}]")
     print(f"\nYou own {s.have} of {s.needed} cards; missing {s.missing}, {money(s.missing_cost)} to finish"

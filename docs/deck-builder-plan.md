@@ -151,9 +151,14 @@ Left: card search (name, type, energy; **only cards your Legend allows**, untick
 one entry per card name), each with its picture, "own N", in-deck count and + / −. A
 champion unit with the Legend's tag also gets "Make Chosen Champion". Right: the deck
 panel: Legend and Champion, then Main deck `n/40`, Battlefields `n/3`, Runes `n/12`
-(with "Split runes evenly" for a 6/6 start), Sideboard `n/10`; each row shows quantity, name,
+(6/6 to start), Sideboard `n/10`; each row shows quantity, name,
 owned/missing and BANNED where it applies; under it Legal or the problems, then "Missing:
 N cards, $X" and the energy curve.
+
+**Changed 2026-12-15 (asked for by the user):** the search starts in set order; the Main deck
+counts `n/39` with the Chosen Champion apart; a wrong card count is shown only by its counter; the
+how-to texts are gone; runes aren't counted as owned or missing; and "Match runes to power costs"
+replaces "Split runes evenly" (an even split is now only the starting point).
 
 ## 5. Validation and failure paths
 

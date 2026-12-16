@@ -75,6 +75,7 @@ class DeckCard:
     domains: tuple[str, ...]
     tags: tuple[str, ...]
     energy: int | None = None
+    power: int | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,7 @@ class Problem:
 
     section: str  # one of SECTIONS, or "" for the whole deck
     message: str
+    counted: bool = False  # only the wrong number of cards: the pages show it as a counter ("0/3") instead
 
 
 def champion_part(name: str) -> str:
@@ -132,8 +134,8 @@ def check_deck(
     """
     problems: list[Problem] = []
 
-    def problem(section: str, message: str) -> None:
-        problems.append(Problem(section, message))
+    def problem(section: str, message: str, counted: bool = False) -> None:
+        problems.append(Problem(section, message, counted))
 
     # Cards the catalog no longer has can't be checked further; everything else uses `known`.
     known: dict[str, dict[str, int]] = {section: {} for section in SECTIONS}
@@ -155,14 +157,14 @@ def check_deck(
     legend_ids = list(known["legend"])
     legend = cards[legend_ids[0]] if len(legend_ids) == 1 and count(known, "legend") == 1 else None
     if legend is None:
-        problem("legend", "Choose exactly one Legend." if legend_ids else "Choose a Legend.")
+        problem("legend", "Choose exactly one Legend." if legend_ids else "Choose a Legend.", counted=True)
     identity = frozenset(legend.domains) - {COLORLESS} if legend else frozenset()
     tags = champion_tags(legend, champion_names) if legend else frozenset()
 
     # Chosen Champion: one Champion unit with the Legend's tag.
     if count(known, "champion") != 1:
         problem("champion", "Choose one Chosen Champion." if count(known, "champion") == 0
-                else "Choose only one Chosen Champion; put the other copies in the main deck.")
+                else "Choose only one Chosen Champion; put the other copies in the main deck.", counted=True)
     for card_id in known["champion"]:
         champion = cards[card_id]
         if champion.type != "Unit" or champion.supertype != "Champion":
@@ -175,10 +177,10 @@ def check_deck(
     main_size = count(known, "main", "champion")
     if main_size < MAIN_DECK_SIZE:
         problem("main", f"The main deck has {main_size} of {MAIN_DECK_SIZE} cards (with the Chosen Champion); "
-                        f"add {MAIN_DECK_SIZE - main_size}.")
+                        f"add {MAIN_DECK_SIZE - main_size}.", counted=True)
     elif main_size > MAIN_DECK_SIZE:
         problem("main", f"The main deck has {main_size} cards (with the Chosen Champion); "
-                        f"remove {main_size - MAIN_DECK_SIZE} to get to {MAIN_DECK_SIZE}.")
+                        f"remove {main_size - MAIN_DECK_SIZE} to get to {MAIN_DECK_SIZE}.", counted=True)
 
     # At most 3 of a name over champion, main deck and sideboard.
     copies_by_name: dict[str, int] = {}
@@ -212,7 +214,7 @@ def check_deck(
     # Battlefields: exactly 3, all different.
     battlefields = count(known, "battlefield")
     if battlefields != BATTLEFIELD_COUNT:
-        problem("battlefield", f"{plural(battlefields, 'battlefield')}; choose exactly {BATTLEFIELD_COUNT}.")
+        problem("battlefield", f"{plural(battlefields, 'battlefield')}; choose exactly {BATTLEFIELD_COUNT}.", counted=True)
     battlefield_names = [cards[i].name for i, n in known["battlefield"].items() for _ in range(n)]
     for name in sorted({name for name in battlefield_names if battlefield_names.count(name) > 1}):
         problem("battlefield", f"{name} is in more than once; each battlefield must have a different name.")
@@ -220,12 +222,12 @@ def check_deck(
     # Runes: exactly 12.
     runes = count(known, "rune")
     if runes != RUNE_COUNT:
-        problem("rune", f"{plural(runes, 'rune')}; the rune deck needs exactly {RUNE_COUNT}.")
+        problem("rune", f"{plural(runes, 'rune')}; the rune deck needs exactly {RUNE_COUNT}.", counted=True)
 
     # Sideboard: 10 or fewer.
     sideboard = count(known, "sideboard")
     if sideboard > MAX_SIDEBOARD:
-        problem("sideboard", f"The sideboard has {sideboard} cards; at most {MAX_SIDEBOARD} are allowed.")
+        problem("sideboard", f"The sideboard has {sideboard} cards; at most {MAX_SIDEBOARD} are allowed.", counted=True)
 
     # Neeko's extra Legends: exactly 3 with Neeko in the deck, all different names (also from
     # the starting Legend); none without her.
@@ -235,7 +237,7 @@ def check_deck(
             change = (f"choose {EXTRA_LEGEND_COUNT - len(extras)} more" if len(extras) < EXTRA_LEGEND_COUNT
                       else f"remove {len(extras) - EXTRA_LEGEND_COUNT}")
             problem("extra_legend", f"With {NEEKO} in the deck, choose {EXTRA_LEGEND_COUNT} extra Legends "
-                                    f"({len(extras)} so far); {change}.")
+                                    f"({len(extras)} so far); {change}.", counted=True)
         names = [card.name for card in extras]
         for name in sorted({n for n in names if names.count(n) > 1}):
             problem("extra_legend", f"{name} is an extra Legend more than once; each must have a different name.")

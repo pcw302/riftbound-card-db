@@ -23,7 +23,7 @@ from riftbound_card_db.catalog.prices import card_prices
 from riftbound_card_db.collection import db, decks
 from riftbound_card_db.decks.cards import basic_runes, load_deck_catalog, one_per_name, search
 from riftbound_card_db.decks.rules import DECK_CARD_TYPES, champion_tags, default_section, fits_domains, has_tag, is_banned
-from riftbound_card_db.decks.summary import owned_by_name, split_runes
+from riftbound_card_db.decks.summary import owned_by_name, runes_by_power, split_runes
 from riftbound_card_db.decks import links
 from riftbound_card_db.decks.code import deck_code
 from riftbound_card_db.decks.importing import read_deck
@@ -36,7 +36,7 @@ router = APIRouter(prefix="/decks")
 
 SEARCH_PAGE_SIZE = 48  # cards per page of the builder's search (rows of 2, 3, 4 and 6)
 BUILDER_TYPES = ["Unit", "Spell", "Gear", "Battlefield", "Rune", "Legend"]  # the search's type menu
-BUILDER_SORTS = {"energy": "Energy", "name": "Name", "set": "Set, newest first", "price": "Price"}
+BUILDER_SORTS = {"set": "Set", "energy": "Energy", "name": "Name", "price": "Price"}  # the first is the default
 # The filter panel's sliders: {stat: (lowest, highest)}, the numbers printed on cards (2026-12).
 # A handle at its end means "no limit", so a new set's 13-energy card is still found.
 SLIDERS = {"energy": (0, 12), "power": (1, 4)}
@@ -90,7 +90,7 @@ def deck_new(request: Request, st: State, user: SignedIn) -> Response:
 def deck_create(request: Request, st: State, user: SignedIn, con: Database,
                 legend: Annotated[str, Form()], name: Annotated[str, Form()] = "") -> Response:
     """Start a deck from a Legend, with an even rune deck of its domains (the Primer's 6 / 6
-    start; "Split runes evenly" or + / − change it later)."""
+    start; "Match runes to power costs" or + / − change it later)."""
     catalog = load_deck_catalog(st.paths.catalog_db)
     card = catalog.cards.get(legend)
     if card is None or card.type != "Legend":
@@ -114,7 +114,10 @@ def deck_import(request: Request, st: State, user: SignedIn, con: Database,
         imported = read_deck(text, CardMatcher(st.paths.catalog_db), catalog, fetch=links.download)
         legend = next(iter(imported.cards.get("legend", {})), None)
         default = f"{catalog.cards[legend].name} deck"[:decks.NAME_LIMIT] if legend else "Imported deck"
-        deck_id = decks.create_deck(con, user.id, name.strip() or default, catalog, imported.cards)
+        cards = dict(imported.cards)
+        if legend and not cards.get("rune") and not any(p.section == "rune" for p in imported.problems):
+            cards["rune"] = split_runes(catalog.cards[legend].domains, basic_runes(st.paths.catalog_db))
+        deck_id = decks.create_deck(con, user.id, name.strip() or default, catalog, cards)
         # What couldn't be read stays with the deck; the builder asks the owner to fix it.
         decks.set_problems(con, user.id, deck_id, imported.problems)
     except PipelineError as exc:
@@ -221,7 +224,7 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
     query = request.query_params
     card_type = query.get("type", "") if query.get("type", "") in BUILDER_TYPES else ""
     show_all = query.get("all") == "1"  # also cards the Legend's domains don't allow
-    sort = query.get("sort", "energy") if query.get("sort", "energy") in BUILDER_SORTS else "energy"
+    sort = query.get("sort", "") if query.get("sort", "") in BUILDER_SORTS else "set"
     panel_keys = ["tag", *(f"{stat}_{end}" for stat in SLIDERS for end in ("min", "max"))]
     filters = browse.CatalogFilters.from_query({key: query.getlist(key) for key in ["q", "domain", *panel_keys]})
     filters = replace(filters, ranges=without_slider_ends(filters.ranges))
@@ -305,7 +308,14 @@ def deck_change_card(request: Request, deck_id: int, st: State, user: SignedIn, 
                                     "A playset is 3; use − to remove copies.")
         else:
             delta = 1 if change == "add" else -1
-        decks.change_copies(con, user.id, deck_id, section, card_id, delta, load_deck_catalog(st.paths.catalog_db))
+        catalog = load_deck_catalog(st.paths.catalog_db)
+        decks.change_copies(con, user.id, deck_id, section, card_id, delta, catalog)
+        if section == "legend" and delta > 0:
+            # A new Legend can bring other domains: runes that no longer fit start again, split evenly.
+            runes = decks.get_deck(con, user.id, deck_id).cards.get("rune", {})
+            domains = catalog.cards[card_id].domains
+            if not runes or any(i in catalog.cards and not fits_domains(catalog.cards[i], frozenset(domains)) for i in runes):
+                decks.replace_section(con, user.id, deck_id, "rune", split_runes(domains, basic_runes(st.paths.catalog_db)), catalog)
     except (PermissionDenied, NotFound):
         raise
     except PipelineError as exc:
@@ -342,17 +352,17 @@ async def deck_fix_lines(request: Request, deck_id: int, st: State, user: Signed
 
 
 @router.post("/{deck_id}/runes", dependencies=[SameOrigin])
-def deck_split_runes(request: Request, deck_id: int, st: State, user: SignedIn, con: Database,
+def deck_match_runes(request: Request, deck_id: int, st: State, user: SignedIn, con: Database,
                      back: Annotated[str, Form()] = "") -> Response:
-    """Replace the rune deck with an even split of the Legend's domains (6 / 6)."""
+    """Replace the rune deck with one that follows the deck's power costs (summary.runes_by_power)."""
     catalog = load_deck_catalog(st.paths.catalog_db)
     deck = decks.get_deck(con, user.id, deck_id)
     legend = next((catalog.cards[i] for i in deck.cards.get("legend", {}) if i in catalog.cards), None)
     try:
         if legend is None:
             raise PipelineError("The deck has no Legend, so its rune domains aren't known.", "Choose a Legend first.")
-        decks.replace_section(con, user.id, deck_id, "rune", split_runes(legend.domains, basic_runes(st.paths.catalog_db)),
-                              catalog)
+        runes = runes_by_power(deck.cards, catalog, legend.domains, basic_runes(st.paths.catalog_db))
+        decks.replace_section(con, user.id, deck_id, "rune", runes, catalog)
     except (PermissionDenied, NotFound):
         raise
     except PipelineError as exc:

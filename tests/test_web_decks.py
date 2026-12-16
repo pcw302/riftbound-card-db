@@ -102,8 +102,9 @@ def test_build_a_deck(alex: TestClient) -> None:
     panel = change(alex, deck_id, "d7", "main", panel=True)
     assert panel.lstrip().startswith('<div class="deck-panel" id="deck-panel">')  # just the panel, for the script
     assert "<nav" not in panel
-    assert "2/40" in panel  # 1 Fury Brawler + the Chosen Champion
-    assert "The main deck has 2 of 40 cards" in panel
+    assert ">1/39<" in panel and ">1/1<" in panel  # 1 Fury Brawler; the Chosen Champion is counted apart
+    assert ">0/3<" in panel and "choose exactly" not in panel  # a wrong count is only shown by its counter
+    assert ">Not Legal<" in panel and "Constructed" not in panel
 
 
 def test_owned_and_missing_by_name(alex: TestClient) -> None:
@@ -169,14 +170,50 @@ def test_import_export_and_delete(alex: TestClient) -> None:
     assert alex.get(f"/decks/{deck_id}").status_code == 404
 
 
-def test_split_runes_and_list_page(alex: TestClient) -> None:
+def test_match_runes_and_list_page(alex: TestClient, tmp_path: Path) -> None:
+    con = sqlite3.connect(tmp_path / "catalog.db")
+    with con:
+        con.execute("UPDATE cards SET power = CASE id WHEN 'd7' THEN 4 WHEN 'd8' THEN 1 END")  # Fury, Chaos
+    con.close()
     deck_id = new_deck(alex)
     change(alex, deck_id, "d10", "rune", "remove")
     assert ">11/12<" in alex.get(f"/decks/{deck_id}/edit").text
+    change(alex, deck_id, "d7", "main")
+    change(alex, deck_id, "d8", "main")
     alex.post(f"/decks/{deck_id}/runes", data={"back": "q=jinx"})
     assert ">12/12<" in alex.get(f"/decks/{deck_id}/edit").text
+    exported = alex.get(f"/decks/{deck_id}/export.txt").text
+    assert "10 Fury Rune" in exported and "2 Chaos Rune" in exported  # 80% of the power is Fury
     listing = alex.get("/decks").text
-    assert "Jinx aggro" in listing and "Not legal yet" in listing and "Private" in listing
+    assert "Jinx aggro" in listing and "Not Legal" in listing and "Private" in listing
+
+
+def runes_of(client: TestClient, deck_id: int) -> str:
+    return client.get(f"/decks/{deck_id}/export.txt").text.partition("Runes:\n")[2].strip()
+
+
+def test_runes_start_evenly_split(alex: TestClient) -> None:
+    imported = alex.post("/decks/import", data={"text": "1 Jinx, Loose Cannon\n3 Fury Brawler\n", "name": ""}, follow_redirects=False)
+    deck_id = int(imported.headers["location"].split("/")[2])
+    assert set(runes_of(alex, deck_id).splitlines()) == {"6 Fury Rune", "6 Chaos Rune"}  # the list had none
+
+    change(alex, deck_id, "d10", "rune", "remove")
+    change(alex, deck_id, "d19", "legend")  # Annie has the same domains: the player's own split stays
+    assert set(runes_of(alex, deck_id).splitlines()) == {"5 Fury Rune", "6 Chaos Rune"}
+    change(alex, deck_id, "d18", "legend")  # Vi (Body, Fury): the Chaos runes don't fit, so they start again
+    assert runes_of(alex, deck_id) == "12 Fury Rune"  # the test catalog has no Body rune
+
+
+def test_runes_are_not_missing_cards(alex: TestClient) -> None:
+    deck_id = new_deck(alex)
+    panel = alex.get(f"/decks/{deck_id}/edit").text
+    assert "<b>0/1</b>" in panel  # only the Legend: the 12 runes aren't looked for
+    assert "Own 0/6" not in panel
+
+
+def test_the_builder_sorts_by_set_first(alex: TestClient) -> None:
+    deck_id = new_deck(alex)
+    assert '<option value="set" selected>' in alex.get(f"/decks/{deck_id}/edit").text
 
 
 def test_cross_site_post_is_refused(alex: TestClient) -> None:
@@ -260,11 +297,11 @@ def test_a_neeko_deck_takes_3_extra_legends(alex: TestClient) -> None:
     assert "Extra Legends (Neeko)" not in alex.get(f"/decks/{deck_id}/edit").text  # no Neeko, no section
     panel = change(alex, deck_id, "d17", "main", panel=True)
     assert "Extra Legends (Neeko)" in panel
-    assert "With Neeko, Blending In in the deck, choose 3 extra Legends (0 so far); choose 3 more." in panel
+    assert re.search(r"Extra Legends \(Neeko\) <span class=\"counter off\">0/3<", panel)
     assert 'data-extra-legend="1"' in alex.get(f"/decks/{deck_id}/edit?type=Legend").text
     for legend in ("d18", "d19", "d20"):
         panel = change(alex, deck_id, legend, "extra_legend", panel=True)
-    assert "choose 3 extra Legends" not in panel and ">3/3<" in panel
+    assert '<span class="counter">3/3<' in panel
     twice = alex.post(f"/decks/{deck_id}/cards", data={"card_id": "d18", "section": "extra_legend", "change": "add"})
     assert twice.status_code == 400 and "already one of the extra Legends" in twice.text
     assert "Extra Legends:\n1 Annie - Dark Child\n1 Teemo - Swift Scout\n1 Vi - Piltover Enforcer\n" in \

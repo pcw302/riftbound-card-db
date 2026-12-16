@@ -453,8 +453,6 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 .deck-new textarea, .decklist { width: 100%; font: var(--fs-sm) var(--font-mono); background: var(--surface-2); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-3); }
 .deck-new .panel + .panel { margin-top: var(--space-5); }
-.import-kinds { margin: 0 0 var(--space-3); padding-left: 1.2em; display: grid; gap: var(--space-1); }
-.import-kinds code { overflow-wrap: anywhere; }
 .deck-code { display: flex; gap: var(--space-2); }
 .deck-code input { flex: 1; min-width: 0; font: var(--fs-sm) var(--font-mono); }
 

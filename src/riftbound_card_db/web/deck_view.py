@@ -20,8 +20,10 @@ from riftbound_card_db.decks.summary import DeckStats, DeckSummary, NameRow, che
 from riftbound_card_db.paths import DataPaths
 from riftbound_card_db.web.pictures import Pictures
 
-# What each section's counter shows: "38/40". The main deck counts the Chosen Champion too.
-TARGETS = {"extra_legend": EXTRA_LEGEND_COUNT, "main": MAIN_DECK_SIZE, "battlefield": BATTLEFIELD_COUNT, "rune": RUNE_COUNT, "sideboard": MAX_SIDEBOARD}
+# What each section's counter shows: "38/39". The rules' 40 cards are the Chosen Champion, who has
+# a section of their own, and 39 others.
+TARGETS = {"legend": 1, "extra_legend": EXTRA_LEGEND_COUNT, "champion": 1, "main": MAIN_DECK_SIZE - 1,
+           "battlefield": BATTLEFIELD_COUNT, "rune": RUNE_COUNT, "sideboard": MAX_SIDEBOARD}
 
 
 @dataclass(frozen=True)
@@ -30,7 +32,7 @@ class DeckRow:
     card: CardInfo
     deck_card: DeckCard
     quantity: int
-    owned: NameRow  # owned / missing for the card's name, over the whole deck
+    owned: NameRow | None  # owned / missing for the card's name, over the whole deck; None for a rune
     banned: bool
     picture: str | None  # Pictures.grid()
 
@@ -40,13 +42,18 @@ class DeckSection:
     key: str  # one of SECTIONS
     label: str
     rows: list[DeckRow]
-    count: int  # copies shown in the counter ("main" includes the Chosen Champion)
-    target: int | None  # 40, 3, 12, 10, or None for Legend and Champion
-    problems: list[Problem]
+    count: int  # copies in the section
+    target: int  # TARGETS
+    problems: list[Problem]  # except wrong card counts, which the counter shows
 
     @property
     def counter(self) -> str:
-        return f"{self.count}/{self.target}" if self.target is not None else ""
+        return f"{self.count}/{self.target}"
+
+    @property
+    def complete(self) -> bool:
+        """Is the number of cards right? A sideboard may have fewer than its 10."""
+        return self.count == self.target or (self.key == "sideboard" and self.count < self.target)
 
 
 @dataclass(frozen=True)
@@ -90,12 +97,11 @@ def deck_page(paths: DataPaths, pictures: Pictures, con: sqlite3.Connection, vie
             info, deck_card = infos.get(card_id), catalog.cards.get(card_id)
             if info is None or deck_card is None:
                 continue  # removed from the catalog: check_deck reports it
-            rows.append(DeckRow(info, deck_card, quantity, summary.rows[deck_card.name],
+            rows.append(DeckRow(info, deck_card, quantity, summary.rows.get(deck_card.name),
                                 is_banned(deck_card, ban_list.names), pictures.grid(info)))
         rows.sort(key=lambda r: (r.deck_card.energy if r.deck_card.energy is not None else 99, r.card.name.casefold()))
-        shown = count(deck.cards, "main", "champion") if key == "main" else count(deck.cards, key)
-        sections.append(DeckSection(key, SECTION_LABELS[key], rows, shown, TARGETS.get(key),
-                                    [p for p in problems if p.section == key]))
+        sections.append(DeckSection(key, SECTION_LABELS[key], rows, count(deck.cards, key), TARGETS[key],
+                                    [p for p in problems if p.section == key and not p.counted]))
     legend_rows = sections[0].rows
     return DeckPage(deck, catalog, sections, problems, summary, deck_stats(deck.cards, catalog),
                     legend_rows[0] if len(legend_rows) == 1 else None, ban_list, neeko)

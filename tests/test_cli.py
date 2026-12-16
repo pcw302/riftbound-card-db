@@ -404,11 +404,11 @@ def test_deck_import_list_show_export(deck_data_dir: Path, tmp_path: Path, capsy
 
     assert run(deck_data_dir, "deck", "list", "--user", "me") == 0
     # No card in the test catalog has a price: say so, never "$0.00".
-    assert "   1  no       2/14   Test deck: $0.00 + 12 unpriced" in capsys.readouterr().out
+    assert "   1  no       0/2    Test deck: $0.00 + 2 unpriced" in capsys.readouterr().out
 
     assert run(deck_data_dir, "deck", "show", "1", "--user", "me") == 0
     shown = capsys.readouterr().out
-    assert "  6 Fury Rune  [own 2/6: need 4 more, no price]" in shown
+    assert "  6 Fury Rune\n" in shown  # runes aren't counted as owned or missing
     assert "The main deck has 1 of 40 cards (with the Chosen Champion); add 39." in shown
 
     assert run(deck_data_dir, "deck", "export", "1", "--user", "me") == 0

@@ -5,7 +5,6 @@
   <header class="deck-heading">
     <div>
       <h1>Decks</h1>
-      <p class="muted">Build decks, see which cards you're missing and what they cost.</p>
     </div>
     <div class="deck-buttons">
       <a class="btn" href="/decks/new?import=1#import">Import deck</a>
@@ -40,7 +39,7 @@
         <b class="deck-card-name">{{ li.deck.name }}</b>
         <span class="small muted">{{ li.legend.name if li.legend else "No Legend yet" }}{% if tab == "community" %} · by {{ li.deck.owner_name }}{% endif %}</span>
         <span class="deck-card-badges">
-          {% if li.legal %}<span class="badge ok">Legal</span>{% else %}<span class="badge danger">Not legal yet</span>{% endif %}
+          {% if li.legal %}<span class="badge ok">Legal</span>{% else %}<span class="badge danger">Not Legal</span>{% endif %}
           {% if tab == "mine" %}{% if li.deck.public %}<span class="badge view">Public</span>{% else %}<span class="badge edit">Private</span>{% endif %}{% endif %}
         </span>
         <span class="small">
@@ -53,8 +52,8 @@
     {% else %}
     <div class="empty">
       {% if text or legal_only %}No decks match. <a href="/decks{% if tab == 'community' %}?tab=community{% endif %}">Clear the search</a>.
-      {% elif tab == "mine" %}You have no decks yet. <a href="/decks/new">Build one</a>, or copy one from Community.
-      {% else %}Nobody has shared a deck yet. Make one of yours public from its Edit page.{% endif %}
+      {% elif tab == "mine" %}No decks yet. <a href="/decks/new">Build one</a>.
+      {% else %}No public decks yet.{% endif %}
     </div>
     {% endfor %}
   </div>

@@ -17,7 +17,6 @@
   {# Lines of the import that couldn't be read (decks.deck_problems): fix them here. #}
   <section class="panel import-fix" aria-labelledby="fix-title">
     <h2 id="fix-title">{{ import_problems|length }} line{{ "s" if import_problems|length != 1 }} from the import couldn't be read</h2>
-    <p class="small muted">The rest of the deck was imported. Correct each line (a name like <code>3 Jinx - Rebel</code> or a code like <code>3 OGN-202</code>) and press Add. Leave a box empty to drop that line.</p>
     <form method="post" action="/decks/{{ dp.deck.id }}/fix" class="stack">
       {% for p in import_problems %}
       <label class="field fix-line">
@@ -35,11 +34,11 @@
   {% endif %}
 
   <details class="panel deck-details"{% if saved or error %} open{% endif %}>
-    <summary>Name, description and who can see it{% if saved %} <span class="badge ok">Saved</span>{% endif %}</summary>
+    <summary>Details{% if saved %} <span class="badge ok">Saved</span>{% endif %}</summary>
     <form method="post" action="/decks/{{ dp.deck.id }}/details" class="stack">
       <label class="field">Name <input type="text" name="name" value="{{ dp.deck.name }}" maxlength="60" required></label>
       <label class="field">Description <textarea name="description" rows="3" maxlength="2000">{{ dp.deck.description }}</textarea></label>
-      <label class="check"><input type="checkbox" name="public" value="1"{% if dp.deck.public %} checked{% endif %}> Public: every player can see and copy it under Decks → Community</label>
+      <label class="check"><input type="checkbox" name="public" value="1"{% if dp.deck.public %} checked{% endif %}> Public</label>
       <button class="btn primary" type="submit">Save details</button>
     </form>
   </details>
@@ -58,7 +57,7 @@
             {% for key, label in sorts.items() %}<option value="{{ key }}"{% if sort == key %} selected{% endif %}>Sort: {{ label }}</option>{% endfor %}
           </select>
         </div>
-        {% if dp.legend %}<label class="check"><input type="checkbox" name="all" value="1"{% if show_all %} checked{% endif %}> Also show cards outside {{ dp.legend.card.domains|join(" and ") }}</label>{% endif %}
+        {% if dp.legend %}<label class="check"><input type="checkbox" name="all" value="1"{% if show_all %} checked{% endif %}> Show all domains</label>{% endif %}
         <button class="btn apply" type="submit">Search</button>
 
         {# The same folding panel as the Cards page. A slider handle at its end means "no limit"
@@ -89,7 +88,7 @@
         </details>
       </form>
 
-      <p class="summary small muted">{{ "{:,}".format(total) }} card{{ "s" if total != 1 }}{% if dp.legend and not show_all and card_type != "Legend" %} your Legend allows{% endif %} · click a card to add it · right-click (or press and hold) for more · own = copies in your collection</p>
+      <p class="summary small muted">{{ "{:,}".format(total) }} card{{ "s" if total != 1 }}</p>
 
       <div class="grid builder-grid">
         {% for r in results %}
@@ -116,7 +115,7 @@
           </div>
         </form>
         {% else %}
-        <div class="empty" style="grid-column:1/-1">No cards match. Try another search{% if dp.legend and not show_all %}, or tick “Also show cards outside …”{% endif %}.</div>
+        <div class="empty" style="grid-column:1/-1">No cards match.</div>
         {% endfor %}
       </div>
       {% if page_info.pages > 1 %}
