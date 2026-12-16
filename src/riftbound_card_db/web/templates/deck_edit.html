@@ -217,10 +217,13 @@
   });
 
   // The − n + under a card's picture: n is read from the deck panel, so the two always agree.
+  // The Chosen Champion counts as a copy of its card, like in the rules.
   function showCopies(tiles) {
     const copies = {};
     for (const row of document.querySelectorAll("#deck-panel .deck-row")) {
-      copies[`${row.dataset.section} ${row.dataset.card}`] = row.dataset.copies;
+      const section = row.dataset.section === "champion" ? "main" : row.dataset.section;
+      const key = `${section} ${row.dataset.card}`;
+      copies[key] = (copies[key] || 0) + Number(row.dataset.copies);
     }
     for (const tile of tiles) {
       const stepper = tile.querySelector(".tile-stepper");

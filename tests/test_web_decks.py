@@ -283,7 +283,7 @@ def test_click_adds_and_the_menu_has_playset_side_and_champion(alex: TestClient)
     panel = change(alex, deck_id, "d7", "main", "playset", panel=True)
     assert "3×</span> Fury Brawler" in panel
     again = alex.post(f"/decks/{deck_id}/cards", data={"card_id": "d7", "section": "main", "change": "playset"})
-    assert again.status_code == 400 and "There are already 3 copies in the main" in again.text
+    assert again.status_code == 400 and "You already have 3 copies of Fury Brawler." in again.text
 
 
 def test_a_card_in_the_deck_has_plus_and_minus_under_its_picture(alex: TestClient) -> None:
@@ -299,6 +299,43 @@ def test_a_card_in_the_deck_has_plus_and_minus_under_its_picture(alex: TestClien
     assert 'data-card="d7" data-section="main" data-copies="3"' in panel  # what the script reads
     assert "hidden>" not in stepper("d7") and "<output>3</output>" in stepper("d7")
     assert "<output>6</output>" in stepper("d10")  # a rune: counted in the rune deck
+
+
+def sections_of(client: TestClient, deck_id: int) -> dict[str, int]:
+    """{section: copies} of Jinx - Rebel (d2) in the deck panel."""
+    page = client.get(f"/decks/{deck_id}/edit").text
+    return {s: int(n) for s, n in re.findall(r'data-card="d2" data-section="(\w+)" data-copies="(\d+)"', page)}
+
+
+def test_the_chosen_champion_counts_as_a_copy(alex: TestClient) -> None:
+    deck_id = new_deck(alex)
+
+    def under_the_picture() -> str:
+        page = alex.get(f"/decks/{deck_id}/edit").text
+        tile = page[page.index('data-card="d2" data-name'):]
+        return tile[tile.index('<div class="stepper'):tile.index("</form>")]
+
+    change(alex, deck_id, "d2", "champion")
+    assert "hidden>" not in under_the_picture() and "<output>1</output>" in under_the_picture()
+    change(alex, deck_id, "d2", "main", "playset")  # up to 3 with the champion
+    assert sections_of(alex, deck_id) == {"champion": 1, "main": 2} and "<output>3</output>" in under_the_picture()
+    for card_id, section in (("d2", "main"), ("d2", "sideboard"), ("d3", "main")):  # d3: the Metal printing
+        refused = alex.post(f"/decks/{deck_id}/cards", data={"card_id": card_id, "section": section, "change": "add"})
+        assert refused.status_code == 400 and "You already have 3 copies of Jinx - Rebel." in refused.text
+
+    for left in ({"champion": 1, "main": 1}, {"champion": 1}, {}):  # − takes the champion last
+        change(alex, deck_id, "d2", "main", "remove")
+        assert sections_of(alex, deck_id) == left
+    assert "hidden>" in under_the_picture()
+
+
+def test_making_one_of_three_copies_the_champion_moves_it(alex: TestClient) -> None:
+    deck_id = new_deck(alex)
+    change(alex, deck_id, "d2", "main", "playset")
+    change(alex, deck_id, "d2", "champion")
+    assert sections_of(alex, deck_id) == {"champion": 1, "main": 2}
+    change(alex, deck_id, "d2", "champion")  # again: nothing more to move
+    assert sections_of(alex, deck_id) == {"champion": 1, "main": 2}
 
 
 def test_the_search_pages_have_what_infinite_scroll_needs(alex: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

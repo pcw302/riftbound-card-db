@@ -60,6 +60,9 @@ EXTRA_LEGEND_COUNT = 3  # "choose 3 different legends in addition to your starti
 # The deck's own cards, where Neeko can be and where Domain Identity applies.
 PLAYED_SECTIONS = ("champion", "main", "battlefield", "rune", "sideboard")
 
+# Copies of one name are counted over these together (MAX_COPIES).
+LIMITED_SECTIONS = ("champion", "main", "sideboard")
+
 # DeckList: {section: {card_id: copies}}, e.g. {"main": {"c7": 3}, "rune": {"c90": 6}}.
 DeckList = Mapping[str, Mapping[str, int]]
 
@@ -113,6 +116,12 @@ def fits_domains(card: DeckCard, identity: frozenset[str]) -> bool:
 
 def count(deck: DeckList, *sections: str) -> int:
     return sum(sum(deck.get(section, {}).values()) for section in sections)
+
+
+def copies_of(deck: DeckList, cards: Mapping[str, DeckCard], name: str, *sections: str) -> int:
+    """Copies of a card name in these sections, over every printing."""
+    return sum(copies for section in sections for card_id, copies in deck.get(section, {}).items()
+               if card_id in cards and cards[card_id].name == name)
 
 
 def plural(n: int, word: str) -> str:
@@ -184,7 +193,7 @@ def check_deck(
 
     # At most 3 of a name over champion, main deck and sideboard.
     copies_by_name: dict[str, int] = {}
-    for section in ("champion", "main", "sideboard"):
+    for section in LIMITED_SECTIONS:
         for card_id, copies in known[section].items():
             name = cards[card_id].name
             copies_by_name[name] = copies_by_name.get(name, 0) + copies

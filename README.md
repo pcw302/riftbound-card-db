@@ -57,7 +57,7 @@ uv run riftbound-card-db update --source snapshot                  # still downl
 uv run riftbound-card-db update --source snapshot --catalog-only   # fully offline: catalog only, no scanning
 ```
 
-Run the tests with `uv run pytest` (702 tests; no network or model download needed), and check type hints with `uv run mypy`.
+Run the tests with `uv run pytest` (704 tests; no network or model download needed), and check type hints with `uv run mypy`.
 
 ## Did it meet its goals?
 

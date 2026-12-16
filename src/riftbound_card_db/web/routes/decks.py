@@ -21,8 +21,10 @@ from riftbound_card_db.catalog import browse
 from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.catalog.prices import card_prices
 from riftbound_card_db.collection import db, decks
-from riftbound_card_db.decks.cards import basic_runes, load_deck_catalog, one_per_name, search
-from riftbound_card_db.decks.rules import DECK_CARD_TYPES, champion_tags, default_section, fits_domains, has_tag, is_banned
+from riftbound_card_db.decks.cards import DeckCatalog, basic_runes, load_deck_catalog, one_per_name, search
+from riftbound_card_db.decks.rules import (
+    DECK_CARD_TYPES, LIMITED_SECTIONS, MAX_COPIES, champion_tags, copies_of, default_section, fits_domains, has_tag, is_banned,
+)
 from riftbound_card_db.decks.summary import owned_by_name, runes_by_power, split_runes
 from riftbound_card_db.decks import links
 from riftbound_card_db.decks.code import deck_code
@@ -41,7 +43,6 @@ BUILDER_SORTS = {"set": "Set", "energy": "Energy", "name": "Name", "price": "Pri
 # A handle at its end means "no limit", so a new set's 13-energy card is still found.
 SLIDERS = {"energy": (0, 12), "power": (1, 4)}
 CHANGES = ("add", "remove", "playset")  # playset: make it 3 copies (the right-click menu)
-PLAYSET = 3
 
 
 # --- The deck list ---------------------------------------------------------------------------
@@ -248,13 +249,15 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
     shown = browse.page_of(found, browse.number(query.get("page", "")) or 1, SEARCH_PAGE_SIZE)
 
     owned_names = owned_by_name(db.collection(con, user.id, user.id), catalog)  # your own collection
+    # The number under a card: copies where a click adds it, and for a unit also the Chosen Champion.
+    copies_in = {"main": ("main", "champion"), "battlefield": ("battlefield",), "rune": ("rune",), "legend": ("legend",)}
     results = []
     for c in shown.cards:
         deck_card = catalog.cards[c.card.id]
         results.append({
             "card": c.card, "deck_card": deck_card, "picture": st.config.pictures.grid(c.card),
             "owned": owned_names.get(deck_card.name, 0), "section": default_section(deck_card),
-            "copies": deck.cards.get(default_section(deck_card), {}).get(c.card.id, 0),  # in the section a click adds to
+            "copies": sum(deck.cards.get(s, {}).get(c.card.id, 0) for s in copies_in[default_section(deck_card)]),
             "fits": not legend or fits_domains(deck_card, identity),
             "can_champion": bool(legend) and deck_card.type == "Unit" and deck_card.supertype == "Champion"
                             and has_tag(deck_card, tags),
@@ -292,6 +295,19 @@ def after_change(request: Request, st: AppState, user: User, con: sqlite3.Connec
     return RedirectResponse(f"/decks/{deck_id}/edit" + (f"?{query}" if query else "") + "#deck-panel", status_code=303)
 
 
+def move_copy_to_champion(con: sqlite3.Connection, user_id: int, deck_id: int, name: str, catalog: DeckCatalog) -> None:
+    """After a card became the Chosen Champion: with 3 copies already in the deck, one of them is
+    the champion now, so it leaves the main deck (or sideboard) instead of making a 4th."""
+    deck = decks.get_deck(con, user_id, deck_id).cards
+    if copies_of(deck, catalog.cards, name, *LIMITED_SECTIONS) <= MAX_COPIES:
+        return
+    for section in ("main", "sideboard"):
+        for card_id in deck.get(section, {}):
+            if card_id in catalog.cards and catalog.cards[card_id].name == name:
+                decks.change_copies(con, user_id, deck_id, section, card_id, -1, catalog)
+                return
+
+
 @router.post("/{deck_id}/cards", dependencies=[SameOrigin])
 def deck_change_card(request: Request, deck_id: int, st: State, user: SignedIn, con: Database,
                      card_id: Annotated[str, Form()], section: Annotated[str, Form()],
@@ -301,16 +317,23 @@ def deck_change_card(request: Request, deck_id: int, st: State, user: SignedIn, 
     try:
         if change not in CHANGES:
             raise PipelineError("Unknown change.", "Reload the page and try again.")
-        if change == "playset":
-            have = decks.get_deck(con, user.id, deck_id).cards.get(section, {}).get(card_id, 0)
-            delta = PLAYSET - have
-            if delta <= 0:
-                raise PipelineError(f"There are already {have} copies in the {section.replace('_', ' ')}.",
-                                    "A playset is 3; use − to remove copies.")
-        else:
-            delta = 1 if change == "add" else -1
         catalog = load_deck_catalog(st.paths.catalog_db)
+        deck = decks.get_deck(con, user.id, deck_id).cards
+        card = catalog.cards.get(card_id)
+        delta = -1 if change == "remove" else 1
+        if change == "remove" and section == "main" and card_id in deck.get("champion", {}) and card_id not in deck.get("main", {}):
+            section = "champion"  # − under a card's picture: its last copy is the Chosen Champion
+        if card and change != "remove" and section in ("main", "sideboard"):
+            # At most 3 of a name, the Chosen Champion and sideboard included.
+            have = copies_of(deck, catalog.cards, card.name, *LIMITED_SECTIONS)
+            if have >= MAX_COPIES:
+                raise PipelineError(f"You already have {have} copies of {card.name}.",
+                                    f"At most {MAX_COPIES} are allowed, with the Chosen Champion and sideboard.")
+            if change == "playset":
+                delta = MAX_COPIES - have
         decks.change_copies(con, user.id, deck_id, section, card_id, delta, catalog)
+        if card and change == "add" and section == "champion":
+            move_copy_to_champion(con, user.id, deck_id, card.name, catalog)
         if section == "legend" and delta > 0:
             # A new Legend can bring other domains: runes that no longer fit start again, split evenly.
             runes = decks.get_deck(con, user.id, deck_id).cards.get("rune", {})
