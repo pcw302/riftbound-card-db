@@ -90,7 +90,7 @@ def deck_new(request: Request, st: State, user: SignedIn) -> Response:
 def deck_create(request: Request, st: State, user: SignedIn, con: Database,
                 legend: Annotated[str, Form()], name: Annotated[str, Form()] = "") -> Response:
     """Start a deck from a Legend, with an even rune deck of its domains (the Primer's 6 / 6
-    start; "Match runes to power costs" or + / − change it later)."""
+    start; "Calculate Runes" or + / − change it later)."""
     catalog = load_deck_catalog(st.paths.catalog_db)
     card = catalog.cards.get(legend)
     if card is None or card.type != "Legend":

@@ -74,7 +74,7 @@
     {% if editable and sec.key == "rune" %}
     <form class="deck-action" method="post" action="/decks/{{ dp.deck.id }}/runes">
       <input type="hidden" name="back" value="{{ back }}">
-      <button class="btn small-btn" type="submit">Match runes to power costs</button>
+      <button class="btn small-btn" type="submit">Calculate Runes</button>
     </form>
     {% endif %}
   </section>
