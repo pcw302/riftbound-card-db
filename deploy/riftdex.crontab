@@ -1,15 +1,16 @@
 # Scheduled jobs for the host (docs/hosting-plan.md, "Keeping it running").
 # Install: crontab deploy/riftdex.crontab   (replaces this user's crontab; check `crontab -l` first)
 # Edit BACKUP_DIR for your machine. Each job appends to data/logs/<job>.log.
-# Times are local; WSL must be running for them to happen.
+# Times are local; WSL must be running for them to happen, and cron doesn't catch up on a missed
+# one, so they run in the afternoon: this PC is usually off at night.
 
 SHELL=/bin/bash
 PATH=/home/pw1927/.local/bin:/usr/local/bin:/usr/bin:/bin
 REPO=/home/pw1927/projects/riftbound-card-db
 BACKUP_DIR=/mnt/c/Users/pw192/OneDrive/riftdex-backups
 
-# 03:00 daily: copy everyone's collections off this disk (OneDrive syncs it to the cloud).
-0 3 * * * cd "$REPO" && mkdir -p data/logs && { echo "== $(date -Is)"; uv run riftbound-card-db backup --to "$BACKUP_DIR"; } >> data/logs/backup.log 2>&1
+# 16:00 daily: copy everyone's collections off this disk (OneDrive syncs it to the cloud).
+0 16 * * * cd "$REPO" && mkdir -p data/logs && { echo "== $(date -Is)"; uv run riftbound-card-db backup --to "$BACKUP_DIR"; } >> data/logs/backup.log 2>&1
 
-# 03:30 daily: fresh TCGplayer prices. prices.db is replaced atomically, so the running app needs no restart.
-30 3 * * * cd "$REPO" && mkdir -p data/logs && { echo "== $(date -Is)"; uv run riftbound-card-db prices; } >> data/logs/prices.log 2>&1
+# 16:30 daily: fresh TCGplayer prices. prices.db is replaced atomically, so the running app needs no restart.
+30 16 * * * cd "$REPO" && mkdir -p data/logs && { echo "== $(date -Is)"; uv run riftbound-card-db prices; } >> data/logs/prices.log 2>&1
