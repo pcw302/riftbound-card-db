@@ -17,7 +17,7 @@ Photograph your Riftbound cards and the app identifies each one and adds it to y
 
 **What is automated:** one command (`update`) downloads every official card, validates the data, rebuilds the catalog, downloads the card pictures, updates the image-search index and fetches prices. Run it again whenever a set is released. After that, a person only takes the photo and confirms the matches.
 
-**Status (2026-12-15):** finished and live. Two ideas were not built or are still small; see [Limits and future work](#limits-and-future-work).
+**Status (2026-12-15):** finished and live. See [Limits](#limits) for what to expect from it.
 
 ## Quickstart
 
@@ -70,7 +70,8 @@ Measured on 2026-12-15 with the commands shown, on a desktop PC without a GPU. D
 | Cards found in a photo of several (simulated) | ≥ 95% | **100%** | `evaluate` |
 | Time to identify one card | ≤ 1 s | **0.08 s** | `evaluate` |
 | Time to find the cards in a photo | ≤ 5 s | **0.48 s** | `evaluate` |
-| Names right on real photos | — | **22 of 22** (2 photos) | `evaluate-real` (needs your own labelled photos) |
+| Names right on labelled real photos | — | **22 of 22** (2 photos) | `evaluate-real` (needs your own labelled photos) |
+| First guess has the right name, on photos people scanned and saved | — | **34 of 38** (11 photos) | counted from the saved scans |
 | Bad or missing data stops the run with a suggested fix | always | tested | `pytest` |
 | The same data gives the same catalog | always | tested | `pytest` |
 
@@ -94,7 +95,7 @@ Measured on 2026-12-15 with the commands shown, on a desktop PC without a GPU. D
 | `backup [--to DIR]` | Copies `data/collection.db` (everyone's collections, never rebuilt) to `data/backups/collection-<UTC time>.db`, safely even while the web app runs. With `--to DIR` (a folder off this computer), it also copies the new scan photos (`data/scans/`, and `data/uploads/` while `KEEP_UPLOADS=true`) into `DIR/scans` and `DIR/uploads`. |
 | `web [--port N] [--no-login --user U]` | Starts the web app at <http://localhost:8000>. People sign in with Google; set it up once with [docs/google-login.md](docs/google-login.md). `--no-login` is for trying the app on this computer only, without Google keys: no sign-in, everyone starts as `--user` (required with `--no-login`), and Settings can switch to another user to try sharing. |
 | `share VIEWER [--level view\|edit\|none] --user OWNER` | Lets another user see or edit your collection; `none` removes access. |
-| `key-cards --user U [--owner O] [--min-price N]` | Lists the expensive cards in a collection: card names whose cheapest printing and finish costs $10 or more. Top decks are built around these, so a later feature will recommend decks from them. Any printing counts. |
+| `key-cards --user U [--owner O] [--min-price N]` | Lists the expensive cards in a collection: card names whose cheapest printing and finish costs $10 or more. Any printing counts. |
 | `deck list\|show ID\|import FILE\|export ID\|code ID\|bans --user U [--name N]` | Saved decks (the web app's **Decks** tab is the main way in): list your decks with whether they're legal and what finishing them costs you, show one (cards, owned/missing, rule problems), import a decklist file, a deck code or a Piltover Archive link as a new deck, print a deck as a decklist or as a deck code, or check the ban list (`src/riftbound_card_db/decks/banned.json`) against the catalog. |
 | `demo-users --user U [--remove]` | Adds four fake users (`demo-ana`, `demo-ben`, `demo-cleo`, `demo-dev`) with seeded random collections that share with you by view, edit, not at all, and an empty collection, to try sharing. `--remove` deletes every `demo-` user with their cards and shares. |
 | `evaluate [--samples N] [--photos N] [--seed S]` | Measures accuracy on simulated photos, for both detectors (about 2 minutes). Results are saved in `data/benchmarks/`. |
@@ -217,7 +218,7 @@ Most mistakes pick the right card but the wrong printing, such as Signature vs O
 
 **On the phone photo, every card was identified from its printed code.** Twenty-two cards in two photos is still a small test, and the online image helped shape the foil and tiny-card training, so it flatters the result somewhat. The last row was measured again on 2026-12-15 with the same result.
 
-**Saved scans:** `evaluate-real` also scores cards from photos people scanned and confirmed, using a share of them that is never trained on. On 2026-12-15, 9 of 10 were right from the picture alone.
+**Photos from people using the app:** by 2026-12-15, people had scanned and saved 11 photos with 38 confirmed cards. The models in use were never trained on them. The app's first guess, as recorded when each photo was scanned, was the right card name for **34 of 38 (89%)** and the exact printing for 31 of 38 (82%). Photos where no card was found, and scans nobody saved, have no confirmed answer, so they aren't counted. `evaluate-real` also re-scores a fixed share of these cards from the picture alone: 9 of 10 were right on 2026-12-15.
 
 **Confirmation threshold:** a picture match below the threshold is flagged "please check". The layer changes the scale of the scores, so there are two values:
 - with the layer: **0.50**. It was chosen in October, when it flagged every wrong-name match in the benchmark and 4% of correct ones. On 2026-12-15 no wrong names were left to flag, and it flagged 3% of correct matches;
@@ -249,13 +250,12 @@ The ban list is a committed file, `src/riftbound_card_db/decks/banned.json` (ban
 
 Raw downloads are never modified, and `build` reads only from them. Building twice from the same folder gives identical tables (this is tested). `build_info` in the database records which download built it.
 
-## Limits and future work
+## Limits
 
-- **Few real test photos.** Accuracy is mostly measured on simulated photos. The real test set is 2 photos, plus the 10 cards of saved scans that were kept out of training.
+- **Real photos are harder than simulated ones.** Most of the accuracy table is measured on simulated photos. On the 11 real photos people have scanned and saved, the first guess had the right name for 34 of 38 cards (89%), which is why the app asks you to confirm each card before saving.
 - **Lookalike printings.** The same art printed as Signature and Overnumbered, or as Normal and "(Metal)", can't be told apart from the picture alone, so the app asks you to choose.
 - **Radiance comes from a second source.** The newest set (2026-10-23) still isn't in the Riftcodex API, so `update` takes it from [RiftHunt](https://rifthunt.com/api/). When Riftcodex adds it, the ids of collected Radiance cards must be renamed before updating ([docs/radiance-plan.md](docs/radiance-plan.md)).
 - **One scan at a time,** 2–4 s for a photo of a few cards. That suits a group of friends, not a large public site.
-- **Not built: recommending top tournament decks** from the expensive cards you own. It is designed in [docs/top-decks-plan.md](docs/top-decks-plan.md); `key-cards` is its first piece.
 
 ## More documentation
 
