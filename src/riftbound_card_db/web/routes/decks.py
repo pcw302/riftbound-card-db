@@ -254,6 +254,7 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
         results.append({
             "card": c.card, "deck_card": deck_card, "picture": st.config.pictures.grid(c.card),
             "owned": owned_names.get(deck_card.name, 0), "section": default_section(deck_card),
+            "copies": deck.cards.get(default_section(deck_card), {}).get(c.card.id, 0),  # in the section a click adds to
             "fits": not legend or fits_domains(deck_card, identity),
             "can_champion": bool(legend) and deck_card.type == "Unit" and deck_card.supertype == "Champion"
                             and has_tag(deck_card, tags),

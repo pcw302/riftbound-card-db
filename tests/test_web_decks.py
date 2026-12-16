@@ -59,7 +59,7 @@ def change(client: TestClient, deck_id: int, card_id: str, section: str, how: st
 
 def shown(client: TestClient, deck_id: int, query: str) -> set[str]:
     """The card ids in the builder's search results."""
-    return set(re.findall(r'data-card="([^"]+)"', client.get(f"/decks/{deck_id}/edit?{query}").text))
+    return set(re.findall(r'data-card="([^"]+)" data-name', client.get(f"/decks/{deck_id}/edit?{query}").text))
 
 
 def test_builder_filters(alex: TestClient, tmp_path: Path) -> None:
@@ -284,6 +284,32 @@ def test_click_adds_and_the_menu_has_playset_side_and_champion(alex: TestClient)
     assert "3×</span> Fury Brawler" in panel
     again = alex.post(f"/decks/{deck_id}/cards", data={"card_id": "d7", "section": "main", "change": "playset"})
     assert again.status_code == 400 and "There are already 3 copies in the main" in again.text
+
+
+def test_a_card_in_the_deck_has_plus_and_minus_under_its_picture(alex: TestClient) -> None:
+    deck_id = new_deck(alex)
+
+    def stepper(card_id: str) -> str:
+        page = alex.get(f"/decks/{deck_id}/edit").text
+        tile = page[page.index(f'data-card="{card_id}" data-name'):]
+        return tile[tile.index('<div class="stepper'):tile.index("</form>")]
+
+    assert "hidden>" in stepper("d7")  # not in the deck yet
+    panel = change(alex, deck_id, "d7", "main", "playset", panel=True)
+    assert 'data-card="d7" data-section="main" data-copies="3"' in panel  # what the script reads
+    assert "hidden>" not in stepper("d7") and "<output>3</output>" in stepper("d7")
+    assert "<output>6</output>" in stepper("d10")  # a rune: counted in the rune deck
+
+
+def test_the_search_pages_have_what_infinite_scroll_needs(alex: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from riftbound_card_db.web.routes import decks as deck_routes
+
+    monkeypatch.setattr(deck_routes, "SEARCH_PAGE_SIZE", 3)
+    deck_id = new_deck(alex)
+    first = alex.get(f"/decks/{deck_id}/edit").text
+    assert 'id="builder-grid"' in first and 'id="pager"' in first and 'rel="next"' in first
+    assert "/static/infinite-scroll.js?v=" in first and "/static/infinite-scroll.js?v=" in alex.get("/cards").text
+    assert not shown(alex, deck_id, "page=1") & shown(alex, deck_id, "page=2")
 
 
 def test_search_looks_in_card_text_too(alex: TestClient) -> None:

@@ -90,7 +90,7 @@
 
       <p class="summary small muted">{{ "{:,}".format(total) }} card{{ "s" if total != 1 }}</p>
 
-      <div class="grid builder-grid">
+      <div class="grid builder-grid" id="builder-grid">
         {% for r in results %}
         {# The whole card is a form: a click adds one copy where its type goes (main deck, runes,
            battlefields; a Legend becomes the Legend). The data-* say which menu choices it has. #}
@@ -102,13 +102,20 @@
               data-champion="{{ 1 if r.can_champion else 0 }}" data-extra-legend="{{ 1 if dp.neeko and r.deck_card.type == 'Legend' else 0 }}">
           <input type="hidden" name="card_id" value="{{ r.card.id }}">
           <input type="hidden" name="section" value="{{ click_section }}">
-          <input type="hidden" name="change" value="add">
           <input type="hidden" name="back" value="{{ back }}">
-          <button class="art add-card" type="submit"
+          <button class="art add-card" type="submit" name="change" value="add"
                   title="{% if r.deck_card.type == 'Legend' %}Set {{ r.card.name }} as the Legend{% else %}Add {{ r.card.name }}{% endif %} (right-click for more)">
             {% if r.picture %}<img src="{{ r.picture }}" alt="{{ r.card.name }}" loading="lazy">{% else %}<span class="muted small" style="padding:8px;text-align:center">{{ r.card.name }}</span>{% endif %}
           </button>
           {% if r.owned %}<span class="qty owned" aria-label="You own {{ r.owned }}">Own {{ r.owned }}</span>{% endif %}
+          {% if click_section != "legend" %}
+          {# − / + for the copies a click adds; shown once the deck has the card (script: showCopies). #}
+          <div class="stepper tile-stepper"{% if not r.copies %} hidden{% endif %}>
+            <button type="submit" name="change" value="remove" aria-label="Remove one {{ r.card.name }}">−</button>
+            <output>{{ r.copies }}</output>
+            <button type="submit" name="change" value="add" aria-label="Add one {{ r.card.name }}">+</button>
+          </div>
+          {% endif %}
           <div class="meta">
             <div class="name" title="{{ r.card.name }}">{{ r.card.name }}</div>
             {% if r.banned %}<span class="badge danger">Banned</span>{% endif %}
@@ -120,7 +127,7 @@
       </div>
       {% if page_info.pages > 1 %}
       {% set base = "/decks/" ~ dp.deck.id ~ "/edit?" ~ (back ~ "&" if back else "") ~ "page=" %}
-      <nav class="pager" aria-label="Pages">
+      <nav class="pager" id="pager" aria-label="Pages">
         {% if page_info.number > 1 %}<a class="btn" href="{{ base }}{{ page_info.number - 1 }}" rel="prev">← Previous</a>{% else %}<span></span>{% endif %}
         <span class="small muted">Page {{ page_info.number }} of {{ page_info.pages }}</span>
         {% if page_info.number < page_info.pages %}<a class="btn" href="{{ base }}{{ page_info.number + 1 }}" rel="next">Next →</a>{% else %}<span></span>{% endif %}
@@ -143,6 +150,7 @@
     <a role="menuitem" id="card-menu-details" href="#">Card details</a>
   </div>
 </main>
+<script src="{{ static_url('infinite-scroll.js') }}"></script>
 <script>
   // Search: a changed menu or tick box searches straight away (the button is for no-JS).
   const filters = document.getElementById("builder-filters");
@@ -185,8 +193,16 @@
       const fresh = html.getElementById("deck-panel");
       if (!fresh) throw new Error("no deck panel in the answer");
       document.getElementById("deck-panel").replaceWith(fresh);
+      showCopies(document.querySelectorAll(".builder-tile"));
     } catch (error) {
-      form.submit();  // the ordinary post: the whole builder page comes back
+      // The ordinary post: the whole builder page comes back. A form of its own, because
+      // form.submit() would leave out which button was pressed.
+      const plain = document.createElement("form");
+      plain.method = "post";
+      plain.action = form.action;
+      for (const [name, value] of data) plain.append(Object.assign(document.createElement("input"), { type: "hidden", name, value }));
+      document.body.append(plain);
+      plain.submit();
     }
     buttons.forEach((b) => (b.disabled = false));
   }
@@ -194,8 +210,28 @@
     const form = event.target;
     if (!form.classList.contains("deck-action")) return;
     event.preventDefault();
-    send(form, new FormData(form));
+    const data = new FormData(form);
+    const pressed = event.submitter;  // the picture or + (change=add), or − (change=remove)
+    if (pressed && pressed.name) data.set(pressed.name, pressed.value);
+    send(form, data);
   });
+
+  // The − n + under a card's picture: n is read from the deck panel, so the two always agree.
+  function showCopies(tiles) {
+    const copies = {};
+    for (const row of document.querySelectorAll("#deck-panel .deck-row")) {
+      copies[`${row.dataset.section} ${row.dataset.card}`] = row.dataset.copies;
+    }
+    for (const tile of tiles) {
+      const stepper = tile.querySelector(".tile-stepper");
+      if (!stepper) continue;  // a Legend
+      const n = copies[`${tile.elements.section.value} ${tile.dataset.card}`] || 0;
+      stepper.hidden = !n;
+      stepper.querySelector("output").textContent = n;
+    }
+  }
+  // Tiles fetched later were drawn with the deck of that moment: set them from the panel too.
+  infiniteScroll(document.getElementById("builder-grid"), showCopies);
 
   // The card menu: right-click (or the keyboard's menu key) on a card, or press and hold on a phone.
   const menu = document.getElementById("card-menu");

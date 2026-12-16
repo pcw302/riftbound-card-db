@@ -116,6 +116,7 @@
     </section>
   </div>
 </main>
+<script src="{{ static_url('infinite-scroll.js') }}"></script>
 <script>
   // Apply a ticked box or a changed menu straight away; the search box and number boxes
   // apply on Enter (or when you leave the box). Without JavaScript the Apply button does it.
@@ -125,49 +126,6 @@
   // Wide screens have room for the filters beside the cards: show them open.
   if (window.matchMedia("(min-width: 1024px)").matches) form.querySelector(".filter-panel").open = true;
 
-  // Infinite scroll (asked for by the user, 2026-11-30). The server still sends one page of
-  // PAGE_SIZE cards with a Next link; the script hides that pager, and when the status line
-  // under the grid comes within a screen of view it fetches the page Next points to, moves its
-  // tiles onto this grid and keeps its pager (the new Next link, or none after the last page).
-  // Reusing the ordinary page means no extra route or template.
-  const grid = document.getElementById("catalog-grid");
-  let pager = document.getElementById("pager");
-  if (pager && "IntersectionObserver" in window) {
-    // The status line is what's watched: a hidden pager never counts as on screen.
-    const status = document.createElement("p");
-    status.className = "small muted scroll-status";
-    status.setAttribute("aria-live", "polite");
-    pager.before(status);
-    pager.hidden = true;
-    let loading = false;
-    const loadMore = async () => {
-      const next = pager && pager.querySelector('a[rel="next"]');
-      if (loading || !next) return;
-      loading = true;
-      status.textContent = "Loading more cards…";
-      try {
-        const response = await fetch(next.href, { credentials: "same-origin" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const page = new DOMParser().parseFromString(await response.text(), "text/html");
-        grid.append(...page.querySelectorAll("#catalog-grid > .tile"));
-        const newPager = page.getElementById("pager");
-        if (newPager) { newPager.hidden = true; pager.replaceWith(newPager); pager = newPager; }
-        else { pager.remove(); pager = null; observer.disconnect(); }
-        status.textContent = "";
-      } catch (error) {
-        // Show the Next link again so the list can still be paged by hand.
-        status.textContent = "Couldn't load more cards. Use Next below.";
-        pager.hidden = false;
-        observer.disconnect();
-      }
-      loading = false;
-      // On a tall screen the status line may still be in view, which fires no new event.
-      if (pager && pager.hidden && status.getBoundingClientRect().top < window.innerHeight * 2) loadMore();
-    };
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) loadMore();
-    }, { rootMargin: "0px 0px 100% 0px" });
-    observer.observe(status);
-  }
+  infiniteScroll(document.getElementById("catalog-grid"));
 </script>
 {% endblock %}

@@ -158,7 +158,8 @@ N cards, $X" and the energy curve.
 **Changed 2026-12-15 (asked for by the user):** the search starts in set order; the Main deck
 counts `n/39` with the Chosen Champion apart; a wrong card count is shown only by its counter; the
 how-to texts are gone; runes aren't counted as owned or missing; and "Calculate Runes"
-replaces "Split runes evenly" (an even split is now only the starting point).
+replaces "Split runes evenly" (an even split is now only the starting point). The search scrolls
+infinitely like the Cards page, and a card in the deck has − n + under its picture.
 
 ## 5. Validation and failure paths
 

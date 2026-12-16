@@ -52,7 +52,8 @@
     {% for p in sec.problems %}<p class="problem">{{ p.message }}</p>{% endfor %}
     <ul class="deck-rows">
       {% for r in sec.rows %}
-      <li class="deck-row{% if r.banned %} banned{% endif %}" style="{{ domain_style(r.card.domains) }}">
+      {# data-*: the builder's script reads them to show each card's count under its picture. #}
+      <li class="deck-row{% if r.banned %} banned{% endif %}" data-card="{{ r.card.id }}" data-section="{{ sec.key }}" data-copies="{{ r.quantity }}" style="{{ domain_style(r.card.domains) }}">
         {% if r.picture %}<img src="{{ r.picture }}" alt="" loading="lazy" class="deck-thumb{% if r.deck_card.type == 'Battlefield' %} wide{% endif %}">{% else %}<span class="deck-thumb"></span>{% endif %}
         <div class="deck-row-text">
           <a href="/cards/{{ r.card.id|urlencode }}">{% if sec.key not in ("legend", "extra_legend", "champion") %}<span class="qty">{{ r.quantity }}×</span> {% endif %}{{ r.card.name }}</a>
