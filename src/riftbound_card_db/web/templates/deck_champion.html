@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% import "deck_parts.html" as parts %}
+{% block title %}Chosen Champion · Riftdex{% endblock %}
+{% block body %}
+{# The step between picking a Legend and adding cards (routes/decks.py deck_champion). #}
+<main class="container deck-new">
+  <header class="deck-heading">
+    <div>
+      <p class="small"><a href="/decks">← Decks</a></p>
+      <h1>Choose your champion</h1>
+    </div>
+    <a class="btn" href="/decks/{{ deck.id }}/edit">Skip</a>
+  </header>
+  <form method="post" action="/decks/{{ deck.id }}/champion">
+    <div class="grid champion-grid">
+      {% for card, picture, banned in champions %}
+      <button class="tile legend-choice" type="submit" name="card_id" value="{{ card.id }}" title="{{ card.name }}" style="{{ parts.domain_style(card.domains) }}">
+        <span class="art">{% if picture %}<img src="{{ picture }}" alt="">{% endif %}</span>
+        <span class="meta"><span class="name">{{ card.name }}</span>{% if banned %} <span class="badge danger">Banned</span>{% endif %}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </form>
+</main>
+{% endblock %}

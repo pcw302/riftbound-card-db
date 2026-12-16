@@ -160,6 +160,8 @@ counts `n/39` with the Chosen Champion apart; a wrong card count is shown only b
 how-to texts are gone; runes aren't counted as owned or missing; and "Calculate Runes"
 replaces "Split runes evenly" (an even split is now only the starting point). The search scrolls
 infinitely like the Cards page, and a card in the deck has − n + under its picture.
+A new deck goes Legend → Chosen Champion → cards → battlefields (their own tab, opened when the
+main deck is full); runes are only in the deck panel; other champions' Signature cards are hidden.
 
 ## 5. Validation and failure paths
 

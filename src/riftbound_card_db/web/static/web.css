@@ -448,6 +448,8 @@ input[type=file]::file-selector-button:hover { border-color: var(--text-muted); 
 
 /* New deck: Legends as buttons that look like tiles */
 .legend-grid { margin-top: var(--space-3); }
+.champion-grid { --tile-min: 150px; margin-top: var(--space-4); }
+@media (min-width: 600px) { .champion-grid { grid-template-columns: repeat(auto-fill, 260px); } }
 .legend-choice { padding: 0; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
 .legend-choice[hidden] { display: none; }
 .deck-new textarea, .decklist { width: 100%; font: var(--fs-sm) var(--font-mono); background: var(--surface-2); color: var(--text);

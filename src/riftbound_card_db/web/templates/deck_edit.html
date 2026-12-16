@@ -203,8 +203,8 @@
       if (!fresh) throw new Error("no deck panel in the answer");
       document.getElementById("deck-panel").replaceWith(fresh);
       showCopies(document.querySelectorAll(".builder-tile"));
-      // The main deck is full now and battlefields are missing (routes/decks.py moves_on).
-      if (fresh.dataset.moveOn) location.assign("/decks/{{ dp.deck.id }}/edit?tab=battlefields#card-tabs");
+      // A new Legend leads to the Chosen Champion step, a full main deck to the battlefields (routes/decks.py next_step).
+      if (fresh.dataset.moveOn) location.assign(fresh.dataset.moveOn);
     } catch (error) {
       // The ordinary post: the whole builder page comes back. A form of its own, because
       // form.submit() would leave out which button was pressed.

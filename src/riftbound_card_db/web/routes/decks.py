@@ -18,12 +18,14 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
 from riftbound_card_db.catalog import browse
+from riftbound_card_db.catalog.lookup import card_details
 from riftbound_card_db.catalog.match import CardMatcher
 from riftbound_card_db.catalog.prices import card_prices
 from riftbound_card_db.collection import db, decks
+from riftbound_card_db.decks.banned import load_banned
 from riftbound_card_db.decks.cards import DeckCatalog, basic_runes, load_deck_catalog, one_per_name, search
 from riftbound_card_db.decks.rules import (
-    DECK_CARD_TYPES, LIMITED_SECTIONS, MAIN_DECK_SIZE, MAX_COPIES, champion_tags, copies_of, count, default_section,
+    DECK_CARD_TYPES, DeckCard, DeckList, LIMITED_SECTIONS, MAIN_DECK_SIZE, MAX_COPIES, champion_tags, copies_of, count, default_section,
     fits_domains, has_tag, is_banned,
 )
 from riftbound_card_db.decks.summary import owned_by_name, runes_by_power, split_runes
@@ -105,6 +107,58 @@ def deck_create(request: Request, st: State, user: SignedIn, con: Database,
                                     {"legend": {card.id: 1}, "rune": runes})
     except PipelineError as exc:
         return render_new(request, st, user, error=f"{exc.message} {exc.fix}", name=name, status_code=400)
+    return RedirectResponse(f"/decks/{deck_id}/champion", status_code=303)
+
+
+# --- The Chosen Champion, the step between the Legend and the cards (asked for by the user, 2026-12-15) ---
+
+
+def champions_for(legend: DeckCard, catalog: DeckCatalog) -> list[DeckCard]:
+    """The Champion units that can be this Legend's Chosen Champion, one printing per name."""
+    tags = champion_tags(legend, catalog.champion_names)
+    found = [card for card_id, card in catalog.cards.items()
+             if card.type == "Unit" and card.supertype == "Champion" and has_tag(card, tags)
+             and fits_domains(card, frozenset(legend.domains)) and catalog.ordinary_printing(card_id) == card_id]
+    return sorted(found, key=lambda card: (card.energy or 0, card.name.casefold()))
+
+
+def needs_champion(deck: DeckList, catalog: DeckCatalog) -> bool:
+    """No Chosen Champion yet, or one that another Legend's deck had."""
+    legend = next((catalog.cards[i] for i in deck.get("legend", {}) if i in catalog.cards), None)
+    chosen = {catalog.cards[i].name for i in deck.get("champion", {}) if i in catalog.cards}
+    if legend is None:
+        return False
+    possible = {card.name for card in champions_for(legend, catalog)}
+    return bool(possible) and not chosen & possible
+
+
+@router.get("/{deck_id}/champion")
+def deck_champion(request: Request, deck_id: int, st: State, user: SignedIn, con: Database) -> Response:
+    deck = decks.get_deck(con, user.id, deck_id)
+    if deck.owner_id != user.id:
+        return RedirectResponse(f"/decks/{deck_id}", status_code=303)
+    catalog = load_deck_catalog(st.paths.catalog_db)
+    legend = next((catalog.cards[i] for i in deck.cards.get("legend", {}) if i in catalog.cards), None)
+    found = champions_for(legend, catalog) if legend else []
+    if not found:  # nothing to choose from
+        return RedirectResponse(f"/decks/{deck_id}/edit", status_code=303)
+    infos = card_details(st.paths.catalog_db, [card.id for card in found])
+    banned = load_banned().names
+    champions = [(infos[card.id], st.config.pictures.grid(infos[card.id]), is_banned(card, banned)) for card in found]
+    return page(request, "deck_champion.html", user, active="decks", deck=deck, champions=champions)
+
+
+@router.post("/{deck_id}/champion", dependencies=[SameOrigin])
+def deck_choose_champion(request: Request, deck_id: int, st: State, user: SignedIn, con: Database,
+                         card_id: Annotated[str, Form()]) -> Response:
+    catalog = load_deck_catalog(st.paths.catalog_db)
+    try:
+        decks.change_copies(con, user.id, deck_id, "champion", card_id, 1, catalog)
+        move_copy_to_champion(con, user.id, deck_id, catalog.cards[card_id].name, catalog)
+    except (PermissionDenied, NotFound):
+        raise
+    except PipelineError as exc:
+        return render_builder(request, st, user, con, deck_id, error=f"{exc.message} {exc.fix}", status_code=400)
     return RedirectResponse(f"/decks/{deck_id}/edit", status_code=303)
 
 
@@ -246,6 +300,9 @@ def render_builder(request: Request, st: AppState, user: User, con: sqlite3.Conn
     if card_type == "":  # "All deck cards": a Legend has its own menu choice, battlefields their tab
         found = [c for c in found if catalog.cards[c.card.id].type in DECK_CARD_TYPES]
     if card_type != "Legend":
+        if legend:  # another champion's Signature cards can never be played, also with "Show all domains"
+            found = [c for c in found if catalog.cards[c.card.id].supertype != "Signature"
+                     or has_tag(catalog.cards[c.card.id], tags)]
         if legend and not show_all:
             found = [c for c in found if fits_domains(catalog.cards[c.card.id], identity)]
     prices = card_prices(paths.prices_db, paths.catalog_db, [c.card.id for c in found]) if sort == "price" else {}
@@ -287,32 +344,38 @@ def deck_edit(request: Request, deck_id: int, st: State, user: SignedIn, con: Da
     return render_builder(request, st, user, con, deck_id)
 
 
-def moves_on(dp: deck_view.DeckPage, main_was_full: bool) -> bool:
-    """Did this change fill the main deck, with battlefields still to choose?"""
+def next_step(dp: deck_view.DeckPage, main_was_full: bool, new_legend: bool) -> str | None:
+    """The page a change leads to, if any (asked for by the user, 2026-12-15): a new Legend to the
+    Chosen Champion step, and a main deck that is now full to the Battlefields tab. Neither when
+    the deck already has what that page is for."""
+    if new_legend and needs_champion(dp.deck.cards, dp.catalog):
+        return f"/decks/{dp.deck.id}/champion"
     battlefields = dp.section("battlefield")
-    return dp.main_full and not main_was_full and battlefields is not None and not battlefields.complete
+    if dp.main_full and not main_was_full and battlefields is not None and not battlefields.complete:
+        return f"/decks/{dp.deck.id}/edit?tab=battlefields#card-tabs"
+    return None
 
 
 def after_change(request: Request, st: AppState, user: User, con: sqlite3.Connection, deck_id: int,
-                 back: str, error: str | None = None, main_was_full: bool = True) -> Response:
+                 back: str, error: str | None = None, main_was_full: bool = True,
+                 new_legend: bool = False) -> Response:
     """The builder's script gets the deck panel alone; a plain form post goes back to the builder.
-
-    A change that fills the main deck moves on to the Battlefields tab, unless the deck has its
-    battlefields already (asked for by the user, 2026-12-15)."""
+    Either one moves on to next_step() when there is one."""
     if request.headers.get("x-deck-panel") == "1":
         deck = decks.get_deck(con, user.id, deck_id)
         dp = deck_view.deck_page(st.paths, st.config.pictures, con, user.id, deck)
         return templates.TemplateResponse(request, "deck_panel.html", {"dp": dp, "back": builder_back(back),
-                                                                     "move_on": moves_on(dp, main_was_full),
+                                                                     "move_on": next_step(dp, main_was_full, new_legend),
                                                                      "error": error, "user": user},
                                           status_code=400 if error else 200)
     if error:
         return render_builder(request, st, user, con, deck_id, error=error, status_code=400)
     query = builder_back(back)
-    if not main_was_full:
+    if new_legend or not main_was_full:
         dp = deck_view.deck_page(st.paths, st.config.pictures, con, user.id, decks.get_deck(con, user.id, deck_id))
-        if moves_on(dp, main_was_full):
-            return RedirectResponse(f"/decks/{deck_id}/edit?tab=battlefields#card-tabs", status_code=303)
+        step = next_step(dp, main_was_full, new_legend)
+        if step:
+            return RedirectResponse(step, status_code=303)
     return RedirectResponse(f"/decks/{deck_id}/edit" + (f"?{query}" if query else "") + "#deck-panel", status_code=303)
 
 
@@ -366,7 +429,8 @@ def deck_change_card(request: Request, deck_id: int, st: State, user: SignedIn, 
         raise
     except PipelineError as exc:
         return after_change(request, st, user, con, deck_id, back, error=f"{exc.message} {exc.fix}")
-    return after_change(request, st, user, con, deck_id, back, main_was_full=main_was_full)
+    return after_change(request, st, user, con, deck_id, back, main_was_full=main_was_full,
+                        new_legend=section == "legend" and delta > 0)
 
 
 @router.post("/{deck_id}/fix", dependencies=[SameOrigin])

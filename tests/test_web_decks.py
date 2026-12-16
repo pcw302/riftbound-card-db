@@ -45,7 +45,7 @@ def sam(alex: TestClient, google: FakeGoogle) -> TestClient:
 def new_deck(client: TestClient) -> int:
     response = client.post("/decks/new", data={"legend": "d1", "name": "Jinx aggro"}, follow_redirects=False)
     assert response.status_code == 303
-    match = re.fullmatch(r"/decks/(\d+)/edit", response.headers["location"])
+    match = re.fullmatch(r"/decks/(\d+)/champion", response.headers["location"])
     assert match
     return int(match.group(1))
 
@@ -352,6 +352,31 @@ def test_battlefields_have_their_own_tab_and_runes_only_the_panel(alex: TestClie
     panel = change(alex, deck_id, "d8", "main", panel=True)
     assert 'data-card="d10" data-section="rune" data-copies="0"' in panel  # still there, to add again
     assert 'data-card="d10"' not in alex.get(f"/decks/{deck_id}").text  # not on the deck's own page
+
+
+def test_the_chosen_champion_is_picked_after_the_legend(alex: TestClient, sam: TestClient) -> None:
+    deck_id = new_deck(alex)
+    step = alex.get(f"/decks/{deck_id}/champion").text
+    assert re.findall(r'name="card_id" value="(\w+)"', step) == ["d2", "d4"]  # Jinx's two; not the Metal one, not Vi
+    chosen = alex.post(f"/decks/{deck_id}/champion", data={"card_id": "d4"}, follow_redirects=False)
+    assert chosen.headers["location"] == f"/decks/{deck_id}/edit"
+    assert 'data-card="d4" data-section="champion"' in alex.get(f"/decks/{deck_id}/edit").text
+    assert sam.get(f"/decks/{deck_id}/champion").status_code == 404
+    assert sam.post(f"/decks/{deck_id}/champion", data={"card_id": "d2"}).status_code == 404
+
+    # Another Legend in the builder: its champions are asked for, unless the one chosen fits.
+    assert f'data-move-on="/decks/{deck_id}/champion"' in change(alex, deck_id, "d18", "legend", panel=True)  # Vi
+    assert "data-move-on" not in change(alex, deck_id, "d1", "legend", panel=True)  # Jinx again
+    # A Legend without any Champion unit in the catalog (Annie): straight to the cards.
+    assert "data-move-on" not in change(alex, deck_id, "d19", "legend", panel=True)
+    assert alex.get(f"/decks/{deck_id}/champion", follow_redirects=False).headers["location"] == f"/decks/{deck_id}/edit"
+
+
+def test_other_champions_signature_cards_are_hidden(alex: TestClient) -> None:
+    deck_id = new_deck(alex)  # Jinx: Super Mega Death Rocket! (d6) is hers
+    assert "d6" in shown(alex, deck_id, "")
+    change(alex, deck_id, "d19", "legend")  # Annie has the same domains
+    assert "d6" not in shown(alex, deck_id, "") | shown(alex, deck_id, "all=1")
 
 
 def test_a_full_main_deck_moves_on_to_battlefields(alex: TestClient, con: sqlite3.Connection) -> None:

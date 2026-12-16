@@ -25,8 +25,8 @@
 {%- else %}<span class="own missing" title="You own {{ o.owned }} of the {{ o.needed }} this deck uses">Own {{ o.owned }}/{{ o.needed }} · need {{ o.missing }}{% if o.missing_cost is not none %} · {{ o.missing_cost|money }}{% endif %}</span>{% endif %}
 {%- endmacro %}
 
-{% macro panel(dp, editable=false, back="", error=none, move_on=false) %}
-<div class="deck-panel" id="deck-panel"{% if move_on %} data-move-on="1"{% endif %}>
+{% macro panel(dp, editable=false, back="", error=none, move_on=none) %}
+<div class="deck-panel" id="deck-panel"{% if move_on %} data-move-on="{{ move_on }}"{% endif %}>
   {% if error %}<div class="panel error-box" role="alert">{{ error }}</div>{% endif %}
 
   <div class="deck-status">
